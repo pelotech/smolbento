@@ -202,7 +202,8 @@ Shipped kits live in `kits/`. Planned for later phases: `tui`, and `images/plus/
   ([Releases](docs/development.md#releases)).
 - New command or flag: add a parity line to `tests/parity/sbx-commands.txt` if it exists in sbx, a
   fake-`Runner` test asserting the smolvm argv, and update `--help` snapshots (`cargo insta review`).
-- Reference smolvm source: `../smolvm-ref` (flags in `src/cli/machine.rs`, Smolfile in
+- Reference smolvm source: `../../smol-machines/smolvm`, on `main`. Read the pinned release with
+  `git show v<smolvm.lock version>:<path>` there; don't check the tag out (flags in `src/cli/machine.rs`, Smolfile in
   `docs/smolfile.md`, credentials in `docs/credential-substitution.md`, egress rules in
   `docs/throwaway-machine/README.md` and `docs/mediated-egress.md`, HTTP API in `docs/local-api/`;
   `docs/README.md` indexes the rest). Its `AGENTS.md` is the CLI quick reference.
