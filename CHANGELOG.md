@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.44.0](https://github.com/pelotech/smolbento/compare/v0.43.0...v0.44.0) (2026-11-30)
+
+
+### Features
+
+* sandbox --clone clones every repo you list ([#322](https://github.com/pelotech/smolbento/issues/322)) ([43d5ed8](https://github.com/pelotech/smolbento/commit/43d5ed8b579d7a542fbcc6e8e9a213766b78e537))
+
 ## [0.43.0](https://github.com/pelotech/smolbento/compare/v0.42.1...v0.43.0) (2026-11-30)
 
 
