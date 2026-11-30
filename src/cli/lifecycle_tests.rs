@@ -1847,3 +1847,124 @@ fn prune_dry_run_shows_a_target() {
         serde_json::json!(["/w/proj", "/w/data:/opt/data:ro"])
     );
 }
+
+/// Git repos with one commit each, side by side in one temp dir; plain dirs for `plain`.
+fn repos(names: &[&str], plain: &[&str]) -> (tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let parent = dir.path().canonicalize().unwrap();
+    for n in names {
+        let r = parent.join(n);
+        std::fs::create_dir_all(&r).unwrap();
+        crate::testgit::git(&r, &["init", "-q", "-b", "main"]);
+        crate::testgit::git(
+            &r,
+            &[
+                "-c",
+                "user.name=a",
+                "-c",
+                "user.email=a@a",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "init",
+            ],
+        );
+    }
+    for p in plain {
+        std::fs::create_dir_all(parent.join(p)).unwrap();
+    }
+    (dir, parent)
+}
+
+/// `create --clone claude ./api …` in `parent`, as `claude-api`.
+fn clone_create(t: &mut TestEnv, parent: &std::path::Path, extra: &[&str]) -> anyhow::Result<i32> {
+    t.ctx.cwd = parent.join("api");
+    creatable_as(t, "claude-api");
+    let mut args = vec!["create", "--clone", "claude", "."];
+    args.extend(extra);
+    t.sbt(&args)
+}
+
+#[test]
+fn only_writable_repo_tops_are_cloned() {
+    let mut t = test_env(&[]);
+    let (_d, p) = repos(&["api", "web", "lib"], &["notes"]);
+    clone_create(&mut t, &p, &["../web", "../lib:ro", "../notes"]).unwrap();
+    let create = t.create_line();
+    let d = |n: &str| p.join(n).display().to_string();
+    for want in [
+        format!("-v {}/.git:/run/sandbox/sources/1:ro", d("web")),
+        format!("-v {} ", d("web")),
+        format!("-v {}:{}:ro", d("lib"), d("lib")),
+        format!("-v {}:{}", d("notes"), d("notes")),
+    ] {
+        assert!(create.contains(&want), "{want}\n{create}");
+    }
+    let label = format!("[{{\"top\":\"{}\",\"dir\":\"{}\"}}]", d("web"), d("web"));
+    assert!(
+        create.contains(&format!("--label sbx.clones={label}")),
+        "{create}"
+    );
+}
+
+#[test]
+fn a_subdirectory_extra_is_a_mount() {
+    let mut t = test_env(&[]);
+    let (_d, p) = repos(&["api", "web"], &["web/src"]);
+    clone_create(&mut t, &p, &["../web/src"]).unwrap();
+    let create = t.create_line();
+    let src = p.join("web/src").display().to_string();
+    assert!(create.contains(&format!("-v {src}:{src}")), "{create}");
+    assert!(!create.contains("sbx.clones"), "{create}");
+}
+
+#[test]
+fn a_target_places_an_extra_clone() {
+    let mut t = test_env(&[]);
+    let (_d, p) = repos(&["api", "web"], &[]);
+    clone_create(&mut t, &p, &["../web:/opt/web"]).unwrap();
+    let create = t.create_line();
+    assert!(create.contains("-v /opt/web "), "{create}");
+    assert!(create.contains("\"dir\":\"/opt/web\""), "{create}");
+}
+
+#[test]
+fn the_same_repo_twice_is_refused() {
+    let mut t = test_env(&[]);
+    let (_d, p) = repos(&["api"], &[]);
+    crate::testgit::git(&p.join("api"), &["worktree", "add", "-q", "../api-wt"]);
+    let e = clone_create(&mut t, &p, &["../api-wt"]).unwrap_err();
+    assert!(
+        format!("{e:#}").contains("are the same repository"),
+        "{e:#}"
+    );
+    assert!(!t.made("machine create"));
+}
+
+#[test]
+fn a_writable_folder_holding_a_clone_is_refused() {
+    let mut t = test_env(&[]);
+    let (_d, p) = repos(&["api", "group/web"], &[]);
+    let e = clone_create(&mut t, &p, &["../group/web", "../group"]).unwrap_err();
+    assert!(
+        format!("{e:#}").contains("is a writable mount that contains the cloned repo"),
+        "{e:#}"
+    );
+    assert!(!t.made("machine create"));
+}
+
+#[test]
+fn a_mount_inside_a_clone_is_refused() {
+    let mut t = test_env(&[]);
+    let (_d, p) = repos(&["api"], &["api/data"]);
+    let e = clone_create(&mut t, &p, &["./data"]).unwrap_err();
+    let api = p.join("api").display().to_string();
+    assert!(
+        format!("{e:#}").contains(&format!("overlaps the clone at {api}")),
+        "{e:#}"
+    );
+    assert!(!t.made("machine create"));
+}

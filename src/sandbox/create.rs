@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use crate::bridge;
 use crate::smolvm::{CreateSpec, Credential, Mount, NetworkSpec, PortMap};
 use crate::ssh_agent::{self as agent, AgentLabel};
-use crate::workspace::clone::{CloneSource, SOURCE_MOUNT};
+use crate::workspace::clone::{CloneSource, SOURCE_MOUNT, source_mount};
 use crate::workspace::{MOUNTLESS_WORKDIR, Workspace};
 
 use super::labels::{Engine, Meta, Recorded};
@@ -43,6 +43,9 @@ pub struct CreateRequest {
     /// `--clone`: the host repo the sandbox clones; its git dir replaces the primary workspace's
     /// mount.
     pub clone: Option<CloneSource>,
+    /// `--clone`'s other repos: each writable extra workspace that is a repo's top folder, and
+    /// the guest path its clone goes to (the workspace's).
+    pub extra_clones: Vec<(CloneSource, String)>,
     /// The user gave `--cpus` / `-m`, which a kit's `resources@1` doesn't override.
     pub cpus_set: bool,
     pub memory_set: bool,
@@ -105,8 +108,12 @@ pub fn meta(req: &CreateRequest) -> Meta {
         engine: req.engine,
         rec: req.rec.clone(),
         clone_repo: req.clone.as_ref().map(|c| c.top.display().to_string()),
-        // Set from the request's extra clones in the next step of multi-repo clone.
-        extra_clones: Vec::new(),
+        extra_clones: (req.extra_clones.iter())
+            .map(|(c, dir)| super::labels::ClonedRepo {
+                top: c.top.display().to_string(),
+                dir: dir.clone(),
+            })
+            .collect(),
         fork_of: None,
         setup: req.setup.clone(),
         // Internal sandboxes (`_builder`) never have a user attached.
@@ -168,7 +175,25 @@ pub fn spec(req: &CreateRequest) -> CreateSpec {
         (None, Some(w)) => mounts.push(w.mount()),
         (_, None) => {}
     }
-    mounts.extend(rest.map(Workspace::mount));
+    // An extra clone, like the primary's: its git dir read-only, and a guest-only volume.
+    for w in rest {
+        match (req.extra_clones.iter()).position(|(c, _)| c.top == w.path) {
+            Some(i) => {
+                let (c, dir) = &req.extra_clones[i];
+                mounts.push(Mount {
+                    host: Some(c.git_dir.clone()),
+                    guest: source_mount(i + 1),
+                    read_only: true,
+                });
+                mounts.push(Mount {
+                    host: None,
+                    guest: dir.clone(),
+                    read_only: false,
+                });
+            }
+            None => mounts.push(w.mount()),
+        }
+    }
     mounts.extend(req.host_mounts.iter().map(|(host, guest)| Mount {
         host: Some(host.clone()),
         guest: guest.clone(),

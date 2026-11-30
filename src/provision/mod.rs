@@ -11,7 +11,7 @@ pub use services::{
 use services::{plan_services, sync_services};
 
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
@@ -267,6 +267,55 @@ pub fn mcp_attachment<R: Runner>(
 /// `--mount` binding or a managed directory (made here). Returns the ids of the rules it added
 /// (see `create`) and the kits' first-start steps.
 #[tracing::instrument(name = "prepare_create", skip_all)]
+/// A clone is a whole repo in an empty guest volume, so nothing may be mounted inside it or
+/// around it, and no writable host mount may hold a cloned repo: that would leave it live.
+fn check_clone_overlaps(req: &CreateRequest) -> Result<()> {
+    let Some(primary) = &req.clone else {
+        return Ok(());
+    };
+    let clones: Vec<(PathBuf, PathBuf)> =
+        std::iter::once((primary.top.clone(), primary.top.clone()))
+            .chain(
+                req.extra_clones
+                    .iter()
+                    .map(|(c, dir)| (c.top.clone(), dir.into())),
+            )
+            .collect();
+    let is_clone = |w: &Workspace| clones.iter().any(|(top, _)| *top == w.path);
+    // The other guest paths, with their host path when writable.
+    let others = (req.workspaces.iter().skip(1))
+        .filter(|w| !is_clone(w))
+        .map(|w| {
+            (
+                PathBuf::from(w.guest()),
+                (!w.read_only).then(|| w.path.clone()),
+            )
+        })
+        .chain(
+            (req.host_mounts.iter())
+                .map(|(host, guest)| (PathBuf::from(guest), Some(host.clone()))),
+        );
+    for (guest, host) in others {
+        for (top, dir) in &clones {
+            if let Some(host) = host.as_ref().filter(|h| top.starts_with(h)) {
+                bail!(
+                    "--clone: {} is a writable mount that contains the cloned repo {}",
+                    host.display(),
+                    top.display()
+                );
+            }
+            if guest.starts_with(dir) || dir.starts_with(&guest) {
+                bail!(
+                    "--clone: {} overlaps the clone at {}",
+                    guest.display(),
+                    dir.display()
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn prepare_create<R: Runner>(
     ctx: &Ctx<R>,
     req: &mut CreateRequest,
@@ -292,6 +341,7 @@ pub fn prepare_create<R: Runner>(
         .iter()
         .map(|d| (d.host.clone(), d.guest.clone()))
         .collect();
+    check_clone_overlaps(req)?;
     // So does a required SSH agent the host can't back. Before `apply`, whose install hooks
     // need to know whether they get the agent.
     for note in settle_agent(ctx, req, kits, bridge::ensure_private_dir)? {
