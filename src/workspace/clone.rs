@@ -58,6 +58,12 @@ fn git(repo: &Path, args: &[&str]) -> Result<String> {
     Ok(stdout(&out))
 }
 
+/// Whether `path` is a git repo's top folder: what `--clone` clones among the extra workspaces.
+pub fn is_repo_top(path: &Path) -> bool {
+    let path = path.canonicalize().unwrap_or_else(|_| path.into());
+    source(&path).is_ok_and(|s| s.top == path)
+}
+
 pub fn source(path: &Path) -> Result<CloneSource> {
     source_with("git", path)
 }

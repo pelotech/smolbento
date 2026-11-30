@@ -575,7 +575,7 @@ pub(crate) fn a_failed_clone_create_removes_the_sandbox() {
     let out = e.try_create(&e.name, &head);
     let err = err_text(&out);
     assert!(!out.status.success(), "{err}");
-    assert!(err.contains("cloning the repo in the sandbox"), "{err}");
+    assert!(err.contains("in the sandbox: sh: git: not found"), "{err}");
     assert!(err.contains("the sandbox was removed"), "{err}");
     assert!(!e.ok(&["ls", "-q"]).lines().any(|n| n == e.name), "removed");
     assert!(
@@ -691,4 +691,76 @@ pub(crate) fn an_extra_workspace_mounts_at_its_target() {
             .contains("from-host")
     );
     assert!(!e.sh(&e.name, "touch /opt/data/x").status.success());
+}
+
+#[test]
+#[ignore = "boots real VMs; run with `just e2e`"]
+pub(crate) fn a_clone_sandbox_clones_every_repo() {
+    let e = E2e::new("clones");
+    let b = format!("{}-b", e.name);
+    let _b = Machines(vec![b.clone()]);
+    let ws = e.workspace();
+    let web = e.dir.path().join("web");
+    std::fs::create_dir(&web).unwrap();
+    // The sandbox sees the real path (macOS's temp dir is under a symlink).
+    let web = web.canonicalize().unwrap();
+    e.git_repo();
+    let w = web.to_str().unwrap();
+    std::fs::write(web.join("README"), "host\n").unwrap();
+    e.git_ok(&["-C", w, "init", "-q", "-b", "main"]);
+    e.git_ok(&["-C", w, "add", "README"]);
+    e.git_ok(&["-C", w, "commit", "-q", "-m", "web host commit"]);
+    let archive = Image::git_agent_archive();
+    let create = |name: &str| {
+        e.ok(&[
+            "create",
+            "--clone",
+            "-t",
+            archive.to_str().unwrap(),
+            "shell",
+            ws.to_str().unwrap(),
+            w,
+            "--name",
+            name,
+            "--cpus",
+            "1",
+            "-m",
+            "1g",
+        ]);
+    };
+    create(&e.name);
+    let remote = format!("sandbox-{}", e.name);
+    let commit = |sb: &str, dir: &str, msg: &str| {
+        e.sh_ok(
+            sb,
+            &format!(
+                "cd {dir} && echo {msg} >> README && git -c user.name=a -c user.email=a@a \
+                 -c commit.gpgsign=false commit -q -am {msg}"
+            ),
+        );
+    };
+    commit(&e.name, ws.to_str().unwrap(), "ws-guest");
+    commit(&e.name, w, "web-guest");
+    assert_eq!(
+        std::fs::read_to_string(web.join("README")).unwrap(),
+        "host\n",
+        "the second repo's host checkout is untouched: it's a clone, not a mount"
+    );
+    for (dir, want) in [(ws.to_str().unwrap(), "ws-guest"), (w, "web-guest")] {
+        e.git_ok(&["-C", dir, "fetch", "-q", &remote]);
+        let log = e.git_ok(&[
+            "-C",
+            dir,
+            "log",
+            "--format=%s",
+            "-1",
+            &format!("{remote}/main"),
+        ]);
+        assert_eq!(log.trim(), want, "{dir}");
+    }
+
+    // A second sandbox on the same repos has its own copies.
+    create(&b);
+    let log = e.sh_ok(&b, &format!("git -C {w} log --format=%s -1"));
+    assert_eq!(log.trim(), "web host commit");
 }

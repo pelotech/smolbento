@@ -153,6 +153,27 @@ Limits: `--clone` needs a workspace in a git repository and git 2.31 or newer on
 image needs git too; the built-in images have it, and with `-t` pick one that does. `git fetch`
 runs `smolbento _upload-pack <name>`, so `smolbento` must be on your `PATH`.
 
+### Several repos
+
+```sh
+bento run --clone claude ~/code/api ~/code/web ~/code/lib:ro ~/notes
+```
+
+Every writable workspace that is a repo's top folder is cloned the same way: `api` and `web`
+here. Each repo gets its own `sandbox-<name>` remote, so `git fetch sandbox-claude-api` works in
+both checkouts, and `run` fetches all of them on exit. Several sandboxes can share the same
+repos, each with its own copies and remotes.
+
+Anything else is mounted as you gave it. Here that's `lib` (`:ro`) and `notes`, which isn't a
+repo. So is a folder inside a repo that isn't its top, such as `~/code/api/data`. In an
+environment file, `workspace.clone: true` covers the `additionalWorkspaces` the same way.
+
+Create refuses:
+
+- two workspaces from the same repo, such as two worktrees of one repo;
+- a workspace or `--mount` inside a cloned repo, such as `~/code/api` with `~/code/api/data`;
+- a writable folder that contains a cloned repo, which would leave that repo live.
+
 ## Fork
 
 ```sh
