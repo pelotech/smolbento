@@ -661,3 +661,31 @@ pub(crate) fn clone_round_trip() {
         "rm removes the remote"
     );
 }
+
+#[test]
+#[ignore = "boots real VMs; run with `just e2e`"]
+pub(crate) fn an_extra_workspace_mounts_at_its_target() {
+    let e = E2e::new("wstarget");
+    let data = e.dir.path().join("data");
+    std::fs::create_dir(&data).unwrap();
+    std::fs::write(data.join("d.txt"), "from-host").unwrap();
+    let archive = Image::alpine_agent_archive();
+    let ws = e.workspace().display().to_string();
+    let extra = format!("{}:/opt/data:ro", data.display());
+    e.ok(&[
+        "create",
+        "-t",
+        archive.to_str().unwrap(),
+        "shell",
+        &ws,
+        &extra,
+        "--name",
+        &e.name,
+        "--cpus",
+        "1",
+        "-m",
+        "1g",
+    ]);
+    assert!(e.sh_ok(&e.name, "cat /opt/data/d.txt").contains("from-host"));
+    assert!(!e.sh(&e.name, "touch /opt/data/x").status.success());
+}

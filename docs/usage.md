@@ -68,7 +68,14 @@ keep `agent: gemini` and add the gemini kit to `kits:`.
 bento create claude .
 # no path: no host directory mounted
 bento create shell
+# extra paths: read-only, or mounted at another path in the sandbox
+bento create claude . ~/docs:ro ~/data:/workspace/data:ro
 ```
+
+The first path is the main workspace. It's always mounted at its host path, and it names the
+sandbox. Each extra path can take an absolute `:TARGET`, where it's mounted inside the sandbox,
+and `:ro` makes it read-only. In an environment file, that's `target:` on an
+`additionalWorkspaces` entry.
 
 `run` and `create` print their steps (SANDBOX, KITS when a kit was pulled or built, IMAGE, SETUP),
 then `Created sandbox NAME`; `create` adds `try: bento run --name NAME`. On a terminal each step

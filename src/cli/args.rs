@@ -340,7 +340,7 @@ impl SandboxOpts {
 
 #[derive(Debug, Default, Args)]
 pub struct RunArgs {
-    /// Agent or workload kit (registry reference or local path, e.g. ./kit), then workspace paths (default: the current directory)
+    /// Agent or workload kit (registry reference or local path, e.g. ./kit), then workspace paths (PATH, PATH:ro, or for extra paths PATH:TARGET[:ro]; default: the current directory)
     pub targets: Vec<String>,
     #[command(flatten)]
     pub opts: SandboxOpts,
@@ -374,7 +374,7 @@ pub struct RunArgs {
 
 #[derive(Debug, Args)]
 pub struct CreateArgs {
-    /// Agent or workload kit (registry reference or local path, e.g. ./kit), then workspace paths (none: a mountless sandbox)
+    /// Agent or workload kit (registry reference or local path, e.g. ./kit), then workspace paths (PATH, PATH:ro, or for extra paths PATH:TARGET[:ro]; none: a mountless sandbox)
     #[arg(required = true)]
     pub targets: Vec<String>,
     #[command(flatten)]
