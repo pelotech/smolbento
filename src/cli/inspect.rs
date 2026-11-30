@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::io::Write;
+use std::path::Path;
 
 use anyhow::Result;
 use serde::Serialize;
@@ -48,6 +49,9 @@ struct Details<'a> {
     /// The `sbx.workspaces` labels, for the table's Workspace row.
     #[serde(skip)]
     workspaces: &'a [String],
+    /// `host_mounts` as `HOST:GUEST[:ro]`, for the table.
+    #[serde(skip)]
+    mount_args: Vec<String>,
     #[serde(skip_serializing_if = "<[String]>::is_empty")]
     secrets: &'a [String],
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -77,6 +81,7 @@ struct HostMount {
 
 pub fn render(sb: &Sandbox, sessions: usize, format: Format) -> Result<String> {
     let m = &sb.meta;
+    let mounts = m.mounts();
     let d = Details {
         mounts: m
             .host_mounts
@@ -102,16 +107,19 @@ pub fn render(sb: &Sandbox, sessions: usize, format: Format) -> Result<String> {
             })
             .collect(),
         source_repo_dir: m.clone_repo.as_deref(),
-        host_mounts: (m.mounts().into_iter())
+        host_mounts: (mounts.iter())
             .map(|mnt| HostMount {
                 host_path: mnt
                     .host
-                    .map(|h| h.display().to_string())
-                    .unwrap_or_default(),
-                container_target: mnt.guest,
+                    .as_deref()
+                    .unwrap_or(Path::new(""))
+                    .display()
+                    .to_string(),
+                container_target: mnt.guest.clone(),
                 read_only: mnt.read_only,
             })
             .collect(),
+        mount_args: mounts.iter().map(|mnt| mnt.arg()).collect(),
         workspaces: &m.workspaces,
         secrets: &m.rec.secrets,
         // smolvm publishes TCP on 127.0.0.1 only; sbx's measured form.
@@ -135,12 +143,6 @@ fn table(d: &Details) -> String {
             items.join(", ")
         }
     };
-    let mounts: Vec<String> = (d.host_mounts.iter())
-        .map(|m| {
-            let ro = if m.read_only { ":ro" } else { "" };
-            format!("{}:{}{ro}", m.host_path, m.container_target)
-        })
-        .collect();
     let mut rows = vec![
         ("Name", d.name.to_string()),
         ("Agent", d.agent.to_string()),
@@ -153,8 +155,8 @@ fn table(d: &Details) -> String {
         ("Workspace", list(d.workspaces, "-")),
         ("Clone source", d.source_repo_dir.unwrap_or("-").to_string()),
     ]);
-    if !mounts.is_empty() {
-        rows.push(("Configured host mounts", mounts.join(", ")));
+    if !d.mount_args.is_empty() {
+        rows.push(("Configured host mounts", d.mount_args.join(", ")));
     }
     rows.extend([
         ("Secrets", list(d.secrets, "none")),

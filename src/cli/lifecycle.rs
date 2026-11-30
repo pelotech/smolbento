@@ -175,7 +175,7 @@ struct DryRun<'a> {
 struct WouldRemove {
     name: String,
     agent: String,
-    /// `HOST:GUEST[:ro]`; smolbento mounts a workspace at its host path.
+    /// `HOST:GUEST[:ro]`, every host mount (`Meta::mounts`).
     mounts: Vec<String>,
     workspaces: Vec<String>,
 }

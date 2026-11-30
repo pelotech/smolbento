@@ -533,9 +533,12 @@ mod tests {
 
     #[test]
     fn mounts_of_a_clone_sandbox() {
-        let source = format!("/w/p:{}:ro", crate::workspace::clone::SOURCE_MOUNT);
+        // Cloned from a subdirectory: the source is the repo's top, and the primary has no mount.
+        let mut m = with_mounts(Some("/w"));
+        m.workspaces[0] = "/w/p/sub".into();
+        let source = format!("/w:{}:ro", crate::workspace::clone::SOURCE_MOUNT);
         assert_eq!(
-            mount_args(&with_mounts(Some("/w/p"))),
+            mount_args(&m),
             [source.as_str(), "/w/d:/opt/d:ro", "/h/c:/home/agent/c"]
         );
     }

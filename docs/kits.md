@@ -271,7 +271,8 @@ resolved from the current directory and must exist. Mounts are set at create onl
 ignores it. `kit add` of such a kit needs a new sandbox. `mounts:` in an [environment
 file](environments.md#environments-sbxenvyaml) does the same.
 
-`bento inspect` lists them under `Configured host mounts:` with every other mount (`host_mounts` in JSON, and the kit mounts alone in `mounts`). `rm` and `prune` never delete
+`bento inspect` lists them under `Configured host mounts:` with every other mount
+(`host_mounts` in JSON, and the kit mounts alone in `mounts`). `rm` and `prune` never delete
 these directories. `bento kit mounts ls` lists them (`ID`, the kit, its path, the host directory;
 `--json` too), and `bento kit mounts rm ID…` deletes them with their contents, refusing one a
 sandbox still mounts. `reset` deletes them with the rest of smolbento's data.
