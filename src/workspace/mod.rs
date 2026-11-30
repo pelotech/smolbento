@@ -48,7 +48,14 @@ impl Workspace {
         check_dir(&path)?;
         Ok(Workspace {
             path,
-            target: target.map(str::to_string),
+            // Normalised (`/opt//d/` is `/opt/d`), so equal guest paths compare equal.
+            target: target.map(|t| {
+                Path::new(t)
+                    .components()
+                    .collect::<PathBuf>()
+                    .display()
+                    .to_string()
+            }),
             read_only,
         })
     }
@@ -205,6 +212,18 @@ mod tests {
                     .contains("must be an absolute container path without ':'"),
                 "{arg}: {e}"
             );
+        }
+    }
+
+    #[test]
+    fn a_target_is_normalised() {
+        // So `/opt/d` and `/opt/d/` are one guest path, and a duplicate is caught.
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir(root.join("d")).unwrap();
+        for arg in ["d:/opt/d/", "d:/opt//d", "d:/opt/./d"] {
+            let w = Workspace::parse(arg, &root).unwrap();
+            assert_eq!(w.target.as_deref(), Some("/opt/d"), "{arg}");
         }
     }
 
