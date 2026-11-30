@@ -148,7 +148,7 @@ pub enum Cmd {
     #[command(name = "_upload-pack", hide = true)]
     UploadPack {
         sandbox: String,
-        /// The remote's placeholder path, which git appends; ignored
+        /// The remote's path, which git appends; it names the clone (`/sbt/<sandbox>[/<n>]`)
         #[arg(hide = true)]
         path: Option<String>,
     },

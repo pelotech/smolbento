@@ -7,13 +7,22 @@ use super::Ctx;
 use crate::provision;
 use crate::sandbox::{self, session};
 use crate::smolvm::{ExecSpec, Runner};
+use crate::workspace::clone;
 
-pub fn run<R: Runner>(ctx: &mut Ctx<R>, sandbox: &str) -> Result<i32> {
+pub fn run<R: Runner>(ctx: &mut Ctx<R>, sandbox: &str, path: Option<&str>) -> Result<i32> {
     // stdin is git's pipe, but never ask (ensure_policy prompts on stdout).
     ctx.stdin_tty = false;
     let mut sb = sandbox::get(&ctx.vm, sandbox)?;
-    let Some(dir) = sb.meta.clone_repo.clone() else {
+    if sb.meta.clone_repo.is_none() {
         bail!("sandbox '{sandbox}' isn't a clone sandbox");
+    }
+    // Only one of its own clones, whatever a host repo's remote URL says.
+    let n = clone::clone_index(path, sandbox);
+    let Some(dir) = n.and_then(|n| sb.meta.cloned_repos().get(n).map(|c| c.dir.clone())) else {
+        bail!(
+            "sandbox '{sandbox}' has no clone {}",
+            path.unwrap_or_default()
+        );
     };
     let was_stopped = !sb.is_running();
     let sessions = ctx.paths.sessions();
@@ -108,6 +117,41 @@ mod tests {
             ]]
         );
         assert!(!stopped(&t));
+    }
+
+    /// `clone_sandbox` with a second repo cloned at `/w/web` (remote `file:///sbt/box/1`).
+    fn two_repo_sandbox(t: &TestEnv) {
+        t.sandbox(
+            "box",
+            "running",
+            &[
+                ("sbx.agent", "shell"),
+                ("sbx.workspaces", r#"["/w/r","/w/web"]"#),
+                ("sbx.clone", "/w/r"),
+                ("sbx.clones", r#"[{"top":"/w/web","dir":"/w/web"}]"#),
+            ],
+        );
+    }
+
+    #[test]
+    fn upload_pack_serves_an_extra_clone() {
+        let mut t = test_env(&[]);
+        two_repo_sandbox(&t);
+        t.runner().interactive_exit(0);
+        t.sbt(&["_upload-pack", "box", "/sbt/box/1"]).unwrap();
+        let call = &t.runner().interactive_calls()[0];
+        assert_eq!(call.last().map(String::as_str), Some("/w/web"), "{call:?}");
+    }
+
+    #[test]
+    fn upload_pack_refuses_an_unknown_clone() {
+        let mut t = test_env(&[]);
+        two_repo_sandbox(&t);
+        for path in ["/sbt/box/9", "/elsewhere"] {
+            let err = t.sbt_err(&["_upload-pack", "box", path]);
+            assert!(err.contains("has no clone"), "{path}: {err}");
+        }
+        assert!(t.runner().interactive_calls().is_empty());
     }
 
     /// The clone belongs to the session user (a workload image's own), who runs the fetch too.

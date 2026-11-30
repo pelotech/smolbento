@@ -244,9 +244,9 @@ fn stop_quietly<R: Runner>(ctx: &Ctx<R>, sb: &Sandbox) -> Result<()> {
 /// Deletes a sandbox and its per-sandbox policy; `forget_secrets` also drops its own secrets.
 fn delete_sandbox<R: Runner>(ctx: &Ctx<R>, sb: &Sandbox, forget_secrets: bool) -> Result<()> {
     delete_keeping_remote(ctx, sb, forget_secrets)?;
-    if let Some(repo) = &sb.meta.clone_repo {
+    for repo in sb.meta.cloned_repos() {
         // Best effort: the host repo may be gone.
-        let _ = clone::remove_remote(Path::new(repo), sb.name());
+        let _ = clone::remove_remote(Path::new(&repo.top), sb.name());
     }
     Ok(())
 }

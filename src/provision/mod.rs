@@ -777,15 +777,17 @@ pub fn create_with<R: Runner>(
     on: &mut dyn FnMut(sandbox::Event),
 ) -> Result<Sandbox> {
     sweep_orphans(ctx);
-    // The repo a `--clone` copies, at its top.
-    let repo = req.clone.as_ref().map(|c| c.top.clone());
-    if let Some(repo) = &repo {
+    // The repos a `--clone` copies, at their tops: the primary first (its `n` is 0).
+    let repos: Vec<PathBuf> = (req.clone.iter().map(|c| c.top.clone()))
+        .chain(req.extra_clones.iter().map(|(c, _)| c.top.clone()))
+        .collect();
+    for (n, repo) in repos.iter().enumerate() {
         clone::check_remote_free(repo, &req.name)?;
         for remote in clone::userinfo_remotes(repo).unwrap_or_default() {
             crate::warning!(
                 "remote '{remote}' has a user name or token in its URL; the sandbox can \
                  read it in {}/config",
-                clone::SOURCE_MOUNT
+                clone::source_mount(n)
             );
         }
     }
@@ -800,7 +802,7 @@ pub fn create_with<R: Runner>(
         .unwrap_or_default();
     // Only a remote this create made: one left by an earlier sandbox of this name (`run --rm`)
     // keeps its fetched branches.
-    let mut added_remote = None;
+    let mut added_remotes: Vec<&PathBuf> = Vec::new();
     let result = (|| {
         let (ids, kit) = prepare_create(ctx, req, deny_network, kits)?;
         added.extend(ids);
@@ -811,10 +813,10 @@ pub fn create_with<R: Runner>(
         if let Some(k) = &mut kit {
             k.agent_socket = req.host_services.as_ref().map(|s| s.agent.clone());
         }
-        if let Some(repo) = &repo
-            && clone::add_remote(repo, &req.name)?
-        {
-            added_remote = Some(repo);
+        for (n, repo) in repos.iter().enumerate() {
+            if clone::add_remote(repo, &req.name, n)? {
+                added_remotes.push(repo);
+            }
         }
         let meta = sandbox::create::meta(req);
         let plan = match kit {
@@ -866,7 +868,7 @@ pub fn create_with<R: Runner>(
             crate::warning!("forgetting the egress state of {}: {e:#}", req.name);
         }
     }
-    let rollback = result.is_err() && (!added.is_empty() || added_remote.is_some());
+    let rollback = result.is_err() && (!added.is_empty() || !added_remotes.is_empty());
     let gone = rollback
         && match sandbox::find(&ctx.vm, &req.name) {
             Ok(found) => found.is_none(),
@@ -897,7 +899,7 @@ pub fn create_with<R: Runner>(
                 Ok(())
             });
         }
-        if let Some(repo) = added_remote {
+        for repo in added_remotes {
             let _ = clone::remove_remote(repo, &req.name);
         }
     }

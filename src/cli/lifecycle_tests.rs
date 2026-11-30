@@ -123,7 +123,7 @@ fn a_failed_clone_create_keeps_a_remote_it_didnt_add() {
     // Left by an earlier `run --rm` of the same name, with the agent's fetched commits.
     let mut t = test_env(&[]);
     let (_d, root) = temp_repo();
-    crate::workspace::clone::add_remote(&root, "claude-repo").unwrap();
+    crate::workspace::clone::add_remote(&root, "claude-repo", 0).unwrap();
     t.ctx.cwd = root.clone();
     let fake = t.runner();
     fake.fail(&["machine", "status"], "NOT_FOUND", "vm not found");
@@ -1180,7 +1180,7 @@ fn rm_prune_and_reset_remove_our_remote_but_keep_foreign_ones() {
     ] {
         let mut t = test_env(&[]);
         let (_d, repo) = temp_repo();
-        crate::workspace::clone::add_remote(&repo, "box").unwrap();
+        crate::workspace::clone::add_remote(&repo, "box", 0).unwrap();
         git(
             &repo,
             &[
@@ -1224,7 +1224,7 @@ fn rm_succeeds_when_the_clone_workspace_is_gone() {
 fn rm_removes_the_remote_from_the_repo_top_when_the_subdirectory_is_gone() {
     let mut t = test_env(&[]);
     let (_d, repo) = temp_repo();
-    crate::workspace::clone::add_remote(&repo, "box").unwrap();
+    crate::workspace::clone::add_remote(&repo, "box", 0).unwrap();
     let sub = repo.join("deleted").display().to_string();
     let top = repo.display().to_string();
     let subs = workspaces_label(&[&sub]);
@@ -1967,4 +1967,57 @@ fn a_mount_inside_a_clone_is_refused() {
         "{e:#}"
     );
     assert!(!t.made("machine create"));
+}
+
+#[test]
+fn a_clone_create_adds_a_remote_to_every_repo() {
+    let mut t = test_env(&[]);
+    let (_d, p) = repos(&["api", "web"], &[]);
+    clone_create(&mut t, &p, &["../web"]).unwrap();
+    assert_eq!(
+        remote(&p.join("api"), "claude-api"),
+        "file:///sbt/claude-api"
+    );
+    assert_eq!(
+        remote(&p.join("web"), "claude-api"),
+        "file:///sbt/claude-api/1"
+    );
+}
+
+#[test]
+fn a_failed_create_removes_every_remote() {
+    let mut t = test_env(&[]);
+    let (_d, p) = repos(&["api", "web"], &[]);
+    t.ctx.cwd = p.join("api");
+    let fake = t.runner();
+    fake.fail(&["machine", "status"], "NOT_FOUND", "vm not found");
+    fake.fail(&["machine", "create"], "CREATE_FAILED", "no space left");
+    assert!(
+        t.sbt(&["create", "--clone", "claude", ".", "../web"])
+            .is_err()
+    );
+    assert_eq!(remote(&p.join("api"), "claude-api"), "");
+    assert_eq!(remote(&p.join("web"), "claude-api"), "");
+}
+
+#[test]
+fn rm_removes_every_remote() {
+    let mut t = test_env(&[]);
+    let (_d, p) = repos(&["api", "web"], &[]);
+    let (api, web) = (p.join("api"), p.join("web"));
+    crate::workspace::clone::add_remote(&api, "box", 0).unwrap();
+    crate::workspace::clone::add_remote(&web, "box", 1).unwrap();
+    let (a, w) = (api.display().to_string(), web.display().to_string());
+    let wss = workspaces_label(&[&a, &w]);
+    let clones = format!("[{{\"top\":\"{w}\",\"dir\":\"{w}\"}}]");
+    let labels = [
+        ("sbx.created", "999000"),
+        ("sbx.clone", a.as_str()),
+        ("sbx.clones", clones.as_str()),
+        ("sbx.workspaces", wss.as_str()),
+    ];
+    t.sandboxes(&[("box", "stopped", &labels)]);
+    t.sbt(&["rm", "-f", "box"]).unwrap();
+    assert_eq!(remote(&api, "box"), "");
+    assert_eq!(remote(&web, "box"), "");
 }

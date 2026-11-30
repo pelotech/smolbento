@@ -112,11 +112,16 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, a: &RunArgs) -> Result<i32> {
     let result = attach(ctx, a, &sb, command);
 
     // Fetch before `--rm` deletes the sandbox, and while it still runs for `_upload-pack`.
-    if fetch_on_exit(ctx, &sb)
-        && let Some(repo) = &sb.meta.clone_repo
-        && let Err(e) = clone::fetch(Path::new(repo), sb.name())
-    {
-        crate::warning!("fetching the agent's commits: {e:#}");
+    if fetch_on_exit(ctx, &sb) {
+        let repos = sb.meta.cloned_repos();
+        for repo in &repos {
+            if repos.len() > 1 {
+                eprintln!("fetching {}", repo.top);
+            }
+            if let Err(e) = clone::fetch(Path::new(&repo.top), sb.name()) {
+                crate::warning!("fetching the agent's commits into {}: {e:#}", repo.top);
+            }
+        }
     }
 
     // The agent's exit code is the result; failing to clean up after it only warrants a warning.
@@ -300,7 +305,7 @@ fn ignored_options_warning(a: &RunArgs, name: &str) -> Option<String> {
 
 /// A bad setting value only skips the fetch: the stop or `--rm` and the agent's status still apply.
 fn fetch_on_exit<R: Runner>(ctx: &Ctx<R>, sb: &Sandbox) -> bool {
-    sb.meta.clone_repo.is_some()
+    !sb.meta.cloned_repos().is_empty()
         && ctx
             .settings
             .bool("clone.fetch-on-exit")
