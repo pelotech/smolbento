@@ -486,15 +486,22 @@ fn the_login_note_is_only_for_a_service_without_its_key() {
             }),
         },
     };
-    let note = oauth_note(&kc(false), false).unwrap();
+    let secrets = |s: &[&str]| s.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let note = oauth_note(&kc(false), &secrets(&["github"])).unwrap();
     assert!(
         note.contains("asks you to log in inside the sandbox"),
         "{note}"
     );
     // Its API key is bound: nothing to say.
-    assert_eq!(oauth_note(&kc(false), true), None);
+    assert_eq!(oauth_note(&kc(false), &secrets(&["anthropic"])), None);
+    // Nor with Claude Code's subscription token (`claude`), which signs in from the host too.
+    assert_eq!(oauth_note(&kc(false), &secrets(&["claude"])), None);
     // Passthrough tokens always live in the sandbox.
-    assert!(oauth_note(&kc(true), true).unwrap().contains("passthrough"));
+    assert!(
+        oauth_note(&kc(true), &secrets(&["anthropic"]))
+            .unwrap()
+            .contains("passthrough")
+    );
 }
 
 #[test]
