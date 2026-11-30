@@ -16,7 +16,7 @@ use super::{
 use crate::provision;
 use crate::sandbox::{self, CreateRequest, Event, Sandbox, name, session};
 use crate::smolvm::Runner;
-use crate::workspace::{Workspace, clone};
+use crate::workspace::clone;
 
 #[tracing::instrument(name = "bento_create", skip_all)]
 pub fn create<R: Runner>(ctx: &mut Ctx<R>, a: &CreateArgs) -> Result<i32> {
@@ -175,8 +175,11 @@ struct DryRun<'a> {
 struct WouldRemove {
     name: String,
     agent: String,
-    /// `HOST:GUEST[:ro]`, every host mount (`Meta::mounts`).
+    /// `HOST:GUEST[:ro]`, every host mount (`Meta::mounts`). Left out when empty, as sbx 0.55.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     mounts: Vec<String>,
+    /// The `sbx.workspaces` labels.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     workspaces: Vec<String>,
 }
 
@@ -186,9 +189,7 @@ impl WouldRemove {
             name: sb.name().to_string(),
             agent: sb.meta.agent.clone(),
             mounts: sb.meta.mount_args(),
-            workspaces: (sb.meta.workspaces.iter())
-                .map(|w| Workspace::from_label(w).path.display().to_string())
-                .collect(),
+            workspaces: sb.meta.workspaces.clone(),
         }
     }
 }

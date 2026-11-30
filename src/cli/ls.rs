@@ -35,8 +35,10 @@ struct Row<'a> {
     status: &'static str,
     ports: &'a [PublishedPort],
     /// The `sbx.workspaces` labels: `path[:target][:ro]`, as sbx 0.55 lists them.
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
     workspaces: &'a [String],
     /// `host:guest[:ro]`, every mount (`Meta::mounts`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     mounts: Vec<String>,
     created_at: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -224,6 +226,14 @@ mod tests {
             serde_json::json!(["/w/p:/w/p", "/w/d:/opt/d:ro"])
         );
         assert!(row.get("workspace").is_none(), "{row}");
+        // sbx 0.55 leaves both out for a sandbox without mounts.
+        let bare = sb("shell-x", MachineState::Stopped, 999_000, vec![], None);
+        let json = render(&[bare], Format::Json, false, 1_000_000).unwrap();
+        let row: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert!(
+            row[0].get("workspaces").is_none() && row[0].get("mounts").is_none(),
+            "{row}"
+        );
     }
 
     #[test]

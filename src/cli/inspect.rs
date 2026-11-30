@@ -42,8 +42,7 @@ struct Details<'a> {
     /// The cloned repo (sbx 0.55's key).
     #[serde(skip_serializing_if = "Option::is_none")]
     source_repo_dir: Option<&'a str>,
-    /// Every mount from the host, in `Meta::mounts`' order.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    /// Every mount from the host, in `Meta::mounts`' order; `[]` without any, as sbx 0.55.
     host_mounts: Vec<HostMount>,
     /// The `sbx.workspaces` labels, for the table's Workspace row.
     #[serde(skip)]
@@ -149,9 +148,7 @@ fn table(d: &Details) -> String {
         ("Workspace", list(d.workspaces, "-")),
         ("Clone source", d.source_repo_dir.unwrap_or("-").to_string()),
     ]);
-    if !d.mount_args.is_empty() {
-        rows.push(("Configured host mounts", d.mount_args.join(", ")));
-    }
+    rows.push(("Configured host mounts", list(&d.mount_args, "none")));
     rows.extend([
         ("Secrets", list(d.secrets, "none")),
         ("Ports", list(&d.ports, "none published")),
@@ -345,8 +342,12 @@ mod tests {
     fn table_bare() {
         let mut t = test_env(&[]);
         bare(&t);
+        t.sbt(&["inspect", "shell-x", "--json"]).unwrap();
+        let json: serde_json::Value = serde_json::from_str(&t.stdout()).unwrap();
+        assert_eq!(json["host_mounts"], serde_json::json!([]));
         t.sbt(&["inspect", "shell-x"]).unwrap();
         let out = t.stdout();
+        assert!(out.contains("\n  Configured host mounts:  none\n"), "{out}");
         // insta ignores leading blank lines; sbx starts with one.
         assert!(
             out.starts_with("\n  Name:                    shell-x\n"),

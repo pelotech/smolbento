@@ -11,6 +11,7 @@ expression: out
   Image:                   -
   Workspace:               -
   Clone source:            -
+  Configured host mounts:  none
   Secrets:                 none
   Ports:                   none published
   Sessions:                0
