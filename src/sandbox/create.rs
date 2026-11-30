@@ -9,6 +9,17 @@ use crate::workspace::{MOUNTLESS_WORKDIR, Workspace};
 use super::labels::{Engine, Meta, Recorded};
 use super::name;
 
+impl CreateRequest {
+    /// Each repo `--clone` copies, the primary first (its index is the clone's `n`), with the guest
+    /// path its clone goes to.
+    pub fn clones(&self) -> Vec<(&CloneSource, String)> {
+        (self.clone.iter())
+            .map(|c| (c, c.top.display().to_string()))
+            .chain(self.extra_clones.iter().map(|(c, dir)| (c, dir.clone())))
+            .collect()
+    }
+}
+
 /// Everything decided about a new sandbox before it's created.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CreateRequest {

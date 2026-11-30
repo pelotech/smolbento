@@ -555,12 +555,9 @@ pub(crate) fn resolve_clone(req: &mut CreateRequest, opts: &SandboxOpts) -> Resu
         let mut seen = vec![(primary_path, source.git_dir.clone())];
         let mut extra = Vec::new();
         for w in req.workspaces.iter().skip(1).filter(|w| !w.read_only) {
-            let Ok(c) = clone::source(&w.path) else {
+            let Some(c) = clone::repo_top(&w.path)? else {
                 continue;
             };
-            if c.top != w.path {
-                continue;
-            }
             if let Some((other, _)) = seen.iter().find(|(_, g)| *g == c.git_dir) {
                 bail!(
                     "--clone: {} and {} are the same repository",

@@ -108,13 +108,13 @@ fn add_remote_and_branch<R: Runner>(
     let mut added = Vec::new();
     for (n, repo) in parent.meta.cloned_repos().into_iter().enumerate() {
         let top = std::path::PathBuf::from(repo.top);
-        let made = clone::add_remote(&top, fork, n);
-        if let Ok(true) = made {
-            added.push(top);
-        }
-        if let Err(e) = made {
-            remove_remotes(&added, fork);
-            return Err(e);
+        match clone::add_remote(&top, fork, n) {
+            Ok(true) => added.push(top),
+            Ok(false) => {}
+            Err(e) => {
+                remove_remotes(&added, fork);
+                return Err(e);
+            }
         }
     }
     // A fork is a new sandbox: its own id.

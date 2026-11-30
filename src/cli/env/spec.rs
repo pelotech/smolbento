@@ -548,7 +548,12 @@ fn files_in_mounted_workspaces(loaded: &Loaded, clone: bool) -> Vec<String> {
 
 /// Whether clone mode clones extra workspace `w`: a writable repo top folder.
 fn cloned_extra(w: &crate::env::file::ExtraWorkspace) -> bool {
-    w.read_only != Some(true) && crate::workspace::clone::is_repo_top(Path::new(&w.path))
+    // A `.git` git can't read fails the create itself; here it only keeps the lockdown on.
+    w.read_only != Some(true)
+        && matches!(
+            crate::workspace::clone::repo_top(Path::new(&w.path)),
+            Ok(Some(_))
+        )
 }
 
 /// The primary workspace's path and `clone`.

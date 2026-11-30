@@ -1960,7 +1960,8 @@ fn a_writable_folder_holding_a_clone_is_refused() {
 fn a_mount_inside_a_clone_is_refused() {
     let mut t = test_env(&[]);
     let (_d, p) = repos(&["api"], &["api/data"]);
-    let e = clone_create(&mut t, &p, &["./data"]).unwrap_err();
+    // Read-only it overlaps the clone; writable it would also be a live part of the repo.
+    let e = clone_create(&mut t, &p, &["./data:ro"]).unwrap_err();
     let api = p.join("api").display().to_string();
     assert!(
         format!("{e:#}").contains(&format!("overlaps the clone at {api}")),
@@ -2020,4 +2021,51 @@ fn rm_removes_every_remote() {
     t.sbt(&["rm", "-f", "box"]).unwrap();
     assert_eq!(remote(&api, "box"), "");
     assert_eq!(remote(&web, "box"), "");
+}
+
+#[test]
+fn a_writable_mount_inside_a_clone_is_refused() {
+    let mut t = test_env(&[]);
+    let (_d, p) = repos(&["api", "web"], &["web/src"]);
+    let e = clone_create(&mut t, &p, &["../web", "../web/src:/data"]).unwrap_err();
+    assert!(
+        format!("{e:#}").contains("is a writable mount inside the cloned repo"),
+        "{e:#}"
+    );
+    assert!(!t.made("machine create"));
+}
+
+#[test]
+fn a_writable_mount_of_a_clones_git_dir_is_refused() {
+    // A linked worktree's git dir is outside its top: the main repo's `.git`.
+    let mut t = test_env(&[]);
+    let (_d, p) = repos(&["main"], &[]);
+    crate::testgit::git(&p.join("main"), &["worktree", "add", "-q", "../api"]);
+    let e = clone_create(&mut t, &p, &["../main/.git:/g"]).unwrap_err();
+    assert!(
+        format!("{e:#}").contains("is a writable mount inside the cloned repo"),
+        "{e:#}"
+    );
+}
+
+#[test]
+fn a_clone_nested_in_another_is_refused() {
+    let mut t = test_env(&[]);
+    let (_d, p) = repos(&["api", "api/vendor/lib"], &[]);
+    let e = clone_create(&mut t, &p, &["./vendor/lib"]).unwrap_err();
+    assert!(format!("{e:#}").contains("overlaps the clone at"), "{e:#}");
+    assert!(!t.made("machine create"));
+}
+
+#[test]
+fn a_repo_git_cant_read_is_refused_not_mounted() {
+    let mut t = test_env(&[]);
+    let (_d, p) = repos(&["api"], &["broken"]);
+    std::fs::write(p.join("broken/.git"), "gitdir: /nonexistent\n").unwrap();
+    let e = clone_create(&mut t, &p, &["../broken"]).unwrap_err();
+    assert!(
+        format!("{e:#}").contains("--clone needs a git repository"),
+        "{e:#}"
+    );
+    assert!(!t.made("machine create"));
 }

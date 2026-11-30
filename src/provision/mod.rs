@@ -265,28 +265,21 @@ pub fn mcp_attachment<R: Runner>(
     .map(Some)
 }
 
-/// Fills a new sandbox's network, deny CIDRs and credentials from the policy and secrets, after
-/// adding its `--deny-network` rules, and applies the resolved `kits` on top: their credentials
-/// merge with the user's secrets and their rules join the policy, and their host mounts get a
-/// `--mount` binding or a managed directory (made here). Returns the ids of the rules it added
-/// (see `create`) and the kits' first-start steps.
-#[tracing::instrument(name = "prepare_create", skip_all)]
-/// A clone is a whole repo in an empty guest volume, so nothing may be mounted inside it or
-/// around it, and no writable host mount may hold a cloned repo: that would leave it live.
+/// A clone is a whole repo in an empty guest volume, so nothing may be mounted inside it or around
+/// it, another clone included. No writable host mount may hold a cloned repo or sit inside one (or
+/// its git dir, outside the top for a linked worktree): that would leave it live.
 fn check_clone_overlaps(req: &CreateRequest) -> Result<()> {
-    let Some(primary) = &req.clone else {
-        return Ok(());
-    };
-    let clones: Vec<(PathBuf, PathBuf)> =
-        std::iter::once((primary.top.clone(), primary.top.clone()))
-            .chain(
-                req.extra_clones
-                    .iter()
-                    .map(|(c, dir)| (c.top.clone(), dir.into())),
-            )
-            .collect();
-    let is_clone = |w: &Workspace| clones.iter().any(|(top, _)| *top == w.path);
-    // The other guest paths, with their host path when writable.
+    let clones = req.clones();
+    for (i, (_, dir)) in clones.iter().enumerate() {
+        for (_, other) in &clones[i + 1..] {
+            let (a, b) = (Path::new(dir), Path::new(other));
+            if a.starts_with(b) || b.starts_with(a) {
+                bail!("--clone: {other} overlaps the clone at {dir}");
+            }
+        }
+    }
+    let is_clone = |w: &Workspace| clones.iter().any(|(c, _)| c.top == w.path);
+    // The other mounts' guest paths, with their host path when writable.
     let others = (req.workspaces.iter().skip(1))
         .filter(|w| !is_clone(w))
         .map(|w| {
@@ -300,14 +293,24 @@ fn check_clone_overlaps(req: &CreateRequest) -> Result<()> {
                 .map(|(host, guest)| (PathBuf::from(guest), Some(host.clone()))),
         );
     for (guest, host) in others {
-        for (top, dir) in &clones {
-            if let Some(host) = host.as_ref().filter(|h| top.starts_with(h)) {
-                bail!(
-                    "--clone: {} is a writable mount that contains the cloned repo {}",
-                    host.display(),
-                    top.display()
-                );
+        for (c, dir) in &clones {
+            if let Some(host) = &host {
+                if c.top.starts_with(host) {
+                    bail!(
+                        "--clone: {} is a writable mount that contains the cloned repo {}",
+                        host.display(),
+                        c.top.display()
+                    );
+                }
+                if host.starts_with(&c.top) || host.starts_with(&c.git_dir) {
+                    bail!(
+                        "--clone: {} is a writable mount inside the cloned repo {}",
+                        host.display(),
+                        c.top.display()
+                    );
+                }
             }
+            let dir = Path::new(dir);
             if guest.starts_with(dir) || dir.starts_with(&guest) {
                 bail!(
                     "--clone: {} overlaps the clone at {}",
@@ -320,6 +323,12 @@ fn check_clone_overlaps(req: &CreateRequest) -> Result<()> {
     Ok(())
 }
 
+/// Fills a new sandbox's network, deny CIDRs and credentials from the policy and secrets, after
+/// adding its `--deny-network` rules, and applies the resolved `kits` on top: their credentials
+/// merge with the user's secrets and their rules join the policy, and their host mounts get a
+/// `--mount` binding or a managed directory (made here). Returns the ids of the rules it added
+/// (see `create`) and the kits' first-start steps.
+#[tracing::instrument(name = "prepare_create", skip_all)]
 pub fn prepare_create<R: Runner>(
     ctx: &Ctx<R>,
     req: &mut CreateRequest,
@@ -778,9 +787,7 @@ pub fn create_with<R: Runner>(
 ) -> Result<Sandbox> {
     sweep_orphans(ctx);
     // The repos a `--clone` copies, at their tops: the primary first (its `n` is 0).
-    let repos: Vec<PathBuf> = (req.clone.iter().map(|c| c.top.clone()))
-        .chain(req.extra_clones.iter().map(|(c, _)| c.top.clone()))
-        .collect();
+    let repos: Vec<PathBuf> = req.clones().iter().map(|(c, _)| c.top.clone()).collect();
     for (n, repo) in repos.iter().enumerate() {
         clone::check_remote_free(repo, &req.name)?;
         for remote in clone::userinfo_remotes(repo).unwrap_or_default() {

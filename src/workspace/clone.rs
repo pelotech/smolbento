@@ -58,10 +58,16 @@ fn git(repo: &Path, args: &[&str]) -> Result<String> {
     Ok(stdout(&out))
 }
 
-/// Whether `path` is a git repo's top folder: what `--clone` clones among the extra workspaces.
-pub fn is_repo_top(path: &Path) -> bool {
+/// `path`'s repo when `path` is its top folder: what `--clone` clones among the extra workspaces.
+/// `None` for a folder without `.git` (not a repo, or inside one); an error for a `.git` git can't
+/// read, which must not quietly become a writable mount.
+pub fn repo_top(path: &Path) -> Result<Option<CloneSource>> {
     let path = path.canonicalize().unwrap_or_else(|_| path.into());
-    source(&path).is_ok_and(|s| s.top == path)
+    if !path.join(".git").exists() {
+        return Ok(None);
+    }
+    let source = source(&path)?;
+    Ok((source.top == path).then_some(source))
 }
 
 pub fn source(path: &Path) -> Result<CloneSource> {
@@ -179,8 +185,6 @@ pub fn check_remote_free(repo: &Path, sandbox: &str) -> Result<()> {
     Ok(())
 }
 
-/// Adds and configures the `sandbox-<name>` remote; `true` when it created it (rather than reusing
-/// one an earlier sandbox of this name left).
 /// The remote's placeholder URL path: it names clone `n` (`/sbt/<sandbox>` is the primary's).
 fn clone_path(sandbox: &str, n: usize) -> String {
     match n {
@@ -199,15 +203,18 @@ pub fn clone_index(path: Option<&str>, sandbox: &str) -> Option<usize> {
     }
 }
 
-/// Adds `sandbox-<sandbox>` to `repo` for its clone `n` (0: the primary).
+/// Adds and configures the `sandbox-<name>` remote for clone `n` (0: the primary); `true` when it
+/// created it (rather than reusing one an earlier sandbox of this name left).
 pub fn add_remote(repo: &Path, sandbox: &str, n: usize) -> Result<bool> {
     let remote = remote_name(sandbox);
     let added = remote_owner(repo, sandbox)? == Remote::Absent;
+    let url = format!("file://{}", clone_path(sandbox, n));
     if added {
-        let url = format!("file://{}", clone_path(sandbox, n));
         git(repo, &["remote", "add", &remote, &url])?;
     }
     let configure = || -> Result<()> {
+        // A reused remote may be for another clone number now (`run --rm` keeps it).
+        git(repo, &["remote", "set-url", &remote, &url])?;
         git(
             repo,
             &[
@@ -396,6 +403,18 @@ mod tests {
         assert_eq!(clone_index(None, "box"), Some(0));
         assert_eq!(clone_index(Some("/elsewhere"), "box"), None);
         assert_eq!(clone_index(Some("/sbt/other/1"), "box"), None);
+    }
+
+    #[test]
+    fn a_reused_remote_names_the_clone_it_is_now_for() {
+        // `run --rm` keeps the remote; the next sandbox of that name may clone it as another `n`.
+        let (_d, root) = temp_repo();
+        add_remote(&root, "box", 1).unwrap();
+        assert!(!add_remote(&root, "box", 2).unwrap(), "reused");
+        assert_eq!(
+            git_config(&root, "remote.sandbox-box.url"),
+            "file:///sbt/box/2"
+        );
     }
 
     #[test]
