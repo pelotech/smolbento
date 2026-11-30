@@ -231,6 +231,9 @@ pub struct WorkspaceObject {
 pub struct ExtraWorkspace {
     #[serde(deserialize_with = "text")]
     pub path: String,
+    /// Where it's mounted in the sandbox: absolute, without `:`. Else at `path`.
+    #[serde(default, deserialize_with = "opt_text")]
+    pub target: Option<String>,
     pub read_only: Option<bool>,
 }
 

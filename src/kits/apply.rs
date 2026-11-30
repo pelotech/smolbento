@@ -175,7 +175,12 @@ pub fn apply(
     } else {
         req.rec.agent_files.clone()
     };
-    let mounts: Vec<&Path> = req.workspaces.iter().map(|w| w.path.as_path()).collect();
+    // Guest paths: an extra workspace with a target is mounted there, not at its host path.
+    let mounts: Vec<String> = req
+        .workspaces
+        .iter()
+        .map(crate::workspace::Workspace::guest)
+        .collect();
     steps.context = context_scripts(
         &plan.workload.name,
         context_version,
@@ -907,7 +912,7 @@ fn context_scripts(
     version: Option<u8>,
     contexts: &[&KitContext],
     agent_files: &[String],
-    mounts: &[&Path],
+    mounts: &[String],
 ) -> Result<Vec<String>> {
     let asks = contexts;
     let has_body =

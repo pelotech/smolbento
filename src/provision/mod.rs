@@ -26,7 +26,7 @@ use crate::sandbox::{self, CloneStep, CreateRequest, Meta, Sandbox, StartPlan, n
 use crate::secrets::{SecretsFile, resolve::start_env};
 use crate::smolvm::{Credential, NetworkSpec, Runner};
 use crate::ssh_agent as agent;
-use crate::workspace::clone;
+use crate::workspace::{Workspace, clone};
 
 /// Hosts of the given services' credentials.
 pub fn credential_hosts(secrets: &SecretsFile, services: &[String]) -> Vec<String> {
@@ -279,9 +279,8 @@ pub fn prepare_create<R: Runner>(
     let workspaces: Vec<String> = req
         .workspaces
         .iter()
-        .map(|w| &w.path)
-        .chain(req.clone.as_ref().map(|c| &c.top))
-        .map(|p| p.display().to_string())
+        .map(Workspace::guest)
+        .chain(req.clone.as_ref().map(|c| c.top.display().to_string()))
         .collect();
     let host_dirs = host_mount::host_dirs(
         kits.map_or(&[], |p| &p.merged.host_mounts),

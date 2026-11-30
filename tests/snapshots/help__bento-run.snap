@@ -8,7 +8,7 @@ Usage: bento run [OPTIONS] [TARGETS]... [-- <AGENT_ARGS>...]
 
 Arguments:
   [TARGETS]...
-          Agent or workload kit (registry reference or local path, e.g. ./kit), then workspace paths (default: the current directory)
+          Agent or workload kit (registry reference or local path, e.g. ./kit), then workspace paths (PATH, PATH:ro, or for extra paths PATH:TARGET[:ro]; default: the current directory)
 
   [AGENT_ARGS]...
           Arguments for the agent

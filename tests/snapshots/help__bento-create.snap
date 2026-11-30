@@ -8,7 +8,7 @@ Usage: bento create [OPTIONS] <TARGETS>...
 
 Arguments:
   <TARGETS>...
-          Agent or workload kit (registry reference or local path, e.g. ./kit), then workspace paths (none: a mountless sandbox)
+          Agent or workload kit (registry reference or local path, e.g. ./kit), then workspace paths (PATH, PATH:ro, or for extra paths PATH:TARGET[:ro]; none: a mountless sandbox)
 
 Options:
   -D, --debug

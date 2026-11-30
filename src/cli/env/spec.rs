@@ -120,19 +120,37 @@ pub fn spec(
 
     let mut targets = vec![target];
     let extra = f.additional_workspaces.iter().flatten();
+    for (i, w) in extra.clone().enumerate() {
+        if let Some(t) = w
+            .target
+            .as_deref()
+            .filter(|t| !t.starts_with('/') || t.contains(':'))
+        {
+            bail!(
+                "additionalWorkspaces[{i}]: target \"{t}\" must be an absolute container path without ':'"
+            );
+        }
+    }
     let paths = workspace(f)
-        .map(|(p, _)| (p, false))
+        .map(|(p, _)| (p, None, false))
         .into_iter()
-        .chain(extra.map(|w| (w.path.as_str(), w.read_only == Some(true))));
-    for (path, read_only) in paths {
+        .chain(extra.map(|w| {
+            (
+                w.path.as_str(),
+                w.target.as_deref(),
+                w.read_only == Some(true),
+            )
+        }));
+    for (path, target, read_only) in paths {
         if !Path::new(path).is_dir() {
             bail!("{path}: no such directory");
         }
-        targets.push(if read_only {
-            format!("{path}:ro")
-        } else {
-            path.to_string()
-        });
+        let w = crate::workspace::Workspace {
+            path: path.into(),
+            target: target.map(str::to_string),
+            read_only,
+        };
+        targets.push(w.label());
     }
 
     let mut publish = Vec::new();
@@ -321,8 +339,9 @@ pub fn resources(loaded: &Loaded, spec: &EnvSpec) -> Vec<Resource> {
         out.push(host_path(path, clone.into_iter().collect()));
     }
     for w in f.additional_workspaces.iter().flatten() {
+        let target = w.target.as_deref().map(|t| field("target", t));
         let ro = (w.read_only == Some(true)).then(|| field("readOnly", "true"));
-        out.push(host_path(&w.path, ro.into_iter().collect()));
+        out.push(host_path(&w.path, target.into_iter().chain(ro).collect()));
     }
     for (guest, host) in f.mounts.iter().flatten() {
         out.push(Resource {
@@ -498,21 +517,29 @@ fn source_fields(prefix: &str, s: &SecretDecl) -> Vec<(String, String)> {
 /// in the guest instead. A cloned workspace is a copy, and a read-only one is read-only already.
 fn files_in_mounted_workspaces(loaded: &Loaded, clone: bool) -> Vec<String> {
     let f = &loaded.file;
-    let primary = workspace(f).filter(|_| !clone).map(|(p, _)| p.to_string());
+    let primary = workspace(f).filter(|_| !clone).map(|(p, _)| (p, None));
     let extra = f.additional_workspaces.iter().flatten();
-    let writable: Vec<String> = primary
+    // Host folder, and where the guest sees it when that's elsewhere (`target`).
+    let writable: Vec<(&str, Option<&str>)> = primary
         .into_iter()
         .chain(
             extra
                 .filter(|w| w.read_only != Some(true))
-                .map(|w| w.path.clone()),
+                .map(|w| (w.path.as_str(), w.target.as_deref())),
         )
         .collect();
     loaded
         .files
         .iter()
-        .filter(|file| writable.iter().any(|w| file.starts_with(w)))
-        .map(|file| file.display().to_string())
+        .filter_map(|file| {
+            writable.iter().find_map(|(host, target)| {
+                let rel = file.strip_prefix(host).ok()?;
+                Some(match target {
+                    Some(t) => Path::new(t).join(rel).display().to_string(),
+                    None => file.display().to_string(),
+                })
+            })
+        })
         .collect()
 }
 
@@ -883,6 +910,45 @@ mod tests {
     }
 
     #[test]
+    fn an_additional_workspace_target_mounts_there() {
+        let t = T::new();
+        let text = format!(
+            "{HEAD}agent: claude\nadditionalWorkspaces:\n  - path: ./docs\n    target: /opt/docs\n    readOnly: true\n"
+        );
+        let s = t.spec(&text).unwrap();
+        assert_eq!(
+            s.targets[1..],
+            [format!("{}:/opt/docs:ro", t.p("proj/docs"))]
+        );
+        let loaded = t.loaded(&["sbxenv.yaml"]);
+        let row = resources(&loaded, &s)
+            .into_iter()
+            .find(|r| r.section == "WORKSPACES" && r.name == t.p("proj/docs"))
+            .unwrap();
+        let field = |k: &str, v: &str| (k.to_string(), v.to_string());
+        assert_eq!(
+            row.fields,
+            [field("target", "/opt/docs"), field("readOnly", "true")]
+        );
+    }
+
+    #[test]
+    fn an_additional_workspace_target_must_be_absolute_without_colons() {
+        let t = T::new();
+        for target in ["rel", "/a:b"] {
+            let e = t.err(&format!(
+                "{HEAD}agent: claude\nadditionalWorkspaces:\n  - path: ./docs\n    target: \"{target}\"\n"
+            ));
+            assert!(
+                e.contains(&format!(
+                    "additionalWorkspaces[0]: target \"{target}\" must be an absolute container path without ':'"
+                )),
+                "{e}"
+            );
+        }
+    }
+
+    #[test]
     fn a_later_additional_workspace_with_the_same_path_wins() {
         let t = T::new();
         let s = t
@@ -959,6 +1025,17 @@ mod tests {
             .unwrap();
         assert!(s.opts.read_only_files.is_empty());
         assert!(spec("sandboxOptions:\n  fuse: false\n").no_fuse);
+    }
+
+    #[test]
+    fn env_files_in_a_workspace_with_a_target_are_kept_read_only_at_the_target() {
+        let t = T::new();
+        let s = t
+            .spec(&format!(
+                "{HEAD}agent: claude\nworkspace: ./web\nadditionalWorkspaces:\n  - path: .\n    target: /opt/proj\n"
+            ))
+            .unwrap();
+        assert_eq!(s.opts.read_only_files, ["/opt/proj/sbxenv.yaml"]);
     }
 
     #[test]

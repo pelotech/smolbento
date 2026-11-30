@@ -1032,6 +1032,7 @@ fn in_workspace(path: &str) -> CreateRequest {
     CreateRequest {
         workspaces: vec![crate::workspace::Workspace {
             path: path.into(),
+            target: None,
             read_only: false,
         }],
         ..request()
@@ -1546,6 +1547,23 @@ fn context_is_never_written_into_a_mounted_workspace() {
     let mut req = in_workspace("/w/proj");
     req.workspaces.push(crate::workspace::Workspace {
         path: "/w".into(),
+        target: None,
+        read_only: true,
+    });
+    let (steps, _) = run(&p, &mut req, &mut Policy::default()).unwrap();
+    assert!(steps.context.is_empty(), "{:?}", steps.context);
+}
+
+#[test]
+fn context_is_never_written_into_a_workspace_mounted_at_a_target() {
+    let mut m = context_mixin("m", Source::Local("/k/m".into()), "b");
+    m.caps[0].optional = true;
+    let p = agent_kit_plan("claude", "CLAUDE.md", vec![m]);
+    let mut req = in_workspace("/w/proj");
+    // The host folder `/h/elsewhere` is what the guest sees at `/w`.
+    req.workspaces.push(crate::workspace::Workspace {
+        path: "/h/elsewhere".into(),
+        target: Some("/w".into()),
         read_only: true,
     });
     let (steps, _) = run(&p, &mut req, &mut Policy::default()).unwrap();

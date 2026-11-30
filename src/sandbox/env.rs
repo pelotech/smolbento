@@ -131,6 +131,7 @@ mod tests {
             agent: agent.into(),
             workspaces: vec![Workspace {
                 path: "/w/repo".into(),
+                target: None,
                 read_only: false,
             }],
             ..Default::default()
