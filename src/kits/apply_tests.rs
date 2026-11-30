@@ -1032,6 +1032,7 @@ fn in_workspace(path: &str) -> CreateRequest {
     CreateRequest {
         workspaces: vec![crate::workspace::Workspace {
             path: path.into(),
+            target: None,
             read_only: false,
         }],
         ..request()
@@ -1546,6 +1547,7 @@ fn context_is_never_written_into_a_mounted_workspace() {
     let mut req = in_workspace("/w/proj");
     req.workspaces.push(crate::workspace::Workspace {
         path: "/w".into(),
+        target: None,
         read_only: true,
     });
     let (steps, _) = run(&p, &mut req, &mut Policy::default()).unwrap();

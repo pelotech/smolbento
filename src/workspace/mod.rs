@@ -1,4 +1,5 @@
-//! Workspace directories, mounted at the same absolute path inside the sandbox.
+//! Workspace directories, mounted at the same absolute path inside the sandbox, or at an extra
+//! workspace's TARGET.
 
 use std::path::{Path, PathBuf};
 
@@ -14,53 +15,80 @@ pub const MOUNTLESS_WORKDIR: &str = "/home/agent/workspace";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Workspace {
     pub path: PathBuf,
+    /// `PATH:TARGET`: where it's mounted in the sandbox, else at `path`.
+    pub target: Option<String>,
     pub read_only: bool,
 }
 
+/// `PATH[:TARGET]` split at the last `:/` with something after the `/`, as sbx reads it: a
+/// relative or empty TARGET is part of the path.
+fn split_target(s: &str) -> (&str, Option<&str>) {
+    match s.rfind(":/") {
+        Some(i) if i > 0 && s.len() > i + 2 => (&s[..i], Some(&s[i + 1..])),
+        _ => (s, None),
+    }
+}
+
 impl Workspace {
-    /// Parses `PATH` or `PATH:ro`, relative to `cwd`.
+    /// Parses `PATH[:TARGET][:ro]`, PATH relative to `cwd`.
     pub fn parse(arg: &str, cwd: &Path) -> Result<Workspace> {
-        let (raw, read_only) = match arg.strip_suffix(":ro") {
-            Some(path) => (path, true),
+        let (rest, read_only) = match arg.strip_suffix(":ro") {
+            Some(rest) => (rest, true),
             None => (arg, false),
         };
+        let (raw, target) = split_target(rest);
         let path = cwd
             .join(raw)
             .canonicalize()
             .with_context(|| format!("workspace {raw} does not exist"))?;
         check_dir(&path)?;
-        Ok(Workspace { path, read_only })
+        Ok(Workspace {
+            path,
+            target: target.map(str::to_string),
+            read_only,
+        })
+    }
+
+    /// Its path inside the sandbox.
+    pub fn guest(&self) -> String {
+        self.target
+            .clone()
+            .unwrap_or_else(|| self.path.display().to_string())
     }
 
     pub fn mount(&self) -> Mount {
         Mount {
             host: Some(self.path.clone()),
-            guest: self.path.display().to_string(),
+            guest: self.guest(),
             read_only: self.read_only,
         }
     }
 
     /// Back from `label`.
     pub fn from_label(label: &str) -> Workspace {
-        match label.strip_suffix(":ro") {
-            Some(path) => Workspace {
-                path: path.into(),
-                read_only: true,
-            },
-            None => Workspace {
-                path: label.into(),
-                read_only: false,
-            },
+        let (rest, read_only) = match label.strip_suffix(":ro") {
+            Some(rest) => (rest, true),
+            None => (label, false),
+        };
+        let (path, target) = split_target(rest);
+        Workspace {
+            path: path.into(),
+            target: target.map(str::to_string),
+            read_only,
         }
     }
 
-    /// As stored in the `sbx.workspaces` label.
+    /// As stored in the `sbx.workspaces` label: `path[:target][:ro]`.
     pub fn label(&self) -> String {
-        if self.read_only {
-            format!("{}:ro", self.path.display())
-        } else {
-            self.path.display().to_string()
+        let mut out = self.path.display().to_string();
+        if let Some(t) = &self.target {
+            out.push(':');
+            out.push_str(t);
         }
+        if self.read_only {
+            out.push_str(":ro");
+        }
+        out
     }
 }
 
@@ -118,6 +146,7 @@ mod tests {
             w,
             Workspace {
                 path: root.clone(),
+                target: None,
                 read_only: false
             }
         );
@@ -130,6 +159,48 @@ mod tests {
         assert_eq!(m.host.as_deref(), Some(root.join("docs").as_path()));
         assert_eq!(m.guest, root.join("docs").display().to_string());
         assert!(m.read_only);
+    }
+
+    #[test]
+    fn parses_target_and_ro() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir(root.join("data")).unwrap();
+        let w = Workspace::parse("data:/opt/data:ro", &root).unwrap();
+        assert_eq!(w.path, root.join("data"));
+        assert_eq!(w.target.as_deref(), Some("/opt/data"));
+        assert!(w.read_only);
+        assert_eq!(w.mount().guest, "/opt/data");
+        assert_eq!(
+            w.label(),
+            format!("{}:/opt/data:ro", root.join("data").display())
+        );
+        assert_eq!(Workspace::from_label(&w.label()), w);
+        let rw = Workspace::parse("data:/opt/data", &root).unwrap();
+        assert!(!rw.read_only);
+        assert_eq!(Workspace::from_label(&rw.label()), rw);
+    }
+
+    #[test]
+    fn a_relative_or_empty_target_is_part_of_the_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir(root.join("data:opt")).unwrap();
+        let w = Workspace::parse("data:opt", &root).unwrap();
+        assert_eq!((w.path, w.target), (root.join("data:opt"), None));
+        // `PATH:/` has no target: the whole string names a folder that doesn't exist.
+        assert!(Workspace::parse("data:/", &root).is_err());
+    }
+
+    #[test]
+    fn old_labels_read_back() {
+        let ws = |path: &str, read_only| Workspace {
+            path: path.into(),
+            target: None,
+            read_only,
+        };
+        assert_eq!(Workspace::from_label("/a:ro"), ws("/a", true));
+        assert_eq!(Workspace::from_label("/a"), ws("/a", false));
     }
 
     #[test]

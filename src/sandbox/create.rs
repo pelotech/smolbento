@@ -399,10 +399,12 @@ mod tests {
         let ws = vec![
             Workspace {
                 path: "/w/repo".into(),
+                target: None,
                 read_only: false,
             },
             Workspace {
                 path: "/w/docs".into(),
+                target: None,
                 read_only: true,
             },
         ];
@@ -488,6 +490,7 @@ mod tests {
     fn host_mounts_go_after_workspaces_and_before_volumes() {
         let ws = vec![Workspace {
             path: "/w/repo".into(),
+            target: None,
             read_only: false,
         }];
         let mut req = request(false, ws);
@@ -516,10 +519,12 @@ mod tests {
         let ws = vec![
             Workspace {
                 path: "/w/repo/sub".into(),
+                target: None,
                 read_only: false,
             },
             Workspace {
                 path: "/w/docs".into(),
+                target: None,
                 read_only: true,
             },
         ];
