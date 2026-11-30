@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.43.0](https://github.com/pelotech/smolbento/compare/v0.42.1...v0.43.0) (2026-11-30)
+
+
+### Features
+
+* ls and inspect list every workspace and mount, as sbx 0.55 ([#320](https://github.com/pelotech/smolbento/issues/320)) ([00266a9](https://github.com/pelotech/smolbento/commit/00266a90e039541845ede8f038d68bac8ad80ad4))
+* mount extra workspaces at PATH:TARGET ([#319](https://github.com/pelotech/smolbento/issues/319)) ([30fda92](https://github.com/pelotech/smolbento/commit/30fda92defeac808ee27896c1b14d5eeecf24297))
+
+
+### Bug Fixes
+
+* claude login note, normalised workspace targets ([#321](https://github.com/pelotech/smolbento/issues/321)) ([1170266](https://github.com/pelotech/smolbento/commit/1170266b289e28f743d1abf771f82d3bfef88a27))
+
+
+### Chores
+
+* **deps:** lock file maintenance ([#316](https://github.com/pelotech/smolbento/issues/316)) ([bfc0f70](https://github.com/pelotech/smolbento/commit/bfc0f706efbfbb11a11a514d9d333c3207d04552))
+* **deps:** update cachix/install-nix-action action to v32.1.0 ([#318](https://github.com/pelotech/smolbento/issues/318)) ([1379762](https://github.com/pelotech/smolbento/commit/1379762813b4a1dc8505e6e4cb9f68fd7a60efb8))
+* **deps:** update pre-commit hook zizmorcore/zizmor-pre-commit to v1.33.1 ([#315](https://github.com/pelotech/smolbento/issues/315)) ([23bf0cc](https://github.com/pelotech/smolbento/commit/23bf0ccb4f2135e510b46703c3a5c19f3007adfe))
+
+
+### Docs
+
+* point agents at the smol-machines/smolvm checkout for smolvm source ([#313](https://github.com/pelotech/smolbento/issues/313)) ([75d594c](https://github.com/pelotech/smolbento/commit/75d594c04333344740e742184f54d3c3142d4550))
+
 ## [0.42.1](https://github.com/pelotech/smolbento/compare/v0.42.0...v0.42.1) (2026-11-27)
 
 
