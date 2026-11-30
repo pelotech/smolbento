@@ -37,6 +37,10 @@ impl Workspace {
             None => (arg, false),
         };
         let (raw, target) = split_target(rest);
+        if let Some(t) = target.filter(|t| t.contains(':')) {
+            // smolvm would read the rest as mount options (`:staged`, `:uid=0`).
+            bail!("workspace target \"{t}\" must be an absolute container path without ':'");
+        }
         let path = cwd
             .join(raw)
             .canonicalize()
@@ -190,6 +194,22 @@ mod tests {
         assert_eq!((w.path, w.target), (root.join("data:opt"), None));
         // `PATH:/` has no target: the whole string names a folder that doesn't exist.
         assert!(Workspace::parse("data:/", &root).is_err());
+    }
+
+    #[test]
+    fn a_target_with_a_colon_is_refused() {
+        // smolvm would read what follows as mount options (`:staged`, `:uid=0`).
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir(root.join("d")).unwrap();
+        for arg in ["d:/opt/x:staged", "d:/opt/x:uid=0:ro"] {
+            let e = Workspace::parse(arg, &root).unwrap_err();
+            assert!(
+                e.to_string()
+                    .contains("must be an absolute container path without ':'"),
+                "{arg}: {e}"
+            );
+        }
     }
 
     #[test]

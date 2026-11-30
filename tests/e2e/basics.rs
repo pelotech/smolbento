@@ -686,6 +686,9 @@ pub(crate) fn an_extra_workspace_mounts_at_its_target() {
         "-m",
         "1g",
     ]);
-    assert!(e.sh_ok(&e.name, "cat /opt/data/d.txt").contains("from-host"));
+    assert!(
+        e.sh_ok(&e.name, "cat /opt/data/d.txt")
+            .contains("from-host")
+    );
     assert!(!e.sh(&e.name, "touch /opt/data/x").status.success());
 }

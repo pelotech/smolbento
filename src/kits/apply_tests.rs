@@ -1555,6 +1555,22 @@ fn context_is_never_written_into_a_mounted_workspace() {
 }
 
 #[test]
+fn context_is_never_written_into_a_workspace_mounted_at_a_target() {
+    let mut m = context_mixin("m", Source::Local("/k/m".into()), "b");
+    m.caps[0].optional = true;
+    let p = agent_kit_plan("claude", "CLAUDE.md", vec![m]);
+    let mut req = in_workspace("/w/proj");
+    // The host folder `/h/elsewhere` is what the guest sees at `/w`.
+    req.workspaces.push(crate::workspace::Workspace {
+        path: "/h/elsewhere".into(),
+        target: Some("/w".into()),
+        read_only: true,
+    });
+    let (steps, _) = run(&p, &mut req, &mut Policy::default()).unwrap();
+    assert!(steps.context.is_empty(), "{:?}", steps.context);
+}
+
+#[test]
 fn progressive_context_is_refused_when_its_index_directory_is_mounted() {
     // tck: agent-context@2/delivery: the agent file is the guest's own, but
     // `kits-agent-context` sits in a mounted dir, so the text can't be progressive: refused

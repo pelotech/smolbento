@@ -520,21 +520,29 @@ fn source_fields(prefix: &str, s: &SecretDecl) -> Vec<(String, String)> {
 /// in the guest instead. A cloned workspace is a copy, and a read-only one is read-only already.
 fn files_in_mounted_workspaces(loaded: &Loaded, clone: bool) -> Vec<String> {
     let f = &loaded.file;
-    let primary = workspace(f).filter(|_| !clone).map(|(p, _)| p.to_string());
+    let primary = workspace(f).filter(|_| !clone).map(|(p, _)| (p, None));
     let extra = f.additional_workspaces.iter().flatten();
-    let writable: Vec<String> = primary
+    // Host folder, and where the guest sees it when that's elsewhere (`target`).
+    let writable: Vec<(&str, Option<&str>)> = primary
         .into_iter()
         .chain(
             extra
                 .filter(|w| w.read_only != Some(true))
-                .map(|w| w.path.clone()),
+                .map(|w| (w.path.as_str(), w.target.as_deref())),
         )
         .collect();
     loaded
         .files
         .iter()
-        .filter(|file| writable.iter().any(|w| file.starts_with(w)))
-        .map(|file| file.display().to_string())
+        .filter_map(|file| {
+            writable.iter().find_map(|(host, target)| {
+                let rel = file.strip_prefix(host).ok()?;
+                Some(match target {
+                    Some(t) => Path::new(t).join(rel).display().to_string(),
+                    None => file.display().to_string(),
+                })
+            })
+        })
         .collect()
 }
 
@@ -1020,6 +1028,17 @@ mod tests {
             .unwrap();
         assert!(s.opts.read_only_files.is_empty());
         assert!(spec("sandboxOptions:\n  fuse: false\n").no_fuse);
+    }
+
+    #[test]
+    fn env_files_in_a_workspace_with_a_target_are_kept_read_only_at_the_target() {
+        let t = T::new();
+        let s = t
+            .spec(&format!(
+                "{HEAD}agent: claude\nworkspace: ./web\nadditionalWorkspaces:\n  - path: .\n    target: /opt/proj\n"
+            ))
+            .unwrap();
+        assert_eq!(s.opts.read_only_files, ["/opt/proj/sbxenv.yaml"]);
     }
 
     #[test]
