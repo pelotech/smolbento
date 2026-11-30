@@ -385,6 +385,9 @@ claude-myrepo   claude   ● running   127.0.0.1:18080->80   /Users/me/code/myre
 shell-scratch   shell    ○ stopped                         -                     1d
 ```
 
+WORKSPACE lists every workspace. `--json` has them as `workspaces`, and every host mount as
+`mounts` (`host:sandbox-path[:ro]`), as sbx 0.55 does.
+
 `bento` with no arguments also lists sandboxes. `bento inspect NAME` shows one sandbox's agent, kits,
 state, image, workspace, host mounts, secrets, ports and sessions (`--json` or `--format
 json|yaml`).
