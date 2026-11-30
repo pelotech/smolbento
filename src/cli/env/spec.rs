@@ -339,9 +339,12 @@ pub fn resources(loaded: &Loaded, spec: &EnvSpec) -> Vec<Resource> {
         out.push(host_path(path, clone.into_iter().collect()));
     }
     for w in f.additional_workspaces.iter().flatten() {
+        let cloned = spec.opts.clone && cloned_extra(w);
+        let clone = cloned.then(|| field("clone", "true"));
         let target = w.target.as_deref().map(|t| field("target", t));
         let ro = (w.read_only == Some(true)).then(|| field("readOnly", "true"));
-        out.push(host_path(&w.path, target.into_iter().chain(ro).collect()));
+        let fields = clone.into_iter().chain(target).chain(ro).collect();
+        out.push(host_path(&w.path, fields));
     }
     for (guest, host) in f.mounts.iter().flatten() {
         out.push(Resource {
@@ -524,7 +527,7 @@ fn files_in_mounted_workspaces(loaded: &Loaded, clone: bool) -> Vec<String> {
         .into_iter()
         .chain(
             extra
-                .filter(|w| w.read_only != Some(true))
+                .filter(|w| w.read_only != Some(true) && !(clone && cloned_extra(w)))
                 .map(|w| (w.path.as_str(), w.target.as_deref())),
         )
         .collect();
@@ -541,6 +544,16 @@ fn files_in_mounted_workspaces(loaded: &Loaded, clone: bool) -> Vec<String> {
             })
         })
         .collect()
+}
+
+/// Whether clone mode clones extra workspace `w`: a writable repo top folder.
+fn cloned_extra(w: &crate::env::file::ExtraWorkspace) -> bool {
+    // A `.git` git can't read fails the create itself; here it only keeps the lockdown on.
+    w.read_only != Some(true)
+        && matches!(
+            crate::workspace::clone::repo_top(Path::new(&w.path)),
+            Ok(Some(_))
+        )
 }
 
 /// The primary workspace's path and `clone`.
@@ -1025,6 +1038,35 @@ mod tests {
             .unwrap();
         assert!(s.opts.read_only_files.is_empty());
         assert!(spec("sandboxOptions:\n  fuse: false\n").no_fuse);
+    }
+
+    #[test]
+    fn clone_true_clones_additional_workspace_repos() {
+        let t = T::new();
+        // `proj` (which holds the env file) is a repo of its own, given as an extra workspace.
+        crate::testgit::git(&t.dir.path().join("proj"), &["init", "-q"]);
+        let text = |clone: bool| {
+            format!(
+                "{HEAD}agent: claude\nworkspace:\n  path: ./web\n  clone: {clone}\nadditionalWorkspaces:\n  - path: .\n"
+            )
+        };
+        let s = t.spec(&text(true)).unwrap();
+        assert!(
+            s.opts.read_only_files.is_empty(),
+            "{:?}",
+            s.opts.read_only_files
+        );
+        let loaded = t.loaded(&["sbxenv.yaml"]);
+        let row = resources(&loaded, &s)
+            .into_iter()
+            .find(|r| r.section == "WORKSPACES" && r.name == t.p("proj"))
+            .unwrap();
+        assert_eq!(row.fields, [("clone".to_string(), "true".to_string())]);
+        // Without clone it's a live mount, so its env file is kept read-only.
+        assert_eq!(
+            t.spec(&text(false)).unwrap().opts.read_only_files,
+            [t.p("proj/sbxenv.yaml")]
+        );
     }
 
     #[test]

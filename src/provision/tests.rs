@@ -291,16 +291,17 @@ fn start_plan_clones_with_the_host_repos_remotes() {
     m.clone_repo = Some(repo.clone());
     let plan = start_plan(&t.ctx, &m).unwrap();
     assert_eq!(
-        plan.clone,
-        Some(CloneStep {
+        plan.clones,
+        [CloneStep {
             dir: repo,
+            source: "/run/sandbox/source".into(),
             head: None,
             remotes: vec![("origin".into(), "https://github.com/o/r.git".into())],
-        })
+        }]
     );
     assert_eq!(
-        start_plan(&t.ctx, &meta("s1", &[], &[])).unwrap().clone,
-        None
+        start_plan(&t.ctx, &meta("s1", &[], &[])).unwrap().clones,
+        []
     );
 }
 
@@ -335,7 +336,7 @@ fn start_plan_for_a_linked_worktree_names_its_branch() {
     m.clone_repo = Some(wt.display().to_string());
     let plan = start_plan(&t.ctx, &m).unwrap();
     assert_eq!(
-        plan.clone.unwrap().head,
+        plan.clones[0].head,
         Some(clone::WorktreeHead::Branch("feat".into()))
     );
 }
@@ -347,12 +348,13 @@ fn start_plan_warns_when_the_host_repo_is_gone() {
     m.clone_repo = Some("/nonexistent/repo".into());
     let plan = start_plan(&t.ctx, &m).unwrap();
     assert_eq!(
-        plan.clone,
-        Some(CloneStep {
+        plan.clones,
+        [CloneStep {
             dir: "/nonexistent/repo".into(),
+            source: "/run/sandbox/source".into(),
             head: None,
             remotes: vec![],
-        })
+        }]
     );
 }
 
@@ -1673,5 +1675,31 @@ fn egress_warnings_name_each_secret_the_egress_process_reported() {
           shell's environment; requests using it will fail. Use a source that doesn't need it, \
           or create the sandbox with network.egress=smolvm"
         ]
+    );
+}
+
+#[test]
+fn start_plan_has_a_step_per_clone() {
+    let t = deny_all_env();
+    let (_a, api) = host_repo("https://example.com/o/api.git");
+    let (_w, web) = host_repo("https://example.com/o/web.git");
+    let mut m = meta("s1", &[], &[]);
+    m.clone_repo = Some(api.clone());
+    m.extra_clones = vec![crate::sandbox::labels::ClonedRepo {
+        top: web,
+        dir: "/opt/web".into(),
+    }];
+    let plan = start_plan(&t.ctx, &m).unwrap();
+    assert_eq!(plan.clones.len(), 2);
+    assert_eq!(plan.clones[0].source, "/run/sandbox/source");
+    assert_eq!(plan.clones[0].dir, api);
+    assert_eq!(plan.clones[1].source, "/run/sandbox/sources/1");
+    assert_eq!(plan.clones[1].dir, "/opt/web");
+    assert_eq!(
+        plan.clones[1].remotes,
+        [(
+            "origin".to_string(),
+            "https://example.com/o/web.git".to_string()
+        )]
     );
 }

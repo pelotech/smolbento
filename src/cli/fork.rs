@@ -31,9 +31,9 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, a: &ForkArgs) -> Result<i32> {
         }
         None => free_names(ctx, parent.name(), a.count)?,
     };
-    if let Some(repo) = &parent.meta.clone_repo {
+    for repo in parent.meta.cloned_repos() {
         for n in &names {
-            clone::check_remote_free(Path::new(repo), n)?;
+            clone::check_remote_free(Path::new(&repo.top), n)?;
         }
     }
     // One secrets resolution (one Touch ID) for the parent's start, if needed, and every copy.
@@ -104,11 +104,19 @@ fn add_remote_and_branch<R: Runner>(
     fork: &str,
     start: &StartPlan,
 ) -> Result<()> {
-    let repo = parent.meta.clone_repo.as_deref().map(Path::new);
-    let added = match repo {
-        Some(r) => clone::add_remote(r, fork)?,
-        None => false,
-    };
+    // The remotes this fork added, to take back if it fails.
+    let mut added = Vec::new();
+    for (n, repo) in parent.meta.cloned_repos().into_iter().enumerate() {
+        let top = std::path::PathBuf::from(repo.top);
+        match clone::add_remote(&top, fork, n) {
+            Ok(true) => added.push(top),
+            Ok(false) => {}
+            Err(e) => {
+                remove_remotes(&added, fork);
+                return Err(e);
+            }
+        }
+    }
     // A fork is a new sandbox: its own id.
     let id = sandbox::env::new_uuid();
     let mut labels = vec![
@@ -172,14 +180,21 @@ fn add_remote_and_branch<R: Runner>(
             crate::warning!("removing {fork}'s egress state: {e:#}");
         }
     }
-    if result.is_err()
-        && added
-        && let Some(r) = repo
-        && let Err(e) = clone::remove_remote(r, fork)
-    {
-        crate::warning!("removing the sandbox-{fork} remote: {e:#}");
+    if result.is_err() {
+        remove_remotes(&added, fork);
     }
     result
+}
+
+fn remove_remotes(repos: &[std::path::PathBuf], fork: &str) {
+    for r in repos {
+        if let Err(e) = clone::remove_remote(r, fork) {
+            crate::warning!(
+                "removing the sandbox-{fork} remote from {}: {e:#}",
+                r.display()
+            );
+        }
+    }
 }
 
 /// A hosted fork's egress: its parent's CA and token under its own name, on its own port, served by
@@ -333,6 +348,29 @@ mod tests {
             "smolbento _upload-pack a-fork-1"
         );
         assert_eq!(remote(&repo, "a-fork-1", "tagOpt"), "--no-tags");
+    }
+
+    #[test]
+    fn fork_adds_a_remote_to_every_repo() {
+        let mut t = test_env(&[]);
+        let (_d, repo) = temp_repo();
+        let (_w, web) = temp_repo();
+        let (r, _) = clone_labels(&repo);
+        let w = web.display().to_string();
+        let ws = format!(r#"["{r}","{w}"]"#);
+        let clones = format!(r#"[{{"top":"{w}","dir":"{w}"}}]"#);
+        parent(
+            &t,
+            "running",
+            &[
+                ("sbx.clone", &r),
+                ("sbx.clones", &clones),
+                ("sbx.workspaces", &ws),
+            ],
+        );
+        assert_eq!(t.sbt(&["fork", "a"]).unwrap(), 0);
+        assert_eq!(remote(&repo, "a-fork-1", "url"), "file:///sbt/a-fork-1");
+        assert_eq!(remote(&web, "a-fork-1", "url"), "file:///sbt/a-fork-1/1");
     }
 
     /// smolvm copies the machine's mounts and labels: the branch argv leaves them alone.

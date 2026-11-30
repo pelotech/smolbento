@@ -503,6 +503,51 @@ fn a_failed_fetch_warns_and_keeps_the_agent_status_and_the_stop() {
 }
 
 #[test]
+fn run_fetches_every_clone_on_exit() {
+    let mut t = test_env(&[]);
+    // Each remote's upload-pack records that its fetch ran.
+    let (_a, api) = temp_repo();
+    let (_w, web) = temp_repo();
+    let marks: Vec<_> = [
+        (&api, "file:///sbt/claude-proj"),
+        (&web, "file:///sbt/claude-proj/1"),
+    ]
+    .into_iter()
+    .map(|(repo, url)| {
+        let mark = repo.parent().unwrap().join("fetched");
+        git(repo, &["remote", "add", "sandbox-claude-proj", url]);
+        git(
+            repo,
+            &[
+                "config",
+                "remote.sandbox-claude-proj.uploadpack",
+                &format!("touch '{}'; exit 1 #", mark.display()),
+            ],
+        );
+        mark
+    })
+    .collect();
+    let (a, w) = (api.display().to_string(), web.display().to_string());
+    t.machine(
+        "sbx-claude-proj",
+        "running",
+        &[
+            ("sbx.name", "claude-proj"),
+            ("sbx.agent", "claude"),
+            ("sbx.command", r#"["claude"]"#),
+            ("sbx.workspaces", &workspaces_label(&[&a, &w])),
+            ("sbx.clone", &a),
+            ("sbx.clones", &format!(r#"[{{"top":"{w}","dir":"{w}"}}]"#)),
+        ],
+    );
+    t.runner().interactive_exit(0);
+    t.sbt(&["run", "--name", "claude-proj"]).unwrap();
+    for m in marks {
+        assert!(m.exists(), "{} was never fetched", m.display());
+    }
+}
+
+#[test]
 fn fetch_on_exit_needs_a_clone_and_the_setting() {
     let (_keep, repo) = temp_repo();
     for (env, clone, want) in [

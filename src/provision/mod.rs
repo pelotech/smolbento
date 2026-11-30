@@ -11,7 +11,7 @@ pub use services::{
 use services::{plan_services, sync_services};
 
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
@@ -109,28 +109,32 @@ fn plan_for<R: Runner>(ctx: &Ctx<R>, meta: &Meta, install: bool) -> Result<Start
             (env, remove, None)
         }
     };
-    let clone = meta.clone_repo.as_ref().map(|dir| {
-        let repo = Path::new(dir);
-        let read =
-            || -> Result<_> { Ok((clone::worktree_head(repo)?, clone::copied_remotes(repo)?)) };
-        let (head, remotes) = read().unwrap_or_else(|e| {
-            crate::warning!(
-                "reading the host repo for {sandbox}: {e:#}; its remotes aren't copied"
-            );
-            (None, Vec::new())
-        });
-        CloneStep {
-            dir: dir.clone(),
-            head,
-            remotes,
-        }
-    });
+    let clones = (meta.cloned_repos().into_iter().enumerate())
+        .map(|(n, c)| {
+            let repo = Path::new(&c.top);
+            let read =
+                || -> Result<_> { Ok((clone::worktree_head(repo)?, clone::copied_remotes(repo)?)) };
+            let (head, remotes) = read().unwrap_or_else(|e| {
+                crate::warning!(
+                    "reading the host repo {} for {sandbox}: {e:#}; its remotes aren't copied",
+                    c.top
+                );
+                (None, Vec::new())
+            });
+            CloneStep {
+                dir: c.dir,
+                source: clone::source_mount(n),
+                head,
+                remotes,
+            }
+        })
+        .collect();
     Ok(StartPlan {
         network,
         env,
         remove,
         egress,
-        clone,
+        clones,
         branchable: meta.forkable() && ctx.settings.bool("fork.enabled")?,
         kit: None,
     })
@@ -261,6 +265,78 @@ pub fn mcp_attachment<R: Runner>(
     .map(Some)
 }
 
+/// A clone is a whole repo in an empty guest volume, so nothing may be mounted inside it or around
+/// it, another clone included. No writable host mount may hold a cloned repo or sit inside one (or
+/// its git dir, outside the top for a linked worktree): that would leave it live.
+fn check_clone_overlaps(req: &CreateRequest) -> Result<()> {
+    let clones = req.clones();
+    for (i, (_, dir)) in clones.iter().enumerate() {
+        for (_, other) in &clones[i + 1..] {
+            let (a, b) = (Path::new(dir), Path::new(other));
+            if a.starts_with(b) || b.starts_with(a) {
+                bail!("--clone: {other} overlaps the clone at {dir}");
+            }
+        }
+    }
+    let is_clone = |w: &Workspace| clones.iter().any(|(c, _)| c.top == w.path);
+    // The other mounts' guest paths, with their host path when writable.
+    let others = (req.workspaces.iter().skip(1))
+        .filter(|w| !is_clone(w))
+        .map(|w| {
+            (
+                PathBuf::from(w.guest()),
+                (!w.read_only).then(|| w.path.clone()),
+            )
+        })
+        .chain(
+            (req.host_mounts.iter())
+                .map(|(host, guest)| (PathBuf::from(guest), Some(host.clone()))),
+        );
+    // A `:ro` workspace would be writable through a writable folder around it.
+    let read_only: Vec<&Path> = (req.workspaces.iter())
+        .filter(|w| w.read_only)
+        .map(|w| w.path.as_path())
+        .collect();
+    for (guest, host) in others {
+        if let Some(host) = &host
+            && let Some(ro) = read_only.iter().find(|ro| ro.starts_with(host))
+        {
+            bail!(
+                "--clone: {} is a writable mount that contains the read-only workspace {}",
+                host.display(),
+                ro.display()
+            );
+        }
+        for (c, dir) in &clones {
+            if let Some(host) = &host {
+                if c.top.starts_with(host) {
+                    bail!(
+                        "--clone: {} is a writable mount that contains the cloned repo {}",
+                        host.display(),
+                        c.top.display()
+                    );
+                }
+                if host.starts_with(&c.top) || host.starts_with(&c.git_dir) {
+                    bail!(
+                        "--clone: {} is a writable mount inside the cloned repo {}",
+                        host.display(),
+                        c.top.display()
+                    );
+                }
+            }
+            let dir = Path::new(dir);
+            if guest.starts_with(dir) || dir.starts_with(&guest) {
+                bail!(
+                    "--clone: {} overlaps the clone at {}",
+                    guest.display(),
+                    dir.display()
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Fills a new sandbox's network, deny CIDRs and credentials from the policy and secrets, after
 /// adding its `--deny-network` rules, and applies the resolved `kits` on top: their credentials
 /// merge with the user's secrets and their rules join the policy, and their host mounts get a
@@ -292,6 +368,7 @@ pub fn prepare_create<R: Runner>(
         .iter()
         .map(|d| (d.host.clone(), d.guest.clone()))
         .collect();
+    check_clone_overlaps(req)?;
     // So does a required SSH agent the host can't back. Before `apply`, whose install hooks
     // need to know whether they get the agent.
     for note in settle_agent(ctx, req, kits, bridge::ensure_private_dir)? {
@@ -723,15 +800,15 @@ pub fn create_with<R: Runner>(
     on: &mut dyn FnMut(sandbox::Event),
 ) -> Result<Sandbox> {
     sweep_orphans(ctx);
-    // The repo a `--clone` copies, at its top.
-    let repo = req.clone.as_ref().map(|c| c.top.clone());
-    if let Some(repo) = &repo {
+    // The repos a `--clone` copies, at their tops: the primary first (its `n` is 0).
+    let repos: Vec<PathBuf> = req.clones().iter().map(|(c, _)| c.top.clone()).collect();
+    for (n, repo) in repos.iter().enumerate() {
         clone::check_remote_free(repo, &req.name)?;
         for remote in clone::userinfo_remotes(repo).unwrap_or_default() {
             crate::warning!(
                 "remote '{remote}' has a user name or token in its URL; the sandbox can \
                  read it in {}/config",
-                clone::SOURCE_MOUNT
+                clone::source_mount(n)
             );
         }
     }
@@ -746,7 +823,7 @@ pub fn create_with<R: Runner>(
         .unwrap_or_default();
     // Only a remote this create made: one left by an earlier sandbox of this name (`run --rm`)
     // keeps its fetched branches.
-    let mut added_remote = None;
+    let mut added_remotes: Vec<&PathBuf> = Vec::new();
     let result = (|| {
         let (ids, kit) = prepare_create(ctx, req, deny_network, kits)?;
         added.extend(ids);
@@ -757,10 +834,10 @@ pub fn create_with<R: Runner>(
         if let Some(k) = &mut kit {
             k.agent_socket = req.host_services.as_ref().map(|s| s.agent.clone());
         }
-        if let Some(repo) = &repo
-            && clone::add_remote(repo, &req.name)?
-        {
-            added_remote = Some(repo);
+        for (n, repo) in repos.iter().enumerate() {
+            if clone::add_remote(repo, &req.name, n)? {
+                added_remotes.push(repo);
+            }
         }
         let meta = sandbox::create::meta(req);
         let plan = match kit {
@@ -812,7 +889,7 @@ pub fn create_with<R: Runner>(
             crate::warning!("forgetting the egress state of {}: {e:#}", req.name);
         }
     }
-    let rollback = result.is_err() && (!added.is_empty() || added_remote.is_some());
+    let rollback = result.is_err() && (!added.is_empty() || !added_remotes.is_empty());
     let gone = rollback
         && match sandbox::find(&ctx.vm, &req.name) {
             Ok(found) => found.is_none(),
@@ -843,7 +920,7 @@ pub fn create_with<R: Runner>(
                 Ok(())
             });
         }
-        if let Some(repo) = added_remote {
+        for repo in added_remotes {
             let _ = clone::remove_remote(repo, &req.name);
         }
     }

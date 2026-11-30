@@ -42,6 +42,7 @@ fn starts_install_the_bridge_shims_or_remove_ours() {
 fn clone_commands_quote_and_copy_remotes() {
     let step = CloneStep {
         dir: "/w/my repo".into(),
+        source: crate::workspace::clone::SOURCE_MOUNT.into(),
         head: Some(WorktreeHead::Branch("feat".into())),
         remotes: vec![("origin".into(), "https://github.com/o/r.git".into())],
     };
@@ -101,7 +102,7 @@ fn run_clone_returns_the_guests_warning_lines() {
     let vm = Smolvm::new(fake);
     let (sb, plan) = clone_sandbox();
     assert_eq!(
-        run_clone(&vm, &sb, plan.clone.as_ref().unwrap()).unwrap(),
+        run_clone(&vm, &sb, &plan.clones[0]).unwrap(),
         vec!["warning: commit abc isn't in the clone; the agent starts from main instead"]
     );
 }
@@ -143,7 +144,7 @@ fn a_failed_clone_stops_the_machine_and_reports_gits_first_line() {
     let err = start(&vm, &sb, &p, &mut |_| {}).unwrap_err();
     assert_eq!(
         err.to_string(),
-        "cloning the repo in the sandbox: fatal: repository not found"
+        "cloning /w/r in the sandbox: fatal: repository not found"
     );
     let lines = vm.runner().call_lines();
     assert!(
@@ -165,7 +166,7 @@ fn a_failed_clone_prep_reports_the_first_line_and_stops() {
     let err = start(&vm, &sb, &p, &mut |_| {}).unwrap_err();
     assert_eq!(
         err.to_string(),
-        "cloning the repo in the sandbox: could not run smolvm"
+        "cloning /w/r in the sandbox: could not run smolvm"
     );
     let lines = vm.runner().call_lines();
     assert!(
@@ -313,7 +314,7 @@ fn a_plain_start_runs_the_startup_hooks_in_one_blocking_exec() {
         &vm,
         &sb,
         &StartPlan {
-            clone: None,
+            clones: vec![],
             ..plan
         },
         &mut |_| {},
@@ -394,7 +395,7 @@ fn a_workload_image_user_owns_and_runs_the_clone() {
     let vm = Smolvm::new(fake);
     let (mut sb, plan) = clone_sandbox();
     sb.meta.rec.user = Some("somebody:1001".into());
-    run_clone(&vm, &sb, plan.clone.as_ref().unwrap()).unwrap();
+    run_clone(&vm, &sb, &plan.clones[0]).unwrap();
     let lines = vm.runner().call_lines();
     assert!(
         lines
@@ -409,4 +410,49 @@ fn a_workload_image_user_owns_and_runs_the_clone() {
         "{lines:#?}"
     );
     assert!(!lines.iter().any(|l| l.contains("agent")), "{lines:#?}");
+}
+
+/// `clone_sandbox` with a second repo cloned at `/w/web` from `/run/sandbox/sources/1`.
+fn two_repo_plan() -> (Sandbox, StartPlan) {
+    let (sb, mut plan) = clone_sandbox();
+    let mut web = step("/w/web");
+    web.source = "/run/sandbox/sources/1".into();
+    plan.clones.push(web);
+    (sb, plan)
+}
+
+#[test]
+fn each_clone_runs_from_its_own_source() {
+    let fake = FakeRunner::new();
+    fake.ok(&["machine"], "");
+    let vm = Smolvm::new(fake);
+    let (sb, plan) = two_repo_plan();
+    start(&vm, &sb, &plan, &mut |_| {}).unwrap();
+    let clones: Vec<String> = (vm.runner().call_lines().into_iter())
+        .filter(|l| l.contains("-u agent") && l.contains("git clone"))
+        .collect();
+    assert_eq!(clones.len(), 2, "{clones:?}");
+    assert!(
+        clones[0].contains("clone -q /run/sandbox/source '/w/r'"),
+        "{clones:?}"
+    );
+    assert!(
+        clones[1].contains("clone -q /run/sandbox/sources/1 '/w/web'"),
+        "{clones:?}"
+    );
+}
+
+#[test]
+fn a_second_clone_failure_names_its_repo() {
+    let fake = FakeRunner::new();
+    let agent = ["machine", "exec", "--name", "sbx-r", "-u", "agent"];
+    fake.fail(&agent, "EXEC_FAILED", "fatal: not found");
+    fake.once_ok(&agent, "");
+    let vm = Smolvm::new(fake);
+    let (sb, plan) = two_repo_plan();
+    let err = start(&vm, &sb, &plan, &mut |_| {}).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "cloning /w/web in the sandbox: fatal: not found"
+    );
 }

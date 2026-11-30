@@ -8,6 +8,15 @@ use anyhow::{Context, Result, bail};
 /// Where the host repo's git dir is mounted, read-only, in a clone sandbox (as sbx).
 pub const SOURCE_MOUNT: &str = "/run/sandbox/source";
 
+/// Where clone `n`'s source is mounted read-only: the primary's (0) at `SOURCE_MOUNT`, as sbx;
+/// the extra clones' under `/run/sandbox/sources/`.
+pub fn source_mount(n: usize) -> String {
+    match n {
+        0 => SOURCE_MOUNT.into(),
+        n => format!("/run/sandbox/sources/{n}"),
+    }
+}
+
 /// The host repo a clone sandbox is made from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CloneSource {
@@ -47,6 +56,18 @@ fn git(repo: &Path, args: &[&str]) -> Result<String> {
         bail!("git {}: {}", args.join(" "), first_line(&out));
     }
     Ok(stdout(&out))
+}
+
+/// `path`'s repo when `path` is its top folder: what `--clone` clones among the extra workspaces.
+/// `None` for a folder without `.git` (not a repo, or inside one); an error for a `.git` git can't
+/// read, which must not quietly become a writable mount.
+pub fn repo_top(path: &Path) -> Result<Option<CloneSource>> {
+    let path = path.canonicalize().unwrap_or_else(|_| path.into());
+    if !path.join(".git").exists() {
+        return Ok(None);
+    }
+    let source = source(&path)?;
+    Ok((source.top == path).then_some(source))
 }
 
 pub fn source(path: &Path) -> Result<CloneSource> {
@@ -164,18 +185,36 @@ pub fn check_remote_free(repo: &Path, sandbox: &str) -> Result<()> {
     Ok(())
 }
 
-/// Adds and configures the `sandbox-<name>` remote; `true` when it created it (rather than reusing
-/// one an earlier sandbox of this name left).
-pub fn add_remote(repo: &Path, sandbox: &str) -> Result<bool> {
+/// The remote's placeholder URL path: it names clone `n` (`/sbt/<sandbox>` is the primary's).
+fn clone_path(sandbox: &str, n: usize) -> String {
+    match n {
+        0 => format!("/sbt/{sandbox}"),
+        n => format!("/sbt/{sandbox}/{n}"),
+    }
+}
+
+/// Back from the path git hands `_upload-pack`: the clone it names, if it's this sandbox's.
+pub fn clone_index(path: Option<&str>, sandbox: &str) -> Option<usize> {
+    let Some(path) = path else { return Some(0) };
+    let rest = path.strip_prefix(&clone_path(sandbox, 0))?;
+    match rest {
+        "" => Some(0),
+        _ => rest.strip_prefix('/')?.parse().ok().filter(|n| *n > 0),
+    }
+}
+
+/// Adds and configures the `sandbox-<name>` remote for clone `n` (0: the primary); `true` when it
+/// created it (rather than reusing one an earlier sandbox of this name left).
+pub fn add_remote(repo: &Path, sandbox: &str, n: usize) -> Result<bool> {
     let remote = remote_name(sandbox);
     let added = remote_owner(repo, sandbox)? == Remote::Absent;
+    let url = format!("file://{}", clone_path(sandbox, n));
     if added {
-        git(
-            repo,
-            &["remote", "add", &remote, &format!("file:///sbt/{sandbox}")],
-        )?;
+        git(repo, &["remote", "add", &remote, &url])?;
     }
     let configure = || -> Result<()> {
+        // A reused remote may be for another clone number now (`run --rm` keeps it).
+        git(repo, &["remote", "set-url", &remote, &url])?;
         git(
             repo,
             &[
@@ -352,10 +391,37 @@ mod tests {
     }
 
     #[test]
+    fn remote_urls_name_the_clone() {
+        let (_d, root) = temp_repo();
+        add_remote(&root, "box", 2).unwrap();
+        assert_eq!(
+            git_config(&root, "remote.sandbox-box.url"),
+            "file:///sbt/box/2"
+        );
+        assert_eq!(clone_index(Some("/sbt/box/2"), "box"), Some(2));
+        assert_eq!(clone_index(Some("/sbt/box"), "box"), Some(0));
+        assert_eq!(clone_index(None, "box"), Some(0));
+        assert_eq!(clone_index(Some("/elsewhere"), "box"), None);
+        assert_eq!(clone_index(Some("/sbt/other/1"), "box"), None);
+    }
+
+    #[test]
+    fn a_reused_remote_names_the_clone_it_is_now_for() {
+        // `run --rm` keeps the remote; the next sandbox of that name may clone it as another `n`.
+        let (_d, root) = temp_repo();
+        add_remote(&root, "box", 1).unwrap();
+        assert!(!add_remote(&root, "box", 2).unwrap(), "reused");
+        assert_eq!(
+            git_config(&root, "remote.sandbox-box.url"),
+            "file:///sbt/box/2"
+        );
+    }
+
+    #[test]
     fn remote_add_check_and_remove() {
         let (_d, root) = temp_repo();
         check_remote_free(&root, "box").unwrap();
-        assert!(add_remote(&root, "box").unwrap(), "created");
+        assert!(add_remote(&root, "box", 0).unwrap(), "created");
         let get = |k: &str| git_config(&root, k);
         assert_eq!(get("remote.sandbox-box.url"), "file:///sbt/box");
         assert_eq!(
@@ -370,7 +436,7 @@ mod tests {
         // Ours: a re-create may reuse it.
         assert_eq!(remote_owner(&root, "box").unwrap(), Remote::Ours);
         check_remote_free(&root, "box").unwrap();
-        assert!(!add_remote(&root, "box").unwrap(), "reused");
+        assert!(!add_remote(&root, "box", 0).unwrap(), "reused");
         remove_remote(&root, "box").unwrap();
         assert_eq!(get("remote.sandbox-box.url"), "");
         // Foreign: refused, and never removed.
@@ -403,7 +469,7 @@ mod tests {
         git(&root, &["remote", "add", "ssh", "ssh://git@host/r.git"]);
         git(&root, &["remote", "add", "path", "/srv/r.git"]);
         git(&root, &["remote", "add", "file", "file:///srv/r.git"]);
-        add_remote(&root, "box").unwrap();
+        add_remote(&root, "box", 0).unwrap();
         let mut got = copied_remotes(&root).unwrap();
         got.sort();
         assert_eq!(
@@ -471,7 +537,7 @@ mod tests {
         let gone = d.path().join("gone");
         let err = check_remote_free(&gone, "box").unwrap_err().to_string();
         assert!(err.contains("git config"), "{err}");
-        assert!(add_remote(&gone, "box").is_err());
+        assert!(add_remote(&gone, "box", 0).is_err());
         // An unset key is still just absent.
         let (_d, root) = temp_repo();
         assert_eq!(remote_owner(&root, "box").unwrap(), Remote::Absent);
@@ -489,7 +555,7 @@ mod tests {
             &root,
             &["config", "--add", "remote.sandbox-box.uploadpack", "b"],
         );
-        assert!(add_remote(&root, "box").is_err());
+        assert!(add_remote(&root, "box", 0).is_err());
         assert_eq!(
             git_config(&root, "remote.sandbox-box.url"),
             "",

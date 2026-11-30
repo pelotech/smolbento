@@ -123,7 +123,7 @@ fn a_failed_clone_create_keeps_a_remote_it_didnt_add() {
     // Left by an earlier `run --rm` of the same name, with the agent's fetched commits.
     let mut t = test_env(&[]);
     let (_d, root) = temp_repo();
-    crate::workspace::clone::add_remote(&root, "claude-repo").unwrap();
+    crate::workspace::clone::add_remote(&root, "claude-repo", 0).unwrap();
     t.ctx.cwd = root.clone();
     let fake = t.runner();
     fake.fail(&["machine", "status"], "NOT_FOUND", "vm not found");
@@ -1180,7 +1180,7 @@ fn rm_prune_and_reset_remove_our_remote_but_keep_foreign_ones() {
     ] {
         let mut t = test_env(&[]);
         let (_d, repo) = temp_repo();
-        crate::workspace::clone::add_remote(&repo, "box").unwrap();
+        crate::workspace::clone::add_remote(&repo, "box", 0).unwrap();
         git(
             &repo,
             &[
@@ -1224,7 +1224,7 @@ fn rm_succeeds_when_the_clone_workspace_is_gone() {
 fn rm_removes_the_remote_from_the_repo_top_when_the_subdirectory_is_gone() {
     let mut t = test_env(&[]);
     let (_d, repo) = temp_repo();
-    crate::workspace::clone::add_remote(&repo, "box").unwrap();
+    crate::workspace::clone::add_remote(&repo, "box", 0).unwrap();
     let sub = repo.join("deleted").display().to_string();
     let top = repo.display().to_string();
     let subs = workspaces_label(&[&sub]);
@@ -1846,4 +1846,258 @@ fn prune_dry_run_shows_a_target() {
         row["workspaces"],
         serde_json::json!(["/w/proj", "/w/data:/opt/data:ro"])
     );
+}
+
+/// Git repos with one commit each, side by side in one temp dir; plain dirs for `plain`.
+fn repos(names: &[&str], plain: &[&str]) -> (tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let parent = dir.path().canonicalize().unwrap();
+    for n in names {
+        let r = parent.join(n);
+        std::fs::create_dir_all(&r).unwrap();
+        crate::testgit::git(&r, &["init", "-q", "-b", "main"]);
+        crate::testgit::git(
+            &r,
+            &[
+                "-c",
+                "user.name=a",
+                "-c",
+                "user.email=a@a",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "init",
+            ],
+        );
+    }
+    for p in plain {
+        std::fs::create_dir_all(parent.join(p)).unwrap();
+    }
+    (dir, parent)
+}
+
+/// `create --clone claude ./api …` in `parent`, as `claude-api`.
+fn clone_create(t: &mut TestEnv, parent: &std::path::Path, extra: &[&str]) -> anyhow::Result<i32> {
+    t.ctx.cwd = parent.join("api");
+    creatable_as(t, "claude-api");
+    let mut args = vec!["create", "--clone", "claude", "."];
+    args.extend(extra);
+    t.sbt(&args)
+}
+
+#[test]
+fn only_writable_repo_tops_are_cloned() {
+    let mut t = test_env(&[]);
+    let (_d, p) = repos(&["api", "web", "lib"], &["notes"]);
+    clone_create(&mut t, &p, &["../web", "../lib:ro", "../notes"]).unwrap();
+    let create = t.create_line();
+    let d = |n: &str| p.join(n).display().to_string();
+    for want in [
+        format!("-v {}/.git:/run/sandbox/sources/1:ro", d("web")),
+        format!("-v {} ", d("web")),
+        format!("-v {}:{}:ro", d("lib"), d("lib")),
+        format!("-v {}:{}", d("notes"), d("notes")),
+    ] {
+        assert!(create.contains(&want), "{want}\n{create}");
+    }
+    let label = format!("[{{\"top\":\"{}\",\"dir\":\"{}\"}}]", d("web"), d("web"));
+    assert!(
+        create.contains(&format!("--label sbx.clones={label}")),
+        "{create}"
+    );
+}
+
+#[test]
+fn a_subdirectory_extra_is_a_mount() {
+    let mut t = test_env(&[]);
+    let (_d, p) = repos(&["api", "web"], &["web/src"]);
+    clone_create(&mut t, &p, &["../web/src"]).unwrap();
+    let create = t.create_line();
+    let src = p.join("web/src").display().to_string();
+    assert!(create.contains(&format!("-v {src}:{src}")), "{create}");
+    assert!(!create.contains("sbx.clones"), "{create}");
+}
+
+#[test]
+fn a_target_places_an_extra_clone() {
+    let mut t = test_env(&[]);
+    let (_d, p) = repos(&["api", "web"], &[]);
+    clone_create(&mut t, &p, &["../web:/opt/web"]).unwrap();
+    let create = t.create_line();
+    assert!(create.contains("-v /opt/web "), "{create}");
+    assert!(create.contains("\"dir\":\"/opt/web\""), "{create}");
+}
+
+#[test]
+fn the_same_repo_twice_is_refused() {
+    let mut t = test_env(&[]);
+    let (_d, p) = repos(&["api"], &[]);
+    crate::testgit::git(&p.join("api"), &["worktree", "add", "-q", "../api-wt"]);
+    let e = clone_create(&mut t, &p, &["../api-wt"]).unwrap_err();
+    assert!(
+        format!("{e:#}").contains("are the same repository"),
+        "{e:#}"
+    );
+    assert!(!t.made("machine create"));
+}
+
+#[test]
+fn a_writable_folder_holding_a_clone_is_refused() {
+    let mut t = test_env(&[]);
+    let (_d, p) = repos(&["api", "group/web"], &[]);
+    let e = clone_create(&mut t, &p, &["../group/web", "../group"]).unwrap_err();
+    assert!(
+        format!("{e:#}").contains("is a writable mount that contains the cloned repo"),
+        "{e:#}"
+    );
+    assert!(!t.made("machine create"));
+}
+
+#[test]
+fn a_mount_inside_a_clone_is_refused() {
+    let mut t = test_env(&[]);
+    let (_d, p) = repos(&["api"], &["api/data"]);
+    // Read-only it overlaps the clone; writable it would also be a live part of the repo.
+    let e = clone_create(&mut t, &p, &["./data:ro"]).unwrap_err();
+    let api = p.join("api").display().to_string();
+    assert!(
+        format!("{e:#}").contains(&format!("overlaps the clone at {api}")),
+        "{e:#}"
+    );
+    assert!(!t.made("machine create"));
+}
+
+#[test]
+fn a_clone_create_adds_a_remote_to_every_repo() {
+    let mut t = test_env(&[]);
+    let (_d, p) = repos(&["api", "web"], &[]);
+    clone_create(&mut t, &p, &["../web"]).unwrap();
+    assert_eq!(
+        remote(&p.join("api"), "claude-api"),
+        "file:///sbt/claude-api"
+    );
+    assert_eq!(
+        remote(&p.join("web"), "claude-api"),
+        "file:///sbt/claude-api/1"
+    );
+}
+
+#[test]
+fn a_failed_create_removes_every_remote() {
+    let mut t = test_env(&[]);
+    let (_d, p) = repos(&["api", "web"], &[]);
+    t.ctx.cwd = p.join("api");
+    let fake = t.runner();
+    fake.fail(&["machine", "status"], "NOT_FOUND", "vm not found");
+    fake.fail(&["machine", "create"], "CREATE_FAILED", "no space left");
+    assert!(
+        t.sbt(&["create", "--clone", "claude", ".", "../web"])
+            .is_err()
+    );
+    assert_eq!(remote(&p.join("api"), "claude-api"), "");
+    assert_eq!(remote(&p.join("web"), "claude-api"), "");
+}
+
+#[test]
+fn rm_removes_every_remote() {
+    let mut t = test_env(&[]);
+    let (_d, p) = repos(&["api", "web"], &[]);
+    let (api, web) = (p.join("api"), p.join("web"));
+    crate::workspace::clone::add_remote(&api, "box", 0).unwrap();
+    crate::workspace::clone::add_remote(&web, "box", 1).unwrap();
+    let (a, w) = (api.display().to_string(), web.display().to_string());
+    let wss = workspaces_label(&[&a, &w]);
+    let clones = format!("[{{\"top\":\"{w}\",\"dir\":\"{w}\"}}]");
+    let labels = [
+        ("sbx.created", "999000"),
+        ("sbx.clone", a.as_str()),
+        ("sbx.clones", clones.as_str()),
+        ("sbx.workspaces", wss.as_str()),
+    ];
+    t.sandboxes(&[("box", "stopped", &labels)]);
+    t.sbt(&["rm", "-f", "box"]).unwrap();
+    assert_eq!(remote(&api, "box"), "");
+    assert_eq!(remote(&web, "box"), "");
+}
+
+#[test]
+fn a_writable_mount_inside_a_clone_is_refused() {
+    let mut t = test_env(&[]);
+    let (_d, p) = repos(&["api", "web"], &["web/src"]);
+    let e = clone_create(&mut t, &p, &["../web", "../web/src:/data"]).unwrap_err();
+    assert!(
+        format!("{e:#}").contains("is a writable mount inside the cloned repo"),
+        "{e:#}"
+    );
+    assert!(!t.made("machine create"));
+}
+
+#[test]
+fn a_writable_mount_of_a_clones_git_dir_is_refused() {
+    // A linked worktree's git dir is outside its top: the main repo's `.git`.
+    let mut t = test_env(&[]);
+    let (_d, p) = repos(&["main"], &[]);
+    crate::testgit::git(&p.join("main"), &["worktree", "add", "-q", "../api"]);
+    let e = clone_create(&mut t, &p, &["../main/.git:/g"]).unwrap_err();
+    assert!(
+        format!("{e:#}").contains("is a writable mount inside the cloned repo"),
+        "{e:#}"
+    );
+}
+
+#[test]
+fn a_clone_nested_in_another_is_refused() {
+    let mut t = test_env(&[]);
+    let (_d, p) = repos(&["api", "api/vendor/lib"], &[]);
+    let e = clone_create(&mut t, &p, &["./vendor/lib"]).unwrap_err();
+    assert!(format!("{e:#}").contains("overlaps the clone at"), "{e:#}");
+    assert!(!t.made("machine create"));
+}
+
+#[test]
+fn a_repo_git_cant_read_is_refused_not_mounted() {
+    let mut t = test_env(&[]);
+    let (_d, p) = repos(&["api"], &["broken"]);
+    std::fs::write(p.join("broken/.git"), "gitdir: /nonexistent\n").unwrap();
+    let e = clone_create(&mut t, &p, &["../broken"]).unwrap_err();
+    assert!(
+        format!("{e:#}").contains("--clone needs a git repository"),
+        "{e:#}"
+    );
+    assert!(!t.made("machine create"));
+}
+
+#[test]
+fn rm_removes_every_remote_even_with_an_unreadable_clones_label() {
+    let mut t = test_env(&[]);
+    let (_d, p) = repos(&["api", "web"], &[]);
+    let (api, web) = (p.join("api"), p.join("web"));
+    crate::workspace::clone::add_remote(&api, "box", 0).unwrap();
+    crate::workspace::clone::add_remote(&web, "box", 1).unwrap();
+    let (a, w) = (api.display().to_string(), web.display().to_string());
+    let wss = workspaces_label(&[&a, &w]);
+    let labels = [
+        ("sbx.created", "999000"),
+        ("sbx.clone", a.as_str()),
+        ("sbx.clones", "not json"),
+        ("sbx.workspaces", wss.as_str()),
+    ];
+    t.sandboxes(&[("box", "stopped", &labels)]);
+    t.sbt(&["rm", "-f", "box"]).unwrap();
+    assert_eq!(remote(&web, "box"), "", "found through the workspaces");
+}
+
+#[test]
+fn a_writable_folder_holding_a_read_only_workspace_is_refused() {
+    let mut t = test_env(&[]);
+    let (_d, p) = repos(&["api", "group/web"], &[]);
+    let e = clone_create(&mut t, &p, &["../group/web:ro", "../group"]).unwrap_err();
+    assert!(
+        format!("{e:#}").contains("is a writable mount that contains the read-only workspace"),
+        "{e:#}"
+    );
+    assert!(!t.made("machine create"));
 }

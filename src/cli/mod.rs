@@ -198,7 +198,7 @@ fn dispatch_with<R: Runner>(
         Cmd::Ports(a) => ports::run(ctx, &a),
         Cmd::Kit(k) => kit::run(ctx, k),
         Cmd::Env(e) => env::run(ctx, e),
-        Cmd::UploadPack { sandbox, .. } => upload_pack::run(ctx, &sandbox),
+        Cmd::UploadPack { sandbox, path } => upload_pack::run(ctx, &sandbox, path.as_deref()),
         Cmd::Bridge { sandbox } => bridge::run(ctx, &sandbox),
         Cmd::Ssh(s) => ssh::run(ctx, s),
         Cmd::Serve { kind, sandbox } => serve::run(ctx, &kind, &sandbox, serve_conn),
