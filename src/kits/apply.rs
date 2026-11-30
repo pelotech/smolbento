@@ -144,7 +144,7 @@ pub fn apply(
     let mut notes = Vec::new();
     for kc in &m.credentials {
         // `resolve` added its hosts to the kit's network rules.
-        if let Some(note) = oauth_note(kc, req.rec.secrets.contains(&kc.req.service))
+        if let Some(note) = oauth_note(kc, &req.rec.secrets)
             && !notes.contains(&note)
         {
             notes.push(note);
@@ -223,10 +223,14 @@ pub fn apply(
 }
 
 /// What to say about an OAuth credential: passthrough tokens live in the sandbox; otherwise its
-/// subscription login happens there, unless the service's API key is `bound` (then nothing).
-fn oauth_note(kc: &KitCred, bound: bool) -> Option<String> {
+/// subscription login happens there, unless one of the sandbox's `secrets` signs in from the host
+/// (then nothing): the service's API key, or for `anthropic` Claude Code's `claude` token.
+fn oauth_note(kc: &KitCred, secrets: &[String]) -> Option<String> {
     let o = kc.req.oauth.as_ref()?;
     let (kit, svc) = (&kc.kit, &kc.req.service);
+    let bound = secrets
+        .iter()
+        .any(|s| s == svc || (svc == "anthropic" && s == "claude"));
     if o.passthrough {
         return Some(format!(
             "note: kit {kit}: {svc} OAuth tokens live in the sandbox (passthrough)"

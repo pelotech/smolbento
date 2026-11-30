@@ -87,6 +87,7 @@ the global `--cloud` flag, and the cloud-only `run`/`create` flags (`--allow-net
 
 | Area | sbx | smolbento |
 |---|---|---|
+| A workspace folder whose name contains `:/` | Read as `PATH:TARGET`: the part after the last `:/` is the target | Same, so such a folder can't be given as a workspace. Targets are normalised (`/opt/d/` is `/opt/d`) before duplicates are checked |
 | A read-only single file (`PATH:ro` naming a file, sbx 0.54) | Mounted read-only over that one path, also outside any workspace | Refused: `workspace X is a file; smolvm can only mount directories`. `PATH:TARGET[:ro]` for extra paths matches sbx, including refusing a target on the primary |
 | A clone's source in `ls --json` `mounts` and `inspect` | `<repo>:/run/sandbox/source:ro`, the repo's folder | Same string, but the folder smolbento mounts there is the repo's `.git` |
 | Default name held by another directory | `create` refuses (`sandbox name … is already used by workspace …; pass --name …`); `run` reattaches to the current directory's sandbox (0.53) | Same, and the refusal suggests a name (`such as --name <agent>-<parent>-<directory>`). smolbento-only `sandbox.autoName` takes it instead of refusing. `run` finds this directory's sandbox by its workspace and agent |
