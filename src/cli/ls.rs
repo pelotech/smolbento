@@ -67,7 +67,7 @@ pub fn render(sandboxes: &[Sandbox], format: Format, quiet: bool, now: i64) -> R
             status: status(s.state),
             ports: &s.ports,
             workspaces: &s.meta.workspaces,
-            mounts: s.meta.mounts().iter().map(|m| m.arg()).collect(),
+            mounts: s.meta.mount_args(),
             created_at: crate::util::rfc3339(s.meta.created),
             fork_of: s.meta.fork_of.as_deref(),
         })

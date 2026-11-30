@@ -185,7 +185,7 @@ impl WouldRemove {
         Self {
             name: sb.name().to_string(),
             agent: sb.meta.agent.clone(),
-            mounts: sb.meta.mounts().iter().map(|m| m.arg()).collect(),
+            mounts: sb.meta.mount_args(),
             workspaces: (sb.meta.workspaces.iter())
                 .map(|w| Workspace::from_label(w).path.display().to_string())
                 .collect(),

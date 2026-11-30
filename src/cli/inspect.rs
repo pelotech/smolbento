@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 use std::io::Write;
-use std::path::Path;
 
 use anyhow::Result;
 use serde::Serialize;
@@ -39,7 +38,7 @@ struct Details<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     workspace: Option<&'a str>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    additional_workspaces: Vec<Extra>,
+    additional_workspaces: Vec<AdditionalWorkspace>,
     /// The cloned repo (sbx 0.55's key).
     #[serde(skip_serializing_if = "Option::is_none")]
     source_repo_dir: Option<&'a str>,
@@ -64,7 +63,7 @@ struct Details<'a> {
 
 /// A workspace after the first, as sbx 0.55 lists it: `target` and `read_only` only when set.
 #[derive(Serialize)]
-struct Extra {
+struct AdditionalWorkspace {
     dir: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     target: Option<String>,
@@ -81,7 +80,6 @@ struct HostMount {
 
 pub fn render(sb: &Sandbox, sessions: usize, format: Format) -> Result<String> {
     let m = &sb.meta;
-    let mounts = m.mounts();
     let d = Details {
         mounts: m
             .host_mounts
@@ -99,7 +97,7 @@ pub fn render(sb: &Sandbox, sessions: usize, format: Format) -> Result<String> {
         additional_workspaces: (m.workspaces.iter().skip(1))
             .map(|w| {
                 let w = Workspace::from_label(w);
-                Extra {
+                AdditionalWorkspace {
                     dir: w.path.display().to_string(),
                     target: w.target,
                     read_only: w.read_only,
@@ -107,19 +105,14 @@ pub fn render(sb: &Sandbox, sessions: usize, format: Format) -> Result<String> {
             })
             .collect(),
         source_repo_dir: m.clone_repo.as_deref(),
-        host_mounts: (mounts.iter())
+        host_mounts: (m.mounts().into_iter())
             .map(|mnt| HostMount {
-                host_path: mnt
-                    .host
-                    .as_deref()
-                    .unwrap_or(Path::new(""))
-                    .display()
-                    .to_string(),
-                container_target: mnt.guest.clone(),
+                host_path: (mnt.host.map(|h| h.display().to_string())).unwrap_or_default(),
+                container_target: mnt.guest,
                 read_only: mnt.read_only,
             })
             .collect(),
-        mount_args: mounts.iter().map(|mnt| mnt.arg()).collect(),
+        mount_args: m.mount_args(),
         workspaces: &m.workspaces,
         secrets: &m.rec.secrets,
         // smolvm publishes TCP on 127.0.0.1 only; sbx's measured form.
@@ -134,7 +127,8 @@ pub fn render(sb: &Sandbox, sessions: usize, format: Format) -> Result<String> {
     Ok(format.structured(&d)?.unwrap_or_else(|| table(&d)))
 }
 
-/// sbx's layout: a blank line, then two-space indented keys padded to 25 columns, sbx 0.55's longest key.
+/// sbx's layout: a blank line, then two-space indented keys padded to 25 columns (sbx 0.55 pads
+/// every key to its longest, `Configured host mounts:`).
 fn table(d: &Details) -> String {
     let list = |items: &[String], empty: &str| {
         if items.is_empty() {
@@ -168,7 +162,6 @@ fn table(d: &Details) -> String {
     rows.push(("Sessions", d.sessions.to_string()));
     let mut out = String::from("\n");
     for (key, value) in rows {
-        // sbx pads every key to its longest, "Configured host mounts:".
         out.push_str(&format!("  {:<25}{value}\n", format!("{key}:")));
     }
     out
