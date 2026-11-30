@@ -59,8 +59,9 @@ pub struct StartPlan {
     pub remove: Vec<String>,
     /// Hosted egress: where bento's interceptor listens; `env` then holds only its token.
     pub egress: Option<std::net::SocketAddr>,
-    /// Set for a clone sandbox; the clone itself is skipped once it exists, the remote copy is not.
-    pub clone: Option<CloneStep>,
+    /// One per cloned repo, the primary first; each clone is skipped once it exists, its remote
+    /// copy is not.
+    pub clones: Vec<CloneStep>,
     /// Start with `--branchable` so `bento fork` can copy it; only for forkable sandboxes.
     pub branchable: bool,
     /// Kit steps for the first start; only `create` runs them.
@@ -289,7 +290,7 @@ fn setup<R: Runner>(
     {
         crate::warning!("{}: couldn't set up shared skills: {e:#}", sb.name());
     }
-    if let Some(step) = &plan.clone {
+    for step in &plan.clones {
         for w in run_clone(vm, sb, step)? {
             eprintln!("{w}");
         }

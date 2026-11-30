@@ -5,13 +5,16 @@ use anyhow::Result;
 use super::Sandbox;
 use crate::smolvm::{ExecSpec, Runner, Smolvm, SmolvmError};
 use crate::util::sh_quote;
-use crate::workspace::clone::{SOURCE_MOUNT, WorktreeHead};
+use crate::workspace::clone::WorktreeHead;
 
 /// The first start of a clone sandbox clones the host repo inside the VM (as sbx).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CloneStep {
-    /// Where the clone goes: a guest-only volume at the host repo's path.
+    /// Where the clone goes: a guest-only volume at the host repo's path, or an extra workspace's
+    /// target.
     pub dir: String,
+    /// Where its source (the host repo's git dir) is mounted read-only: `source_mount(n)`.
+    pub source: String,
     /// Only for a linked worktree, whose source HEAD is the main worktree's.
     pub head: Option<WorktreeHead>,
     /// Host remotes to copy (local ones and credentials already left out).
@@ -43,13 +46,15 @@ pub(super) fn clone_prep_cmd(step: &CloneStep, user: &str) -> String {
 /// that path: it's echoed unquoted inside the warning.
 pub(super) fn clone_cmd(step: &CloneStep) -> String {
     let (d, git) = step.quoted();
+    // A fixed path (`source_mount`), safe unquoted, as `SOURCE_MOUNT` always was.
+    let src = &step.source;
     let clone = "git clone -q".to_string();
     let clone = match &step.head {
         Some(WorktreeHead::Branch(b)) => {
-            format!("{clone} --branch {} {SOURCE_MOUNT} {d}", sh_quote(b))
+            format!("{clone} --branch {} {src} {d}", sh_quote(b))
         }
         Some(WorktreeHead::Detached(c)) if c.bytes().all(|b| b.is_ascii_hexdigit()) => format!(
-            "{{ {clone} --no-checkout {SOURCE_MOUNT} {d} || exit 1; \
+            "{{ {clone} --no-checkout {src} {d} || exit 1; \
              git -C {d} checkout -q --detach {q} -- 2>/dev/null || {{ \
              git -C {d} reset -q --hard || {{ rm -rf {git}; exit 1; }}; \
              echo \"warning: commit {short} isn't in the clone; the agent starts \
@@ -57,14 +62,14 @@ pub(super) fn clone_cmd(step: &CloneStep) -> String {
             q = sh_quote(c),
             short = c.get(..12).unwrap_or(c),
         ),
-        _ => format!("{clone} {SOURCE_MOUNT} {d}"),
+        _ => format!("{clone} {src} {d}"),
     };
     // Git refuses a repository another user owns ("dubious ownership"), and the source is owned by
     // the host's uid unless smolvm maps it. Older git (2.47) reads `safe.directory` only from a
     // config file, so it goes in the user's: added once, kept on later starts.
     let trust = format!(
-        "git config --global --replace-all safe.directory {SOURCE_MOUNT} {}",
-        sh_quote(&format!("^{SOURCE_MOUNT}$"))
+        "git config --global --replace-all safe.directory {src} {}",
+        sh_quote(&format!("^{}$", step.source))
     );
     let mut s = format!("set -e; {trust}; [ -d {git} ] || {clone}; cd {d}");
     for (n, u) in &step.remotes {
@@ -99,7 +104,7 @@ pub(super) fn run_clone<R: Runner>(
                     .lines()
                     .find(|l| !l.trim().is_empty())
                     .unwrap_or("failed");
-                anyhow::anyhow!("cloning the repo in the sandbox: {}", line.trim())
+                anyhow::anyhow!("cloning {} in the sandbox: {}", step.dir, line.trim())
             })?;
         warnings.extend(
             out.stderr

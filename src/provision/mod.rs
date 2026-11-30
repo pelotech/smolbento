@@ -109,28 +109,32 @@ fn plan_for<R: Runner>(ctx: &Ctx<R>, meta: &Meta, install: bool) -> Result<Start
             (env, remove, None)
         }
     };
-    let clone = meta.clone_repo.as_ref().map(|dir| {
-        let repo = Path::new(dir);
-        let read =
-            || -> Result<_> { Ok((clone::worktree_head(repo)?, clone::copied_remotes(repo)?)) };
-        let (head, remotes) = read().unwrap_or_else(|e| {
-            crate::warning!(
-                "reading the host repo for {sandbox}: {e:#}; its remotes aren't copied"
-            );
-            (None, Vec::new())
-        });
-        CloneStep {
-            dir: dir.clone(),
-            head,
-            remotes,
-        }
-    });
+    let clones = (meta.cloned_repos().into_iter().enumerate())
+        .map(|(n, c)| {
+            let repo = Path::new(&c.top);
+            let read =
+                || -> Result<_> { Ok((clone::worktree_head(repo)?, clone::copied_remotes(repo)?)) };
+            let (head, remotes) = read().unwrap_or_else(|e| {
+                crate::warning!(
+                    "reading the host repo {} for {sandbox}: {e:#}; its remotes aren't copied",
+                    c.top
+                );
+                (None, Vec::new())
+            });
+            CloneStep {
+                dir: c.dir,
+                source: clone::source_mount(n),
+                head,
+                remotes,
+            }
+        })
+        .collect();
     Ok(StartPlan {
         network,
         env,
         remove,
         egress,
-        clone,
+        clones,
         branchable: meta.forkable() && ctx.settings.bool("fork.enabled")?,
         kit: None,
     })

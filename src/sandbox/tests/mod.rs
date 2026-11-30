@@ -34,7 +34,7 @@ pub(super) fn plan() -> StartPlan {
         env: vec![("TOK".into(), "secret".into())],
         egress: None,
         remove: vec!["GONE".into()],
-        clone: None,
+        clones: vec![],
         branchable: true,
         kit: None,
     }
@@ -60,6 +60,7 @@ pub(super) const RO_LABEL: &str = r#"{"mode":"readonly","shared":"ro","dirs":[{"
 pub(super) fn step(dir: &str) -> CloneStep {
     CloneStep {
         dir: dir.into(),
+        source: crate::workspace::clone::SOURCE_MOUNT.into(),
         head: None,
         remotes: vec![],
     }
@@ -80,7 +81,7 @@ pub(super) fn clone_sandbox() -> (Sandbox, StartPlan) {
         image: None,
     };
     let plan = StartPlan {
-        clone: Some(step("/w/r")),
+        clones: vec![step("/w/r")],
         ..plan()
     };
     (sb, plan)
