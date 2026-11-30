@@ -35,6 +35,7 @@ fn base_request<R: Runner>(
     if workspaces.is_empty() && default_to_cwd {
         workspaces.push(Workspace::parse(".", &ctx.cwd)?);
     }
+    check_targets(&workspaces)?;
     let name = match &opts.name {
         Some(n) => n.clone(),
         None => name::default_name(
@@ -181,6 +182,22 @@ pub(crate) fn settle_default_name<R: Runner>(
          different name, such as --name {suggested}",
         req.name
     )
+}
+
+/// sbx's rules for `PATH:TARGET`: the primary stays at its host path, and no two workspaces share
+/// a guest path.
+fn check_targets(workspaces: &[Workspace]) -> Result<()> {
+    if let Some(t) = workspaces.first().and_then(|w| w.target.as_deref()) {
+        bail!("primary workspace is mounted at its host path (remove the target \"{t}\")");
+    }
+    let mut seen = std::collections::HashSet::new();
+    for w in workspaces {
+        let guest = w.guest();
+        if !seen.insert(guest.clone()) {
+            bail!("workspace target {guest} given twice");
+        }
+    }
+    Ok(())
 }
 
 /// The request for `targets` (a built-in agent or a workload kit REF, then workspace paths), and

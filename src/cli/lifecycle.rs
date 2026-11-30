@@ -16,7 +16,7 @@ use super::{
 use crate::provision;
 use crate::sandbox::{self, CreateRequest, Event, Sandbox, name, session};
 use crate::smolvm::Runner;
-use crate::workspace::clone;
+use crate::workspace::{Workspace, clone};
 
 #[tracing::instrument(name = "bento_create", skip_all)]
 pub fn create<R: Runner>(ctx: &mut Ctx<R>, a: &CreateArgs) -> Result<i32> {
@@ -81,7 +81,10 @@ fn report_sandbox(p: &Progress, req: &CreateRequest, workload: &Workload, clone:
                 (_, _, true) => "ro",
                 _ => "rw",
             };
-            format!("{} ({mode})", w.path.display())
+            match &w.target {
+                Some(t) => format!("{}:{t} ({mode})", w.path.display()),
+                None => format!("{} ({mode})", w.path.display()),
+            }
         })
         .collect();
     let workspaces = if workspaces.is_empty() {
@@ -179,17 +182,23 @@ struct WouldRemove {
 
 impl WouldRemove {
     fn of(sb: &Sandbox) -> Self {
-        let path = |w: &String| w.strip_suffix(":ro").unwrap_or(w).to_string();
+        let ws: Vec<Workspace> = sb
+            .meta
+            .workspaces
+            .iter()
+            .map(|w| Workspace::from_label(w))
+            .collect();
         Self {
             name: sb.name().to_string(),
             agent: sb.meta.agent.clone(),
-            mounts: sb
-                .meta
-                .workspaces
+            mounts: ws
                 .iter()
-                .map(|w| format!("{}:{w}", path(w)))
+                .map(|w| {
+                    let ro = if w.read_only { ":ro" } else { "" };
+                    format!("{}:{}{ro}", w.path.display(), w.guest())
+                })
                 .collect(),
-            workspaces: sb.meta.workspaces.iter().map(path).collect(),
+            workspaces: ws.iter().map(|w| w.path.display().to_string()).collect(),
         }
     }
 }

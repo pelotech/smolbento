@@ -1750,3 +1750,90 @@ fn a_start_picks_new_host_ports_for_the_picked_ones() {
         "{l}"
     );
 }
+
+#[test]
+fn create_mounts_a_target() {
+    let mut t = test_env(&[]);
+    creatable_as(&t, "claude-proj");
+    std::fs::create_dir(t.ctx.cwd.join("data")).unwrap();
+    t.sbt(&["create", "claude", ".", "data:/opt/data:ro"])
+        .unwrap();
+    let ws = t.ctx.cwd.display().to_string();
+    let create = t.calls_of("machine create").join("\n");
+    assert!(
+        create.contains(&format!("-v {ws}/data:/opt/data:ro")),
+        "{create}"
+    );
+    let out = t.stdout();
+    assert!(
+        out.contains(&format!(
+            "  Workspace:  {ws} (rw), {ws}/data:/opt/data (ro)\n"
+        )),
+        "{out}"
+    );
+}
+
+#[test]
+fn create_refuses_a_target_on_the_primary() {
+    let mut t = test_env(&[]);
+    creatable_as(&t, "claude-proj");
+    let e = t.sbt(&["create", "claude", ".:/work"]).unwrap_err();
+    assert_eq!(
+        format!("{e:#}"),
+        "primary workspace is mounted at its host path (remove the target \"/work\")"
+    );
+    assert!(!t.made("machine create"));
+}
+
+#[test]
+fn create_refuses_two_workspaces_at_one_target() {
+    let mut t = test_env(&[]);
+    creatable_as(&t, "claude-proj");
+    for d in ["a", "b"] {
+        std::fs::create_dir(t.ctx.cwd.join(d)).unwrap();
+    }
+    let e = t
+        .sbt(&["create", "claude", ".", "a:/x", "b:/x"])
+        .unwrap_err();
+    assert!(
+        format!("{e:#}").contains("workspace target /x given twice"),
+        "{e:#}"
+    );
+    assert!(!t.made("machine create"));
+}
+
+#[test]
+fn create_refuses_a_target_on_another_workspace() {
+    let mut t = test_env(&[]);
+    creatable_as(&t, "claude-proj");
+    std::fs::create_dir(t.ctx.cwd.join("b")).unwrap();
+    let ws = t.ctx.cwd.display().to_string();
+    let e = t
+        .sbt(&["create", "claude", ".", &format!("b:{ws}")])
+        .unwrap_err();
+    assert!(format!("{e:#}").contains("given twice"), "{e:#}");
+    assert!(!t.made("machine create"));
+}
+
+#[test]
+fn prune_dry_run_shows_a_target() {
+    let mut t = test_env(&[]);
+    let wss = r#"["/w/proj","/w/data:/opt/data:ro"]"#;
+    t.sandboxes(&[(
+        "a",
+        "stopped",
+        &[
+            ("sbx.agent", "claude"),
+            ("sbx.created", "999000"),
+            ("sbx.workspaces", wss),
+        ],
+    )]);
+    t.sbt(&["prune", "--dry-run", "--json"]).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&t.stdout()).unwrap();
+    let row = &v["would_remove"][0];
+    assert_eq!(
+        row["mounts"],
+        serde_json::json!(["/w/proj:/w/proj", "/w/data:/opt/data:ro"])
+    );
+    assert_eq!(row["workspaces"], serde_json::json!(["/w/proj", "/w/data"]));
+}

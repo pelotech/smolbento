@@ -1428,3 +1428,16 @@ fn create_refuses_v2_and_v3_kits_together() {
     );
     assert!(!t.made("machine create"));
 }
+
+#[test]
+fn create_refuses_a_host_mount_at_a_target() {
+    let mut t = host_mount_env("/opt/data");
+    let e = t
+        .sbt(&["create", "shell", ".", "data:/opt/data", "--kit", "./hm"])
+        .unwrap_err();
+    assert_eq!(
+        format!("{e:#}"),
+        "host-mount@1 path /opt/data is already a workspace mount"
+    );
+    assert!(!t.made("machine create"));
+}
