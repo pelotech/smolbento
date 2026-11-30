@@ -34,7 +34,12 @@ struct Row<'a> {
     agent: &'a str,
     status: &'static str,
     ports: &'a [PublishedPort],
-    workspace: Option<&'a str>,
+    /// The `sbx.workspaces` labels: `path[:target][:ro]`, as sbx 0.55 lists them.
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
+    workspaces: &'a [String],
+    /// `host:guest[:ro]`, every mount (`Meta::mounts`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    mounts: Vec<String>,
     created_at: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     fork_of: Option<&'a str>,
@@ -63,7 +68,8 @@ pub fn render(sandboxes: &[Sandbox], format: Format, quiet: bool, now: i64) -> R
             agent: &s.meta.agent,
             status: status(s.state),
             ports: &s.ports,
-            workspace: s.meta.workspace(),
+            workspaces: &s.meta.workspaces,
+            mounts: s.meta.mount_args(),
             created_at: crate::util::rfc3339(s.meta.created),
             fork_of: s.meta.fork_of.as_deref(),
         })
@@ -96,7 +102,11 @@ pub fn render(sandboxes: &[Sandbox], format: Format, quiet: bool, now: i64) -> R
             row.agent.into(),
             format!("{dot} {}", row.status),
             ports,
-            row.workspace.unwrap_or("-").into(),
+            if row.workspaces.is_empty() {
+                "-".into()
+            } else {
+                row.workspaces.join(", ")
+            },
             age(now - sb.meta.created),
         ]);
     }
@@ -196,6 +206,34 @@ mod tests {
     #[test]
     fn yaml() {
         insta::assert_snapshot!(render(&sample(), Format::Yaml, false, 1_000_000).unwrap());
+    }
+
+    #[test]
+    fn ls_lists_every_workspace_and_mount() {
+        let mut s = sb("claude-p", MachineState::Stopped, 999_000, vec![], None);
+        s.meta.workspaces = vec!["/w/p".into(), "/w/d:/opt/d:ro".into()];
+        let table = render(std::slice::from_ref(&s), Format::Table, false, 1_000_000).unwrap();
+        assert!(table.contains("/w/p, /w/d:/opt/d:ro"), "{table}");
+        let json = render(&[s], Format::Json, false, 1_000_000).unwrap();
+        let row: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let row = &row[0];
+        assert_eq!(
+            row["workspaces"],
+            serde_json::json!(["/w/p", "/w/d:/opt/d:ro"])
+        );
+        assert_eq!(
+            row["mounts"],
+            serde_json::json!(["/w/p:/w/p", "/w/d:/opt/d:ro"])
+        );
+        assert!(row.get("workspace").is_none(), "{row}");
+        // sbx 0.55 leaves both out for a sandbox without mounts.
+        let bare = sb("shell-x", MachineState::Stopped, 999_000, vec![], None);
+        let json = render(&[bare], Format::Json, false, 1_000_000).unwrap();
+        let row: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert!(
+            row[0].get("workspaces").is_none() && row[0].get("mounts").is_none(),
+            "{row}"
+        );
     }
 
     #[test]

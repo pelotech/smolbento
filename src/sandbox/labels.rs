@@ -450,6 +450,35 @@ impl Meta {
         (self.workspaces.first()).map(|w| w.strip_suffix(":ro").unwrap_or(w))
     }
 
+    /// What it mounts from the host, as sbx lists them: a clone's source (in place of its
+    /// primary), the workspaces, then the kit mounts.
+    pub fn mounts(&self) -> Vec<crate::smolvm::Mount> {
+        use crate::smolvm::Mount;
+        use crate::workspace::{Workspace, clone::SOURCE_MOUNT};
+        let mut ws = self.workspaces.iter().map(|w| Workspace::from_label(w));
+        let mut out = Vec::new();
+        if let Some(repo) = &self.clone_repo {
+            ws.next();
+            out.push(Mount {
+                host: Some(repo.into()),
+                guest: SOURCE_MOUNT.into(),
+                read_only: true,
+            });
+        }
+        out.extend(ws.map(|w| w.mount()));
+        out.extend(self.host_mounts.iter().map(|(guest, host)| Mount {
+            host: Some(host.into()),
+            guest: guest.clone(),
+            read_only: false,
+        }));
+        out
+    }
+
+    /// `mounts` as `HOST:GUEST[:ro]`, as `ls`, `inspect` and `prune` show them.
+    pub fn mount_args(&self) -> Vec<String> {
+        self.mounts().iter().map(|m| m.arg()).collect()
+    }
+
     /// A mounted host folder the sandbox can write: a copy would share it with the original.
     pub fn writable_host_folder(&self) -> bool {
         self.workspaces
@@ -482,6 +511,35 @@ fn list(value: Option<&String>) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn with_mounts(clone_repo: Option<&str>) -> Meta {
+        Meta {
+            workspaces: vec!["/w/p".into(), "/w/d:/opt/d:ro".into()],
+            host_mounts: BTreeMap::from([("/home/agent/c".into(), "/h/c".into())]),
+            clone_repo: clone_repo.map(String::from),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn mounts_of_a_plain_sandbox() {
+        assert_eq!(
+            with_mounts(None).mount_args(),
+            ["/w/p:/w/p", "/w/d:/opt/d:ro", "/h/c:/home/agent/c"]
+        );
+    }
+
+    #[test]
+    fn mounts_of_a_clone_sandbox() {
+        // Cloned from a subdirectory: the source is the repo's top, and the primary has no mount.
+        let mut m = with_mounts(Some("/w"));
+        m.workspaces[0] = "/w/p/sub".into();
+        let source = format!("/w:{}:ro", crate::workspace::clone::SOURCE_MOUNT);
+        assert_eq!(
+            m.mount_args(),
+            [source.as_str(), "/w/d:/opt/d:ro", "/h/c:/home/agent/c"]
+        );
+    }
 
     fn meta() -> Meta {
         Meta {

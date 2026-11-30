@@ -17,7 +17,19 @@ expression: t.stdout()
   "created_version": "v0.27.0",
   "image": "docker/sandbox-templates:claude-code",
   "workspace": "/Users/dev/proj",
-  "clone_source": "/Users/dev/proj",
+  "source_repo_dir": "/Users/dev/proj",
+  "host_mounts": [
+    {
+      "container_target": "/run/sandbox/source",
+      "host_path": "/Users/dev/proj",
+      "read_only": true
+    },
+    {
+      "container_target": "/home/agent/.cache/x",
+      "host_path": "/Users/dev/.local/share/smolbento/kit-host-mounts/aa/bb",
+      "read_only": false
+    }
+  ],
   "secrets": [
     "anthropic",
     "github"

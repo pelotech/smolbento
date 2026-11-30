@@ -9,5 +9,6 @@ expression: t.stdout()
   "kits": [],
   "state": "stopped",
   "created_version": "v0.27.0",
+  "host_mounts": [],
   "sessions": 0
 }

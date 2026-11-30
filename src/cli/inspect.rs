@@ -9,6 +9,7 @@ use serde::Serialize;
 use super::{Ctx, Format, InspectArgs};
 use crate::sandbox::{self, Sandbox, session};
 use crate::smolvm::Runner;
+use crate::workspace::Workspace;
 
 pub fn run<R: Runner>(ctx: &mut Ctx<R>, a: &InspectArgs) -> Result<i32> {
     let sb = sandbox::get(&ctx.vm, &a.sandbox)?;
@@ -36,8 +37,19 @@ struct Details<'a> {
     image: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     workspace: Option<&'a str>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    additional_workspaces: Vec<AdditionalWorkspace>,
+    /// The cloned repo (sbx 0.55's key).
     #[serde(skip_serializing_if = "Option::is_none")]
-    clone_source: Option<&'a str>,
+    source_repo_dir: Option<&'a str>,
+    /// Every mount from the host, in `Meta::mounts`' order; `[]` without any, as sbx 0.55.
+    host_mounts: Vec<HostMount>,
+    /// The `sbx.workspaces` labels, for the table's Workspace row.
+    #[serde(skip)]
+    workspaces: &'a [String],
+    /// `host_mounts` as `HOST:GUEST[:ro]`, for the table.
+    #[serde(skip)]
+    mount_args: Vec<String>,
     #[serde(skip_serializing_if = "<[String]>::is_empty")]
     secrets: &'a [String],
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -46,6 +58,23 @@ struct Details<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     mcp_servers: Option<&'a [String]>,
     sessions: usize,
+}
+
+/// A workspace after the first, as sbx 0.55 lists it: `target` and `read_only` only when set.
+#[derive(Serialize)]
+struct AdditionalWorkspace {
+    dir: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    target: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    read_only: bool,
+}
+
+#[derive(Serialize)]
+struct HostMount {
+    container_target: String,
+    host_path: String,
+    read_only: bool,
 }
 
 pub fn render(sb: &Sandbox, sessions: usize, format: Format) -> Result<String> {
@@ -64,7 +93,26 @@ pub fn render(sb: &Sandbox, sessions: usize, format: Format) -> Result<String> {
         created_version: format!("v{}", m.version),
         image: sb.image.as_deref(),
         workspace: m.workspace(),
-        clone_source: m.clone_repo.as_deref(),
+        additional_workspaces: (m.workspaces.iter().skip(1))
+            .map(|w| {
+                let w = Workspace::from_label(w);
+                AdditionalWorkspace {
+                    dir: w.path.display().to_string(),
+                    target: w.target,
+                    read_only: w.read_only,
+                }
+            })
+            .collect(),
+        source_repo_dir: m.clone_repo.as_deref(),
+        host_mounts: (m.mounts().into_iter())
+            .map(|mnt| HostMount {
+                host_path: (mnt.host.map(|h| h.display().to_string())).unwrap_or_default(),
+                container_target: mnt.guest,
+                read_only: mnt.read_only,
+            })
+            .collect(),
+        mount_args: m.mount_args(),
+        workspaces: &m.workspaces,
         secrets: &m.rec.secrets,
         // smolvm publishes TCP on 127.0.0.1 only; sbx's measured form.
         ports: sb
@@ -78,7 +126,8 @@ pub fn render(sb: &Sandbox, sessions: usize, format: Format) -> Result<String> {
     Ok(format.structured(&d)?.unwrap_or_else(|| table(&d)))
 }
 
-/// sbx's layout: a blank line, then two-space indented keys padded to 17 columns.
+/// sbx's layout: a blank line, then two-space indented keys padded to 25 columns (sbx 0.55 pads
+/// every key to its longest, `Configured host mounts:`).
 fn table(d: &Details) -> String {
     let list = |items: &[String], empty: &str| {
         if items.is_empty() {
@@ -87,7 +136,6 @@ fn table(d: &Details) -> String {
             items.join(", ")
         }
     };
-    let mounts: Vec<String> = d.mounts.iter().map(|(g, h)| format!("{h}:{g}")).collect();
     let mut rows = vec![
         ("Name", d.name.to_string()),
         ("Agent", d.agent.to_string()),
@@ -97,12 +145,10 @@ fn table(d: &Details) -> String {
     ];
     rows.extend([
         ("Image", d.image.unwrap_or("-").to_string()),
-        ("Workspace", d.workspace.unwrap_or("-").to_string()),
-        ("Clone source", d.clone_source.unwrap_or("-").to_string()),
+        ("Workspace", list(d.workspaces, "-")),
+        ("Clone source", d.source_repo_dir.unwrap_or("-").to_string()),
     ]);
-    if !mounts.is_empty() {
-        rows.push(("Host mounts", mounts.join(", ")));
-    }
+    rows.push(("Configured host mounts", list(&d.mount_args, "none")));
     rows.extend([
         ("Secrets", list(d.secrets, "none")),
         ("Ports", list(&d.ports, "none published")),
@@ -113,7 +159,7 @@ fn table(d: &Details) -> String {
     rows.push(("Sessions", d.sessions.to_string()));
     let mut out = String::from("\n");
     for (key, value) in rows {
-        out.push_str(&format!("  {:<17}{value}\n", format!("{key}:")));
+        out.push_str(&format!("  {:<25}{value}\n", format!("{key}:")));
     }
     out
 }
@@ -210,7 +256,7 @@ mod tests {
         t.sbt(&["inspect", "shell-x"]).unwrap();
         let out = t.stdout();
         assert!(
-            out.contains("\n  MCP servers:     linear, files\n"),
+            out.contains("\n  MCP servers:             linear, files\n"),
             "{out}"
         );
         t.sbt(&["inspect", "shell-x", "--json"]).unwrap();
@@ -221,7 +267,7 @@ mod tests {
         let mut t = test_env(&[]);
         status(&t, &chosen(Some(vec![])), "stopped", None, "[]");
         t.sbt(&["inspect", "shell-x"]).unwrap();
-        assert!(t.stdout().contains("\n  MCP servers:     none\n"));
+        assert!(t.stdout().contains("\n  MCP servers:             none\n"));
 
         // Without the flag there is no row and no key.
         let mut t = test_env(&[]);
@@ -234,6 +280,40 @@ mod tests {
     }
 
     #[test]
+    fn json_lists_additional_workspaces() {
+        let meta = Meta {
+            name: "shell-x".into(),
+            agent: "shell".into(),
+            created: 999_000,
+            workspaces: vec!["/w/p:ro".into(), "/w/d:/opt/d:ro".into(), "/w/e".into()],
+            ..Default::default()
+        };
+        let mut t = test_env(&[]);
+        status(&t, &meta, "stopped", None, "[]");
+        t.sbt(&["inspect", "shell-x", "--json"]).unwrap();
+        let json: serde_json::Value = serde_json::from_str(&t.stdout()).unwrap();
+        assert_eq!(json["workspace"], "/w/p");
+        assert_eq!(
+            json["additional_workspaces"],
+            serde_json::json!([{"dir": "/w/d", "target": "/opt/d", "read_only": true}, {"dir": "/w/e"}])
+        );
+        assert_eq!(
+            json["host_mounts"][1],
+            serde_json::json!({"container_target": "/opt/d", "host_path": "/w/d", "read_only": true})
+        );
+        t.sbt(&["inspect", "shell-x"]).unwrap();
+        let out = t.stdout();
+        assert!(
+            out.contains("\n  Workspace:               /w/p:ro, /w/d:/opt/d:ro, /w/e\n"),
+            "{out}"
+        );
+        assert!(
+            out.contains("\n  Configured host mounts:  /w/p:/w/p:ro, /w/d:/opt/d:ro, /w/e:/w/e\n"),
+            "{out}"
+        );
+    }
+
+    #[test]
     fn creation_time_and_version_are_shown_as_in_sbx() {
         let mut t = test_env(&[]);
         let _s = full(&t);
@@ -243,7 +323,8 @@ mod tests {
         assert_eq!(json["created_version"], "v0.27.0");
         t.sbt(&["inspect", "claude-proj"]).unwrap();
         assert!(
-            t.stdout().contains("\n  Created with:    v0.27.0\n"),
+            t.stdout()
+                .contains("\n  Created with:            v0.27.0\n"),
             "{}",
             t.stdout()
         );
@@ -261,10 +342,17 @@ mod tests {
     fn table_bare() {
         let mut t = test_env(&[]);
         bare(&t);
+        t.sbt(&["inspect", "shell-x", "--json"]).unwrap();
+        let json: serde_json::Value = serde_json::from_str(&t.stdout()).unwrap();
+        assert_eq!(json["host_mounts"], serde_json::json!([]));
         t.sbt(&["inspect", "shell-x"]).unwrap();
         let out = t.stdout();
+        assert!(out.contains("\n  Configured host mounts:  none\n"), "{out}");
         // insta ignores leading blank lines; sbx starts with one.
-        assert!(out.starts_with("\n  Name:            shell-x\n"), "{out:?}");
+        assert!(
+            out.starts_with("\n  Name:                    shell-x\n"),
+            "{out:?}"
+        );
         insta::assert_snapshot!(out);
     }
 

@@ -3,14 +3,15 @@ source: src/cli/inspect.rs
 expression: out
 ---
 
-  Name:            shell-x
-  Agent:           shell
-  Kits:            none
-  State:           stopped
-  Created with:    v0.27.0
-  Image:           -
-  Workspace:       -
-  Clone source:    -
-  Secrets:         none
-  Ports:           none published
-  Sessions:        0
+  Name:                    shell-x
+  Agent:                   shell
+  Kits:                    none
+  State:                   stopped
+  Created with:            v0.27.0
+  Image:                   -
+  Workspace:               -
+  Clone source:            -
+  Configured host mounts:  none
+  Secrets:                 none
+  Ports:                   none published
+  Sessions:                0

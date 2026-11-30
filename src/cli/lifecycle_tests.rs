@@ -1497,8 +1497,9 @@ fn stop_rm_and_prune_print_sbxs_json() {
     let v = json(&t);
     assert_eq!(v["would_remove"][0]["name"], "a");
     assert_eq!(v["would_remove"][0]["agent"], "claude");
-    assert!(v["would_remove"][0]["mounts"].is_array());
-    assert!(v["would_remove"][0]["workspaces"].is_array());
+    // No workspaces: sbx 0.55 leaves both keys out.
+    assert!(v["would_remove"][0].get("mounts").is_none());
+    assert!(v["would_remove"][0].get("workspaces").is_none());
     assert_eq!(v["skipped_unknown_stop"], serde_json::json!([]));
     // As sbx: --format describes the dry-run listing only.
     let err = t.sbt_err(&["prune", "-f", "--json"]);
@@ -1826,6 +1827,7 @@ fn prune_dry_run_shows_a_target() {
             ("sbx.agent", "claude"),
             ("sbx.created", "999000"),
             ("sbx.workspaces", wss),
+            ("sbx.host-mounts", r#"{"/home/agent/c":"/h/c"}"#),
         ],
     )]);
     t.sbt(&["prune", "--dry-run", "--json"]).unwrap();
@@ -1833,7 +1835,15 @@ fn prune_dry_run_shows_a_target() {
     let row = &v["would_remove"][0];
     assert_eq!(
         row["mounts"],
-        serde_json::json!(["/w/proj:/w/proj", "/w/data:/opt/data:ro"])
+        serde_json::json!([
+            "/w/proj:/w/proj",
+            "/w/data:/opt/data:ro",
+            "/h/c:/home/agent/c"
+        ])
     );
-    assert_eq!(row["workspaces"], serde_json::json!(["/w/proj", "/w/data"]));
+    // The labels, as sbx 0.55 lists them.
+    assert_eq!(
+        row["workspaces"],
+        serde_json::json!(["/w/proj", "/w/data:/opt/data:ro"])
+    );
 }

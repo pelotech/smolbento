@@ -1,8 +1,8 @@
 # sbx compatibility
 
 smolbento takes Docker Sandboxes (sbx) command lines flag for flag. The reference is sbx v0.49;
-kit host mounts, `--mount` and `inspect` are checked against v0.50.1, and commands, flags, aliases
-and `--json` output against v0.53.
+kit host mounts and `--mount` are checked against v0.50.1, commands, flags, aliases and `--json`
+output against v0.53, and workspaces, `ls` and `inspect` against v0.55.
 
 Anything not implemented yet still parses and exits with status **2** and prints a message, so
 scripts fail clearly instead of doing something different.
@@ -88,6 +88,7 @@ the global `--cloud` flag, and the cloud-only `run`/`create` flags (`--allow-net
 | Area | sbx | smolbento |
 |---|---|---|
 | A read-only single file (`PATH:ro` naming a file, sbx 0.54) | Mounted read-only over that one path, also outside any workspace | Refused: `workspace X is a file; smolvm can only mount directories`. `PATH:TARGET[:ro]` for extra paths matches sbx, including refusing a target on the primary |
+| A clone's source in `ls --json` `mounts` and `inspect` | `<repo>:/run/sandbox/source:ro`, the repo's folder | Same string, but the folder smolbento mounts there is the repo's `.git` |
 | Default name held by another directory | `create` refuses (`sandbox name … is already used by workspace …; pass --name …`); `run` reattaches to the current directory's sandbox (0.53) | Same, and the refusal suggests a name (`such as --name <agent>-<parent>-<directory>`). smolbento-only `sandbox.autoName` takes it instead of refusing. `run` finds this directory's sandbox by its workspace and agent |
 | Progress output | A line per image layer | No per-layer lines. The pull shows a percentage, and the image step reads `preparing` until smolvm reports a pull (a cached image has none). CPU and Memory print before a kit's `resources@1`. A kit's "cached" label is approximate when pulls or builds overlap. On a terminal, a step's detail stays on the step's line, and a warning follows the step's last drawn line |
 | Clone transport | Git daemon in the sandbox on a published port; the remote URL is set at each start, and a fetch needs the sandbox running | No daemon or port. The `sandbox-<name>` remote's `uploadpack` runs `smolbento _upload-pack <name>` (so `smolbento` must be on `PATH`) through `smolvm machine exec`. `git remote -v` shows a placeholder `file:///sbt/<name>` |
@@ -95,7 +96,7 @@ the global `--cloud` flag, and the cloud-only `run`/`create` flags (`--allow-net
 | Fetch on exit | None | `bento run` fetches `sandbox-<name>` when the agent exits (`clone.fetch-on-exit`, default `true`), with `fetch.fsckObjects=true`. Manual `git fetch` is unchanged |
 | Fetch from a stopped sandbox | Needs the sandbox running | Starts it, fetches, stops it again |
 | Linked worktrees as clone source | Not supported | Supported: the branch, or the commit when detached |
-| `inspect` | Also `id`, CPUs, memory, uptime, image digest, auth mode, network, mount and proxy policy, runtime mounts, MCP gateway, daemon | Those are left out (a sandbox is known by its name; smolvm has no other ID). The rest matches sbx's layout and JSON keys, `created_at` and `created_version` (`Created with:`) included; sandboxes from before 0.27 have no `created_version` |
+| `inspect` | Also `id`, CPUs, memory, uptime, image digest, auth mode, network, mount and proxy policy, runtime mounts, MCP gateway, daemon, `working_dir`, `effective_working_dir` | Those are left out (a sandbox is known by its name; smolvm has no other ID). The rest matches sbx's layout and JSON keys, `created_at` and `created_version` (`Created with:`) included; sandboxes from before 0.27 have no `created_version` |
 | Single-file `:ro` mounts | Supported | Directories only (smolvm mounts directories) |
 | Machine names | `.` allowed | No `--`, no trailing `-` (smolvm rules) |
 | Published ports | Any host IP | Loopback only: `127.0.0.1` and `[::1]` |
