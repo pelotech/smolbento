@@ -145,15 +145,12 @@ pub fn spec(
         if !Path::new(path).is_dir() {
             bail!("{path}: no such directory");
         }
-        let mut arg = path.to_string();
-        if let Some(t) = target {
-            arg.push(':');
-            arg.push_str(t);
-        }
-        if read_only {
-            arg.push_str(":ro");
-        }
-        targets.push(arg);
+        let w = crate::workspace::Workspace {
+            path: path.into(),
+            target: target.map(str::to_string),
+            read_only,
+        };
+        targets.push(w.label());
     }
 
     let mut publish = Vec::new();

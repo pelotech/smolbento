@@ -2,7 +2,7 @@
 //! and the guest steps the first start runs.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 
@@ -176,8 +176,11 @@ pub fn apply(
         req.rec.agent_files.clone()
     };
     // Guest paths: an extra workspace with a target is mounted there, not at its host path.
-    let guests: Vec<PathBuf> = req.workspaces.iter().map(|w| w.guest().into()).collect();
-    let mounts: Vec<&Path> = guests.iter().map(PathBuf::as_path).collect();
+    let mounts: Vec<String> = req
+        .workspaces
+        .iter()
+        .map(crate::workspace::Workspace::guest)
+        .collect();
     steps.context = context_scripts(
         &plan.workload.name,
         context_version,
@@ -909,7 +912,7 @@ fn context_scripts(
     version: Option<u8>,
     contexts: &[&KitContext],
     agent_files: &[String],
-    mounts: &[&Path],
+    mounts: &[String],
 ) -> Result<Vec<String>> {
     let asks = contexts;
     let has_body =

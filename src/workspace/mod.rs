@@ -20,23 +20,23 @@ pub struct Workspace {
     pub read_only: bool,
 }
 
-/// `PATH[:TARGET]` split at the last `:/` with something after the `/`, as sbx reads it: a
-/// relative or empty TARGET is part of the path.
-fn split_target(s: &str) -> (&str, Option<&str>) {
+/// `PATH[:TARGET][:ro]` as sbx reads it: TARGET is after the last `:/` with something after the
+/// `/`, so a relative or empty TARGET is part of the path.
+fn split(s: &str) -> (&str, Option<&str>, bool) {
+    let (s, read_only) = match s.strip_suffix(":ro") {
+        Some(rest) => (rest, true),
+        None => (s, false),
+    };
     match s.rfind(":/") {
-        Some(i) if i > 0 && s.len() > i + 2 => (&s[..i], Some(&s[i + 1..])),
-        _ => (s, None),
+        Some(i) if i > 0 && s.len() > i + 2 => (&s[..i], Some(&s[i + 1..]), read_only),
+        _ => (s, None, read_only),
     }
 }
 
 impl Workspace {
     /// Parses `PATH[:TARGET][:ro]`, PATH relative to `cwd`.
     pub fn parse(arg: &str, cwd: &Path) -> Result<Workspace> {
-        let (rest, read_only) = match arg.strip_suffix(":ro") {
-            Some(rest) => (rest, true),
-            None => (arg, false),
-        };
-        let (raw, target) = split_target(rest);
+        let (raw, target, read_only) = split(arg);
         if let Some(t) = target.filter(|t| t.contains(':')) {
             // smolvm would read the rest as mount options (`:staged`, `:uid=0`).
             bail!("workspace target \"{t}\" must be an absolute container path without ':'");
@@ -70,11 +70,7 @@ impl Workspace {
 
     /// Back from `label`.
     pub fn from_label(label: &str) -> Workspace {
-        let (rest, read_only) = match label.strip_suffix(":ro") {
-            Some(rest) => (rest, true),
-            None => (label, false),
-        };
-        let (path, target) = split_target(rest);
+        let (path, target, read_only) = split(label);
         Workspace {
             path: path.into(),
             target: target.map(str::to_string),

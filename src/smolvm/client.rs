@@ -19,7 +19,8 @@ pub struct Mount {
 }
 
 impl Mount {
-    fn arg(&self) -> String {
+    /// `HOST:GUEST[:ro]`, as smolvm's `-v` takes it.
+    pub fn arg(&self) -> String {
         match &self.host {
             Some(host) => {
                 let mut arg = format!("{}:{}", host.display(), self.guest);

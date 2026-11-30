@@ -191,13 +191,7 @@ impl WouldRemove {
         Self {
             name: sb.name().to_string(),
             agent: sb.meta.agent.clone(),
-            mounts: ws
-                .iter()
-                .map(|w| {
-                    let ro = if w.read_only { ":ro" } else { "" };
-                    format!("{}:{}{ro}", w.path.display(), w.guest())
-                })
-                .collect(),
+            mounts: ws.iter().map(|w| w.mount().arg()).collect(),
             workspaces: ws.iter().map(|w| w.path.display().to_string()).collect(),
         }
     }
