@@ -450,6 +450,33 @@ impl Meta {
         (self.workspaces.first()).map(|w| w.strip_suffix(":ro").unwrap_or(w))
     }
 
+    /// What it mounts from the host, as sbx lists them: a clone's source (in place of its
+    /// primary), the workspaces, then the kit mounts.
+    pub fn mounts(&self) -> Vec<crate::smolvm::Mount> {
+        use crate::workspace::{Workspace, clone::SOURCE_MOUNT};
+        let mut ws = self.workspaces.iter().map(|w| Workspace::from_label(w));
+        let mut out = Vec::new();
+        if let Some(repo) = &self.clone_repo {
+            ws.next();
+            out.push(crate::smolvm::Mount {
+                host: Some(repo.into()),
+                guest: SOURCE_MOUNT.into(),
+                read_only: true,
+            });
+        }
+        out.extend(ws.map(|w| w.mount()));
+        out.extend(
+            self.host_mounts
+                .iter()
+                .map(|(guest, host)| crate::smolvm::Mount {
+                    host: Some(host.into()),
+                    guest: guest.clone(),
+                    read_only: false,
+                }),
+        );
+        out
+    }
+
     /// A mounted host folder the sandbox can write: a copy would share it with the original.
     pub fn writable_host_folder(&self) -> bool {
         self.workspaces
@@ -482,6 +509,36 @@ fn list(value: Option<&String>) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn mount_args(m: &Meta) -> Vec<String> {
+        m.mounts().iter().map(crate::smolvm::Mount::arg).collect()
+    }
+
+    fn with_mounts(clone_repo: Option<&str>) -> Meta {
+        Meta {
+            workspaces: vec!["/w/p".into(), "/w/d:/opt/d:ro".into()],
+            host_mounts: BTreeMap::from([("/home/agent/c".into(), "/h/c".into())]),
+            clone_repo: clone_repo.map(String::from),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn mounts_of_a_plain_sandbox() {
+        assert_eq!(
+            mount_args(&with_mounts(None)),
+            ["/w/p:/w/p", "/w/d:/opt/d:ro", "/h/c:/home/agent/c"]
+        );
+    }
+
+    #[test]
+    fn mounts_of_a_clone_sandbox() {
+        let source = format!("/w/p:{}:ro", crate::workspace::clone::SOURCE_MOUNT);
+        assert_eq!(
+            mount_args(&with_mounts(Some("/w/p"))),
+            [source.as_str(), "/w/d:/opt/d:ro", "/h/c:/home/agent/c"]
+        );
+    }
 
     fn meta() -> Meta {
         Meta {

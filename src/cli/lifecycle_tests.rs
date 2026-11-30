@@ -1826,6 +1826,7 @@ fn prune_dry_run_shows_a_target() {
             ("sbx.agent", "claude"),
             ("sbx.created", "999000"),
             ("sbx.workspaces", wss),
+            ("sbx.host-mounts", r#"{"/home/agent/c":"/h/c"}"#),
         ],
     )]);
     t.sbt(&["prune", "--dry-run", "--json"]).unwrap();
@@ -1833,7 +1834,11 @@ fn prune_dry_run_shows_a_target() {
     let row = &v["would_remove"][0];
     assert_eq!(
         row["mounts"],
-        serde_json::json!(["/w/proj:/w/proj", "/w/data:/opt/data:ro"])
+        serde_json::json!([
+            "/w/proj:/w/proj",
+            "/w/data:/opt/data:ro",
+            "/h/c:/home/agent/c"
+        ])
     );
     assert_eq!(row["workspaces"], serde_json::json!(["/w/proj", "/w/data"]));
 }

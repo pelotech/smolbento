@@ -182,17 +182,13 @@ struct WouldRemove {
 
 impl WouldRemove {
     fn of(sb: &Sandbox) -> Self {
-        let ws: Vec<Workspace> = sb
-            .meta
-            .workspaces
-            .iter()
-            .map(|w| Workspace::from_label(w))
-            .collect();
         Self {
             name: sb.name().to_string(),
             agent: sb.meta.agent.clone(),
-            mounts: ws.iter().map(|w| w.mount().arg()).collect(),
-            workspaces: ws.iter().map(|w| w.path.display().to_string()).collect(),
+            mounts: sb.meta.mounts().iter().map(|m| m.arg()).collect(),
+            workspaces: (sb.meta.workspaces.iter())
+                .map(|w| Workspace::from_label(w).path.display().to_string())
+                .collect(),
         }
     }
 }
