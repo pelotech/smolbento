@@ -16,7 +16,7 @@ use super::{
 use crate::provision;
 use crate::sandbox::{self, CreateRequest, Event, Sandbox, name, session};
 use crate::smolvm::Runner;
-use crate::workspace::clone;
+use crate::workspace::{Workspace, clone};
 
 #[tracing::instrument(name = "bento_create", skip_all)]
 pub fn create<R: Runner>(ctx: &mut Ctx<R>, a: &CreateArgs) -> Result<i32> {
@@ -244,9 +244,17 @@ fn stop_quietly<R: Runner>(ctx: &Ctx<R>, sb: &Sandbox) -> Result<()> {
 /// Deletes a sandbox and its per-sandbox policy; `forget_secrets` also drops its own secrets.
 fn delete_sandbox<R: Runner>(ctx: &Ctx<R>, sb: &Sandbox, forget_secrets: bool) -> Result<()> {
     delete_keeping_remote(ctx, sb, forget_secrets)?;
-    for repo in sb.meta.cloned_repos() {
+    let mut repos: Vec<String> = sb.meta.cloned_repos().into_iter().map(|c| c.top).collect();
+    // Every extra clone is one of its workspaces; `remove_remote` takes only smolbento's own.
+    if sb.meta.clones_unreadable {
+        repos.extend(
+            (sb.meta.workspaces.iter())
+                .map(|w| Workspace::from_label(w).path.display().to_string()),
+        );
+    }
+    for repo in repos {
         // Best effort: the host repo may be gone.
-        let _ = clone::remove_remote(Path::new(&repo.top), sb.name());
+        let _ = clone::remove_remote(Path::new(&repo), sb.name());
     }
     Ok(())
 }

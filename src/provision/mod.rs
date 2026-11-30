@@ -292,7 +292,21 @@ fn check_clone_overlaps(req: &CreateRequest) -> Result<()> {
             (req.host_mounts.iter())
                 .map(|(host, guest)| (PathBuf::from(guest), Some(host.clone()))),
         );
+    // A `:ro` workspace would be writable through a writable folder around it.
+    let read_only: Vec<&Path> = (req.workspaces.iter())
+        .filter(|w| w.read_only)
+        .map(|w| w.path.as_path())
+        .collect();
     for (guest, host) in others {
+        if let Some(host) = &host
+            && let Some(ro) = read_only.iter().find(|ro| ro.starts_with(host))
+        {
+            bail!(
+                "--clone: {} is a writable mount that contains the read-only workspace {}",
+                host.display(),
+                ro.display()
+            );
+        }
         for (c, dir) in &clones {
             if let Some(host) = &host {
                 if c.top.starts_with(host) {

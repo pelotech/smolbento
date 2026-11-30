@@ -173,7 +173,8 @@ Create refuses:
 - two workspaces from the same repo, such as two worktrees of one repo;
 - a workspace or `--mount` inside a cloned repo, such as `~/code/api` with `~/code/api/data`;
 - a writable folder that contains a cloned repo, or sits inside one (or its `.git`), which would
-  leave that repo live.
+  leave that repo live;
+- a writable folder that contains a `:ro` workspace, which would make it writable after all.
 
 ## Fork
 

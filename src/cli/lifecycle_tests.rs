@@ -2069,3 +2069,35 @@ fn a_repo_git_cant_read_is_refused_not_mounted() {
     );
     assert!(!t.made("machine create"));
 }
+
+#[test]
+fn rm_removes_every_remote_even_with_an_unreadable_clones_label() {
+    let mut t = test_env(&[]);
+    let (_d, p) = repos(&["api", "web"], &[]);
+    let (api, web) = (p.join("api"), p.join("web"));
+    crate::workspace::clone::add_remote(&api, "box", 0).unwrap();
+    crate::workspace::clone::add_remote(&web, "box", 1).unwrap();
+    let (a, w) = (api.display().to_string(), web.display().to_string());
+    let wss = workspaces_label(&[&a, &w]);
+    let labels = [
+        ("sbx.created", "999000"),
+        ("sbx.clone", a.as_str()),
+        ("sbx.clones", "not json"),
+        ("sbx.workspaces", wss.as_str()),
+    ];
+    t.sandboxes(&[("box", "stopped", &labels)]);
+    t.sbt(&["rm", "-f", "box"]).unwrap();
+    assert_eq!(remote(&web, "box"), "", "found through the workspaces");
+}
+
+#[test]
+fn a_writable_folder_holding_a_read_only_workspace_is_refused() {
+    let mut t = test_env(&[]);
+    let (_d, p) = repos(&["api", "group/web"], &[]);
+    let e = clone_create(&mut t, &p, &["../group/web:ro", "../group"]).unwrap_err();
+    assert!(
+        format!("{e:#}").contains("is a writable mount that contains the read-only workspace"),
+        "{e:#}"
+    );
+    assert!(!t.made("machine create"));
+}

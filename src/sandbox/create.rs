@@ -119,6 +119,7 @@ pub fn meta(req: &CreateRequest) -> Meta {
         engine: req.engine,
         rec: req.rec.clone(),
         clone_repo: req.clone.as_ref().map(|c| c.top.display().to_string()),
+        clones_unreadable: false,
         extra_clones: (req.extra_clones.iter())
             .map(|(c, dir)| super::labels::ClonedRepo {
                 top: c.top.display().to_string(),

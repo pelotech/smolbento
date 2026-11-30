@@ -288,6 +288,9 @@ pub struct Meta {
     pub clone_repo: Option<String>,
     /// `--clone`'s other repos: each writable extra workspace that is a repo's top folder.
     pub extra_clones: Vec<ClonedRepo>,
+    /// `sbx.clones` is there but can't be read: `extra_clones` is then empty, so `rm` looks for
+    /// its remotes in every workspace instead.
+    pub clones_unreadable: bool,
     /// The sandbox this one was forked from.
     pub fork_of: Option<String>,
     /// `sbx.setup`: the setup (`host_service::namespace`) whose policy applies to it.
@@ -410,6 +413,8 @@ impl Meta {
             // Not a path (an older sandbox's `true`): no repo to touch.
             clone_repo: text(CLONE).filter(|p| std::path::Path::new(p).is_absolute()),
             extra_clones: json(labels, CLONES).unwrap_or_default(),
+            clones_unreadable: labels.contains_key(CLONES)
+                && json::<Vec<ClonedRepo>>(labels, CLONES).is_none(),
             fork_of: text(FORK_OF),
             setup: text(SETUP),
             bridge: flag(BRIDGE),
@@ -578,6 +583,19 @@ mod tests {
         assert_eq!(
             Meta::from_labels(&m.to_labels()).unwrap().extra_clones,
             m.extra_clones
+        );
+    }
+
+    #[test]
+    fn an_unreadable_clones_label_is_flagged() {
+        let mut labels = meta().to_labels();
+        labels.insert(CLONES.into(), "nope".into());
+        let m = Meta::from_labels(&labels).unwrap();
+        assert!(m.extra_clones.is_empty() && m.clones_unreadable);
+        assert!(
+            !Meta::from_labels(&meta().to_labels())
+                .unwrap()
+                .clones_unreadable
         );
     }
 
