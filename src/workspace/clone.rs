@@ -8,6 +8,15 @@ use anyhow::{Context, Result, bail};
 /// Where the host repo's git dir is mounted, read-only, in a clone sandbox (as sbx).
 pub const SOURCE_MOUNT: &str = "/run/sandbox/source";
 
+/// Where clone `n`'s source is mounted read-only: the primary's (0) at `SOURCE_MOUNT`, as sbx;
+/// the extra clones' under `/run/sandbox/sources/`.
+pub fn source_mount(n: usize) -> String {
+    match n {
+        0 => SOURCE_MOUNT.into(),
+        n => format!("/run/sandbox/sources/{n}"),
+    }
+}
+
 /// The host repo a clone sandbox is made from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CloneSource {

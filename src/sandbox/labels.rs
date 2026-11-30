@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use crate::ssh_agent::AgentLabel;
 
@@ -20,6 +21,8 @@ pub const REGISTRIES: &str = "sbx.registries";
 /// a start picks new ones, as sbx does.
 pub const AUTO_PORTS: &str = "sbx.auto-ports";
 pub const CLONE: &str = "sbx.clone";
+/// `--clone`'s extra repos, beyond the primary (`sbx.clone`): JSON `[{top, dir}]`.
+pub const CLONES: &str = "sbx.clones";
 pub const FORK_OF: &str = "sbx.fork-of";
 /// The setup that created it (`host_service::namespace`): policy changes reach only their own setup's
 /// sandboxes, though setups can share a smolvm home. A fork inherits it.
@@ -259,6 +262,13 @@ impl Engine {
     }
 }
 
+/// A repo a clone sandbox cloned: its host top, and where the clone is in the guest.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ClonedRepo {
+    pub top: String,
+    pub dir: String,
+}
+
 /// Sandbox metadata, fixed at create and stored as smolvm machine labels.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Meta {
@@ -276,6 +286,8 @@ pub struct Meta {
     pub rec: Recorded,
     /// `--clone`: the host repo's top, which is also the clone's path in the guest (`sbx.clone`).
     pub clone_repo: Option<String>,
+    /// `--clone`'s other repos: each writable extra workspace that is a repo's top folder.
+    pub extra_clones: Vec<ClonedRepo>,
     /// The sandbox this one was forked from.
     pub fork_of: Option<String>,
     /// `sbx.setup`: the setup (`host_service::namespace`) whose policy applies to it.
@@ -319,6 +331,10 @@ impl Meta {
             (REGISTRIES, list(&self.rec.registries)),
             (AUTO_PORTS, list(&self.rec.auto_ports)),
             (CLONE, self.clone_repo.clone()),
+            (
+                CLONES,
+                (!self.extra_clones.is_empty()).then(|| json(&self.extra_clones)),
+            ),
             (FORK_OF, self.fork_of.clone()),
             (SETUP, self.setup.clone()),
             (
@@ -393,6 +409,7 @@ impl Meta {
             engine: Engine::from_label(labels.get(DOCKER).map(String::as_str)),
             // Not a path (an older sandbox's `true`): no repo to touch.
             clone_repo: text(CLONE).filter(|p| std::path::Path::new(p).is_absolute()),
+            extra_clones: json(labels, CLONES).unwrap_or_default(),
             fork_of: text(FORK_OF),
             setup: text(SETUP),
             bridge: flag(BRIDGE),
@@ -454,7 +471,7 @@ impl Meta {
     /// primary), the workspaces, then the kit mounts.
     pub fn mounts(&self) -> Vec<crate::smolvm::Mount> {
         use crate::smolvm::Mount;
-        use crate::workspace::{Workspace, clone::SOURCE_MOUNT};
+        use crate::workspace::{Workspace, clone::SOURCE_MOUNT, clone::source_mount};
         let mut ws = self.workspaces.iter().map(|w| Workspace::from_label(w));
         let mut out = Vec::new();
         if let Some(repo) = &self.clone_repo {
@@ -465,7 +482,17 @@ impl Meta {
                 read_only: true,
             });
         }
-        out.extend(ws.map(|w| w.mount()));
+        out.extend(ws.map(|w| {
+            let top = w.path.display().to_string();
+            match self.extra_clones.iter().position(|c| c.top == top) {
+                Some(i) => Mount {
+                    host: Some(w.path),
+                    guest: source_mount(i + 1),
+                    read_only: true,
+                },
+                None => w.mount(),
+            }
+        }));
         out.extend(self.host_mounts.iter().map(|(guest, host)| Mount {
             host: Some(host.into()),
             guest: guest.clone(),
@@ -481,10 +508,25 @@ impl Meta {
 
     /// A mounted host folder the sandbox can write: a copy would share it with the original.
     pub fn writable_host_folder(&self) -> bool {
-        self.workspaces
-            .iter()
-            .enumerate()
-            .any(|(i, w)| !w.ends_with(":ro") && !(i == 0 && self.clone_repo.is_some()))
+        self.workspaces.iter().enumerate().any(|(i, w)| {
+            let path = crate::workspace::Workspace::from_label(w).path;
+            let cloned = (i == 0 && self.clone_repo.is_some())
+                || self.extra_clones.iter().any(|c| Path::new(&c.top) == path);
+            !w.ends_with(":ro") && !cloned
+        })
+    }
+
+    /// Every repo it cloned: the primary first (`n` 0), then `extra_clones` (`n` 1…). A clone's
+    /// index here is its `n` for `source_mount` and its remote's URL.
+    pub fn cloned_repos(&self) -> Vec<ClonedRepo> {
+        let primary = self.clone_repo.as_ref().map(|top| ClonedRepo {
+            top: top.clone(),
+            dir: top.clone(),
+        });
+        primary
+            .into_iter()
+            .chain(self.extra_clones.iter().cloned())
+            .collect()
     }
 
     /// Whether `bento fork` can copy it: no writable host folder, not itself a fork, and not an
@@ -519,6 +561,73 @@ mod tests {
             clone_repo: clone_repo.map(String::from),
             ..Default::default()
         }
+    }
+
+    fn repo(top: &str, dir: &str) -> ClonedRepo {
+        ClonedRepo {
+            top: top.into(),
+            dir: dir.into(),
+        }
+    }
+
+    #[test]
+    fn clones_label_round_trips() {
+        let mut m = meta();
+        assert!(!m.to_labels().contains_key(CLONES));
+        m.extra_clones = vec![repo("/w/web", "/w/web")];
+        assert_eq!(
+            Meta::from_labels(&m.to_labels()).unwrap().extra_clones,
+            m.extra_clones
+        );
+    }
+
+    #[test]
+    fn cloned_repos_lists_the_primary_first() {
+        let m = Meta {
+            clone_repo: Some("/w/api".into()),
+            extra_clones: vec![repo("/w/web", "/w/web")],
+            ..Default::default()
+        };
+        assert_eq!(
+            m.cloned_repos(),
+            [repo("/w/api", "/w/api"), repo("/w/web", "/w/web")]
+        );
+        assert!(Meta::default().cloned_repos().is_empty());
+    }
+
+    #[test]
+    fn extra_clones_are_not_writable_host_folders() {
+        let mut m = Meta {
+            workspaces: vec!["/w/api".into(), "/w/web".into()],
+            clone_repo: Some("/w/api".into()),
+            extra_clones: vec![repo("/w/web", "/w/web")],
+            ..Default::default()
+        };
+        assert!(!m.writable_host_folder());
+        m.workspaces.push("/w/notes".into());
+        assert!(m.writable_host_folder());
+    }
+
+    #[test]
+    fn mounts_show_an_extra_clones_source() {
+        let m = Meta {
+            workspaces: vec![
+                "/w/api".into(),
+                "/w/web:/opt/web".into(),
+                "/w/docs:ro".into(),
+            ],
+            clone_repo: Some("/w/api".into()),
+            extra_clones: vec![repo("/w/web", "/opt/web")],
+            ..Default::default()
+        };
+        assert_eq!(
+            m.mount_args(),
+            [
+                "/w/api:/run/sandbox/source:ro",
+                "/w/web:/run/sandbox/sources/1:ro",
+                "/w/docs:/w/docs:ro"
+            ]
+        );
     }
 
     #[test]

@@ -105,6 +105,8 @@ pub fn meta(req: &CreateRequest) -> Meta {
         engine: req.engine,
         rec: req.rec.clone(),
         clone_repo: req.clone.as_ref().map(|c| c.top.display().to_string()),
+        // Set from the request's extra clones in the next step of multi-repo clone.
+        extra_clones: Vec::new(),
         fork_of: None,
         setup: req.setup.clone(),
         // Internal sandboxes (`_builder`) never have a user attached.
