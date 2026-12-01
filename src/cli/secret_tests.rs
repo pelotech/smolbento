@@ -1808,3 +1808,110 @@ fn a_new_service_waits_for_a_stopped_hosted_sandboxs_next_start() {
     );
     assert_eq!(restarts(&ctl), 0);
 }
+
+const IMPORT_ENV: &[(&str, &str)] = &[
+    ("OPENAI_API_KEY", "sk-openai-1234"),
+    ("GITHUB_TOKEN", "ghp-github-5678"),
+    ("ANTHROPIC_API_KEY", ""),
+];
+
+#[test]
+fn import_all_stores_each_detected_service() {
+    let mut t = test_env(IMPORT_ENV);
+    t.sbt(&["secret", "import", "--all"]).unwrap();
+    assert_eq!(
+        t.ctx.store.get("global/openai").unwrap().as_deref(),
+        Some("sk-openai-1234")
+    );
+    // github's second variable, as `secret set` would read it.
+    assert_eq!(
+        t.ctx.store.get("global/github").unwrap().as_deref(),
+        Some("ghp-github-5678")
+    );
+    // An empty variable isn't a secret.
+    assert_eq!(t.ctx.store.get("global/anthropic").unwrap(), None);
+    let out = t.stdout();
+    assert!(out.contains("Saved github secret"), "{out}");
+    assert!(out.contains("Saved openai secret"), "{out}");
+}
+
+#[test]
+fn import_all_skips_a_stored_secret_and_force_replaces_it() {
+    let mut t = test_env(IMPORT_ENV);
+    t.sbt(&["secret", "set", "openai", "-t", "kept"]).unwrap();
+    t.stdout();
+    t.sbt(&["secret", "import", "--all"]).unwrap();
+    assert_eq!(
+        t.ctx.store.get("global/openai").unwrap().as_deref(),
+        Some("kept")
+    );
+    let out = t.stdout();
+    assert!(
+        out.contains("Skipped openai: already stored; --force replaces it"),
+        "{out}"
+    );
+    t.sbt(&["secret", "import", "--all", "--dry-run"]).unwrap();
+    let out = t.stdout();
+    assert!(out.contains("Would skip openai: already stored"), "{out}");
+    t.sbt(&["secret", "import", "openai", "--force"]).unwrap();
+    assert_eq!(
+        t.ctx.store.get("global/openai").unwrap().as_deref(),
+        Some("sk-openai-1234")
+    );
+}
+
+#[test]
+fn import_dry_run_writes_nothing() {
+    let mut t = test_env(IMPORT_ENV);
+    t.sbt(&["secret", "import", "--dry-run"]).unwrap();
+    assert_eq!(t.ctx.store.get("global/openai").unwrap(), None);
+    assert_eq!(
+        t.stdout(),
+        "Would import github from GITHUB_TOKEN (…5678)\nWould import openai from OPENAI_API_KEY (…1234)\n"
+    );
+}
+
+#[test]
+fn import_asks_for_each_and_imports_the_yeses() {
+    let mut t = test_env(IMPORT_ENV);
+    t.answer("y\nn\n");
+    t.sbt(&["secret", "import"]).unwrap();
+    assert_eq!(
+        t.ctx.store.get("global/github").unwrap().as_deref(),
+        Some("ghp-github-5678")
+    );
+    assert_eq!(t.ctx.store.get("global/openai").unwrap(), None);
+}
+
+#[test]
+fn import_refusals() {
+    let mut t = test_env(IMPORT_ENV);
+    let e = t.sbt(&["secret", "import"]).unwrap_err().to_string();
+    assert!(e.contains("--all"), "no terminal: {e}");
+    let e = t
+        .sbt(&["secret", "import", "anthropic"])
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("ANTHROPIC_API_KEY"), "{e}");
+    let e = t
+        .sbt(&["secret", "import", "nope"])
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("nope"), "{e}");
+}
+
+#[test]
+fn import_with_nothing_detected_says_so() {
+    let mut t = test_env(&[]);
+    t.sbt(&["secret", "import", "--all"]).unwrap();
+    assert_eq!(t.stdout(), "No secrets found in the environment\n");
+}
+
+#[test]
+fn rm_all_sandboxes_needs_registry() {
+    let mut t = test_env(&[]);
+    let e = t
+        .sbt(&["secret", "rm", "--all-sandboxes", "github"])
+        .unwrap_err();
+    assert_eq!(e.to_string(), "--all-sandboxes requires --registry");
+}

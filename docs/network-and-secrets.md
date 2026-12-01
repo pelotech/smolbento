@@ -143,6 +143,9 @@ bento secret set openai --sandbox claude-myrepo -t sk-…
 bento secret set-custom --host api.example.com --env EXAMPLE_TOKEN --command 'pass show example'
 # keeps it out of argv
 printf %s "$TOKEN" | bento secret set github --value-stdin
+# what's already in your shell: OPENAI_API_KEY, GH_TOKEN, …
+bento secret import            # asks for each
+bento secret import --all      # all, keeping stored ones (--force replaces them)
 bento secret ls
 bento secret rm github
 ```

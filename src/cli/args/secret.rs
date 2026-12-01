@@ -2,7 +2,7 @@
 
 use clap::{Args, Subcommand};
 
-use super::{OutputArgs, Passthrough};
+use super::OutputArgs;
 
 #[derive(Debug, Subcommand)]
 pub enum SecretCmd {
@@ -19,8 +19,26 @@ pub enum SecretCmd {
     /// Remove secrets
     #[command(visible_aliases = ["remove", "delete", "unset"])]
     Rm(SecretRmArgs),
-    #[command(hide = true)]
-    Import(Passthrough),
+    /// Import built-in services' secrets found in your shell's environment
+    #[command(
+        after_help = "Examples:\n  bento secret import\n  bento secret import openai\n  bento secret import --all\n  bento secret import --dry-run"
+    )]
+    Import(SecretImportArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct SecretImportArgs {
+    /// Only this service (anthropic, github, openai, …)
+    pub service: Option<String>,
+    /// Import everything found without asking; a stored secret is kept
+    #[arg(long)]
+    pub all: bool,
+    /// Show what would be imported, and store nothing
+    #[arg(long = "dry-run")]
+    pub dry_run: bool,
+    /// Replace a stored secret without asking
+    #[arg(short = 'f', long)]
+    pub force: bool,
 }
 
 #[derive(Debug, Default, Args)]
