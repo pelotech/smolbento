@@ -2021,3 +2021,46 @@ fn ls_says_where_request_rules_are_enforced() {
         "method GET, query v=1 enforced for hosted sandboxes"
     );
 }
+
+/// `check http` adds the request rules to the network check, as a request through hosted egress
+/// meets them.
+#[test]
+fn check_http_applies_method_and_path_rules() {
+    let mut t = test_env(&[]);
+    set_policy(&t, "mode = \"deny-all\"");
+    t.sbt(&[
+        "policy", "allow", "network", "a.com", "--method", "GET", "--path", "/v1/**",
+    ])
+    .unwrap();
+    t.stdout();
+    let check = |t: &mut TestEnv, args: &[&str]| {
+        let code = t
+            .sbt(&[&["policy", "check", "http"][..], args].concat())
+            .unwrap();
+        (code, t.stdout())
+    };
+    let (code, out) = check(&mut t, &["https://a.com/v1/items?x=1"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.starts_with("  Allowed:     GET https://a.com:443/v1/items?x=1\n"),
+        "{out}"
+    );
+    let (code, out) = check(&mut t, &["--method", "post", "https://a.com/v1/items"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.starts_with("  Denied:      POST https://a.com:443/v1/items\n"),
+        "{out}"
+    );
+    let (code, _) = check(&mut t, &["https://a.com/v2/items"]);
+    assert_eq!(code, 1, "another path");
+    // The network step first: no rule names b.com.
+    let (code, out) = check(&mut t, &["--json", "https://b.com/"]);
+    assert_eq!(code, 1);
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["type"], "http");
+    assert_eq!(v["method"], "GET");
+    assert_eq!(v["target"], "https://b.com:443/");
+    assert_eq!(v["resource_value"], "b.com:443");
+    let err = t.sbt(&["policy", "check", "http", "a.com/v1"]).unwrap_err();
+    assert!(err.to_string().contains("HTTP or HTTPS URL"), "{err}");
+}

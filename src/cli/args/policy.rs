@@ -181,6 +181,25 @@ pub struct PolicyLogArgs {
 pub enum CheckKind {
     /// Check a network destination
     Network(CheckArgs),
+    /// Check an HTTP request: the network rules, then method, path and query rules
+    Http(CheckHttpArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct CheckHttpArgs {
+    /// Absolute http:// or https:// URL
+    pub url: String,
+    /// HTTP method to evaluate
+    #[arg(long, default_value = "GET")]
+    pub method: String,
+    /// Check in this sandbox's context
+    #[arg(long)]
+    pub sandbox: Option<String>,
+    /// Also print the action, the resource and the kind of denial
+    #[arg(short = 'v', long)]
+    pub verbose: bool,
+    #[command(flatten)]
+    pub output: OutputArgs,
 }
 
 #[derive(Debug, Args)]
