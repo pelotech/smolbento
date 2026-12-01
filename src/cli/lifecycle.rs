@@ -352,7 +352,7 @@ pub fn rm<R: Runner>(ctx: &mut Ctx<R>, a: &RmArgs) -> Result<i32> {
 }
 
 /// Unix seconds before which `until=` matches. Accepts RFC 3339 or a duration ago (`24h`).
-fn cutoff(filters: &[String], now: i64) -> Result<Option<i64>> {
+pub(crate) fn cutoff(filters: &[String], now: i64) -> Result<Option<i64>> {
     let mut cutoff = None;
     for f in filters {
         let Some(v) = f.strip_prefix("until=") else {

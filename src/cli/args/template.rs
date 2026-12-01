@@ -19,6 +19,8 @@ pub enum TemplateCmd {
     Rm(TemplateRmArgs),
     /// Load a template from a file made by `template save --output`
     Load(TemplateLoadArgs),
+    /// Remove templates no sandbox was made from (with --all; templates are always tagged)
+    Prune(TemplatePruneArgs),
     #[command(hide = true)]
     Inspect(Passthrough),
 }
@@ -83,4 +85,22 @@ pub struct TemplateLoadArgs {
     /// sbx's cloud template name; refused for local templates
     #[arg(hide = true)]
     pub name: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct TemplatePruneArgs {
+    /// Also remove unused tagged templates (every template is tagged, so without it nothing goes)
+    #[arg(short = 'a', long)]
+    pub all: bool,
+    /// List what would be removed, and remove nothing
+    #[arg(long = "dry-run")]
+    pub dry_run: bool,
+    /// Filter: until=<timestamp|duration> (created before it)
+    #[arg(long)]
+    pub filter: Vec<String>,
+    /// Don't ask for confirmation
+    #[arg(short = 'f', long)]
+    pub force: bool,
+    #[command(flatten)]
+    pub output: OutputArgs,
 }
