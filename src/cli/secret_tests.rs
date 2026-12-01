@@ -281,6 +281,7 @@ fn scoped_login(t: &TestEnv) {
         username: None,
         auth_endpoint: None,
         sandbox: Some("web".into()),
+        all_sandboxes: false,
     };
     put_registry(&t.ctx, &mut file, entry, "scoped").unwrap();
 }

@@ -932,6 +932,7 @@ fn registry_set<R: Runner>(ctx: &Ctx<R>, file: &mut SecretsFile, a: SecretSetArg
         username,
         auth_endpoint,
         sandbox: None,
+        all_sandboxes: false,
     };
     put_registry(ctx, file, entry, &value)?;
     writeln!(

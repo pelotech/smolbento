@@ -228,6 +228,37 @@ fn unquote(v: &str) -> String {
     out
 }
 
+/// The hosts a sandbox's egress process adds ENTRY's login to: where kit pulls send it
+/// (`trusted_realm`). Docker Hub's API and token hosts, else the registry, and the host of its
+/// `--registry-auth-endpoint`.
+pub fn login_hosts(entry: &RegistryEntry) -> Vec<String> {
+    let host = entry.host.as_str();
+    let mut hosts = vec![api_host(host).to_string()];
+    if is_docker_hub(host) {
+        hosts.push("auth.docker.io".into());
+    }
+    let endpoint = entry
+        .auth_endpoint
+        .as_deref()
+        .and_then(|e| Url::parse(e).ok());
+    if let Some(h) = endpoint.as_ref().and_then(Url::host_str)
+        && !hosts.iter().any(|x| x == h)
+    {
+        hosts.push(h.to_string());
+    }
+    hosts
+}
+
+/// ENTRY's login as an `Authorization` value: Basic, with the user name kit pulls use.
+pub fn basic_value(entry: &RegistryEntry, password: &str) -> String {
+    use base64::Engine;
+    let pair = format!("{}:{password}", username(entry));
+    format!(
+        "Basic {}",
+        base64::engine::general_purpose::STANDARD.encode(pair)
+    )
+}
+
 /// Whether HOST's login may be sent to REALM: https only, and the realm is HOST itself,
 /// `auth.docker.io` for Docker Hub, or exactly HOST's `--registry-auth-endpoint`. A loopback
 /// HOST, which kit pulls already speak plain HTTP to, may use an http realm on its own address.
@@ -350,7 +381,38 @@ mod tests {
             username: user.map(String::from),
             auth_endpoint: endpoint.map(String::from),
             sandbox: None,
+            all_sandboxes: false,
         }
+    }
+
+    #[test]
+    fn login_hosts_of_docker_hub_ghcr_and_an_endpoint() {
+        assert_eq!(
+            login_hosts(&entry("docker.io", Some("me"), None)),
+            ["registry-1.docker.io", "auth.docker.io"]
+        );
+        assert_eq!(login_hosts(&entry("ghcr.io", None, None)), ["ghcr.io"]);
+        assert_eq!(
+            login_hosts(&entry("reg.corp", None, Some("https://login.corp/token"))),
+            ["reg.corp", "login.corp"]
+        );
+        assert_eq!(
+            login_hosts(&entry("reg.corp", None, Some("https://reg.corp/token"))),
+            ["reg.corp"]
+        );
+    }
+
+    #[test]
+    fn basic_value_uses_the_kit_pull_username() {
+        // base64("token:pw") and base64("me:pw")
+        assert_eq!(
+            basic_value(&entry("ghcr.io", None, None), "pw"),
+            "Basic dG9rZW46cHc="
+        );
+        assert_eq!(
+            basic_value(&entry("docker.io", Some("me"), None), "pw"),
+            "Basic bWU6cHc="
+        );
     }
 
     #[test]

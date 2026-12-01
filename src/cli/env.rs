@@ -455,6 +455,7 @@ fn provision<R: Runner>(ctx: &Ctx<R>, spec: &EnvSpec) -> Result<()> {
                 .transpose()?,
             auth_endpoint: None,
             sandbox: Some(spec.name.clone()),
+            all_sandboxes: false,
         };
         logins.push((entry, resolve("secret", &decl.secret)?));
     }
