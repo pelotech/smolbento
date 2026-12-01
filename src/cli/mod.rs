@@ -410,7 +410,7 @@ mod tests {
     fn sbx_flags_that_arent_implemented_parse_and_exit_2() {
         let mut t = test_env(&[]);
         for args in [
-            &["template", "ls", "--digests"][..],
+            &["secret", "rm", "--all-sandboxes", "--registry", "r.io"][..],
             &["policy", "ls", "--profile", "strict"],
             &["create", "claude", ".", "--profile", "strict"],
         ] {

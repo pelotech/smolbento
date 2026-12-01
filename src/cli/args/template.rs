@@ -40,11 +40,14 @@ pub struct TemplateSaveArgs {
 
 #[derive(Debug, Args)]
 pub struct TemplateLsArgs {
-    #[arg(long, short = 'a', hide = true)]
+    /// Include digest-only and untagged images (every template has a tag, so this changes nothing)
+    #[arg(long, short = 'a')]
     pub all: bool,
-    #[arg(long, hide = true)]
+    /// Show image digests
+    #[arg(long)]
     pub digests: bool,
-    #[arg(long = "no-trunc", hide = true)]
+    /// Show full image IDs
+    #[arg(long = "no-trunc")]
     pub no_trunc: bool,
     #[command(flatten)]
     pub output: OutputArgs,

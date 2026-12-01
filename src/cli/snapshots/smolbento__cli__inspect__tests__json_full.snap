@@ -18,6 +18,8 @@ expression: t.stdout()
   "image": "docker/sandbox-templates:claude-code",
   "workspace": "/Users/dev/proj",
   "source_repo_dir": "/Users/dev/proj",
+  "working_dir": "",
+  "effective_working_dir": "/Users/dev/proj",
   "host_mounts": [
     {
       "container_target": "/run/sandbox/source",

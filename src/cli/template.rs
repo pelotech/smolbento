@@ -32,27 +32,26 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, cmd: TemplateCmd) -> Result<i32> {
 
 #[derive(Serialize)]
 struct Row<'a> {
-    id: &'a str,
+    /// sbx 0.55: the full digest, as `digest` too.
+    id: String,
     repository: &'a str,
     tag: &'a str,
+    digest: String,
     flavor: &'a str,
     created_at: &'a str,
     size: u64,
 }
 
 fn ls<R: Runner>(ctx: &Ctx<R>, a: &TemplateLsArgs) -> Result<()> {
-    super::refuse(&[
-        (a.all, "--all"),
-        (a.digests, "--digests"),
-        (a.no_trunc, "--no-trunc"),
-    ])?;
+    // `--all` adds untagged images in sbx; every template here has a tag.
     let all = Store::new(&ctx.paths).list()?;
     let rows: Vec<Row> = all
         .iter()
         .map(|e| Row {
-            id: &e.id,
+            id: e.digest_ref(),
             repository: &e.repository,
             tag: &e.tag,
+            digest: e.digest_ref(),
             flavor: &e.agent,
             created_at: &e.created_at,
             size: e.size,
@@ -64,20 +63,32 @@ fn ls<R: Runner>(ctx: &Ctx<R>, a: &TemplateLsArgs) -> Result<()> {
     } else if let Some(text) = a.output.structured(&rows)? {
         write!(out, "{text}")?;
     } else {
-        let head = ["REPOSITORY", "TAG", "IMAGE ID", "FLAVOR", "CREATED"];
+        let mut head = vec!["REPOSITORY", "TAG", "IMAGE ID", "FLAVOR", "CREATED"];
+        if a.digests {
+            head.insert(2, "DIGEST");
+        }
         let mut lines = Vec::new();
         for e in &all {
             let created = humantime::parse_rfc3339(&e.created_at)
                 .ok()
                 .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                 .map_or_else(String::new, |d| age(ctx.now - d.as_secs() as i64));
-            lines.push(vec![
+            let id = if a.no_trunc {
+                e.digest_ref()
+            } else {
+                e.id.clone()
+            };
+            let mut line = vec![
                 e.repository.clone(),
                 e.tag.clone(),
-                e.id.clone(),
+                id,
                 e.agent.clone(),
                 created,
-            ]);
+            ];
+            if a.digests {
+                line.insert(2, e.digest_ref());
+            }
+            lines.push(line);
         }
         write!(out, "{}", table(&head, lines))?;
     }
@@ -403,14 +414,35 @@ mod tests {
         );
         t.sbt(&["template", "ls", "--json"]).unwrap();
         let v: serde_json::Value = serde_json::from_str(&t.stdout()).unwrap();
+        // sbx 0.55: the full digest as both `id` and `digest`.
+        let digest = format!("sha256:{}", e.digest);
+        assert_eq!(e.digest.len(), 64);
+        assert!(e.digest.starts_with(&e.id));
         assert_eq!(
             v,
-            serde_json::json!([{"id": e.id, "repository": "docker.io/library/chk-tpl",
-                "tag": "v1", "flavor": "shell", "created_at": "1970-01-12T13:46:30Z",
-                "size": e.size}])
+            serde_json::json!([{"id": digest, "repository": "docker.io/library/chk-tpl",
+                "tag": "v1", "digest": digest, "flavor": "shell",
+                "created_at": "1970-01-12T13:46:30Z", "size": e.size}])
         );
         t.sbt(&["template", "ls", "-q"]).unwrap();
         assert_eq!(t.stdout(), "docker.io/library/chk-tpl:v1\n");
+    }
+
+    #[test]
+    fn ls_digests_no_trunc_and_all() {
+        let mut t = test_env(&[]);
+        let e = with_template(&t, "chk-tpl:v1");
+        let digest = format!("sha256:{}", e.digest);
+        t.sbt(&["template", "ls", "--digests"]).unwrap();
+        let out = t.stdout();
+        assert!(
+            out.lines().next().unwrap().contains("TAG  ") && out.contains("DIGEST"),
+            "{out}"
+        );
+        assert!(out.contains(&digest), "{out}");
+        t.sbt(&["template", "ls", "--no-trunc", "-a"]).unwrap();
+        let out = t.stdout();
+        assert!(!out.contains("DIGEST") && out.contains(&digest), "{out}");
     }
 
     #[test]

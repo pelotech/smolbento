@@ -42,6 +42,10 @@ struct Details<'a> {
     /// The cloned repo (sbx 0.55's key).
     #[serde(skip_serializing_if = "Option::is_none")]
     source_repo_dir: Option<&'a str>,
+    /// sbx 0.55 reports an empty `working_dir` and where the agent starts as
+    /// `effective_working_dir`.
+    working_dir: &'static str,
+    effective_working_dir: String,
     /// Every mount from the host, in `Meta::mounts`' order; `[]` without any, as sbx 0.55.
     host_mounts: Vec<HostMount>,
     /// The `sbx.workspaces` labels, for the table's Workspace row.
@@ -104,6 +108,8 @@ pub fn render(sb: &Sandbox, sessions: usize, format: Format) -> Result<String> {
             })
             .collect(),
         source_repo_dir: m.clone_repo.as_deref(),
+        working_dir: "",
+        effective_working_dir: sb.workdir(),
         host_mounts: (m.mounts().into_iter())
             .map(|mnt| HostMount {
                 host_path: (mnt.host.map(|h| h.display().to_string())).unwrap_or_default(),
@@ -311,6 +317,17 @@ mod tests {
             out.contains("\n  Configured host mounts:  /w/p:/w/p:ro, /w/d:/opt/d:ro, /w/e:/w/e\n"),
             "{out}"
         );
+    }
+
+    #[test]
+    fn json_has_sbxs_working_dir_keys() {
+        // sbx 0.55: `working_dir` is empty; `effective_working_dir` is where the agent starts.
+        let mut t = test_env(&[]);
+        bare(&t);
+        t.sbt(&["inspect", "shell-x", "--json"]).unwrap();
+        let json: serde_json::Value = serde_json::from_str(&t.stdout()).unwrap();
+        assert_eq!(json["working_dir"], "");
+        assert_eq!(json["effective_working_dir"], "/home/agent/workspace");
     }
 
     #[test]

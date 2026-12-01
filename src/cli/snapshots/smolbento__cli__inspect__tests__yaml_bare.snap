@@ -8,5 +8,7 @@ agent: shell
 kits: []
 state: stopped
 created_version: v0.27.0
+working_dir: ""
+effective_working_dir: /home/agent/workspace
 host_mounts: []
 sessions: 0

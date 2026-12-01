@@ -7,11 +7,20 @@ List templates
 Usage: bento template ls [OPTIONS]
 
 Options:
+  -a, --all
+          Include digest-only and untagged images (every template has a tag, so this changes nothing)
+
   -D, --debug
           Enable debug logging: each smolvm call, and SMOLBENTO_LOG at info unless set
 
+      --digests
+          Show image digests
+
       --no-input
           Never prompt; commands that need an answer fail with the command to run instead
+
+      --no-trunc
+          Show full image IDs
 
       --format <FORMAT>
           Output format: table, json or yaml

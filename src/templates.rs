@@ -49,8 +49,12 @@ impl TemplateRef {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
+    /// The pack's sha256, short: names its file and matches by prefix.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub id: String,
+    /// The pack's full sha256 (hex), as sbx's `template ls` shows it; empty for older templates.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub digest: String,
     pub repository: String,
     pub tag: String,
     /// The source sandbox's agent (`sbx.agent`); `ls` shows it as FLAVOR.
@@ -97,6 +101,14 @@ impl Entry {
 
     pub fn full(&self) -> String {
         format!("{}:{}", self.repository, self.tag)
+    }
+
+    /// `sha256:<hex>`, or the short id when the full digest wasn't recorded.
+    pub fn digest_ref(&self) -> String {
+        match self.digest.as_str() {
+            "" => self.id.clone(),
+            d => format!("sha256:{d}"),
+        }
     }
 }
 
@@ -230,9 +242,15 @@ impl Store {
     /// Moves `pack` into the store as `meta`'s template, replacing any template with its ref.
     pub fn add(&self, meta: Entry, pack: &Path) -> Result<Entry> {
         self.ensure()?;
-        let id = sha256_prefix(pack)?;
+        let digest = crate::util::sha256_file(pack)
+            .with_context(|| format!("reading {}", pack.display()))?;
         let size = std::fs::metadata(pack)?.len();
-        let entry = Entry { id, size, ..meta };
+        let entry = Entry {
+            id: digest[..12].to_string(),
+            digest,
+            size,
+            ..meta
+        };
         // From the move in: until it's indexed, a concurrent change could drop the pack.
         let _lock = self.lock()?;
         let dest = self.pack(&entry);
@@ -349,12 +367,6 @@ impl Store {
         }
         Ok(())
     }
-}
-
-fn sha256_prefix(path: &Path) -> Result<String> {
-    let hex =
-        crate::util::sha256_file(path).with_context(|| format!("reading {}", path.display()))?;
-    Ok(hex[..12].to_string())
 }
 
 #[cfg(test)]

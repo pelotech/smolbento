@@ -458,7 +458,8 @@ bento template load myimage.tar
 - The sandbox must be stopped to save it.
 - `-t` looks for a saved template of that name first, then treats the value as an image. It never
   takes an id prefix (unlike `template rm`), so a name of only hex digits, such as `abcd`, is an
-  image. `--pull never` works only with a saved template whose kits are in the kit cache.
+  image. `--pull never` takes kits only from the kit cache, and refuses a registry image (smolvm
+  would pull it if missing); a saved template, an agent's kit or a local archive works.
 - The agent must match: a `claude` template can't start a `codex` sandbox.
 - `/tmp` and the workspace (mounted, not on the disk) aren't kept.
 - A template keeps the sandbox's kits (pinned) and their args (not secret). A create from it loads
