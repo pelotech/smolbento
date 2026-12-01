@@ -742,7 +742,7 @@ fn rm<R: Runner>(ctx: &Ctx<R>, file: &mut SecretsFile, a: SecretRmArgs) -> Resul
             "Removed registry secret {host} ({})",
             registry_scope(&gone)
         )?;
-        restart_for_logins(ctx, &[&gone]);
+        restart_for_logins(ctx, [&gone]);
         return Ok(());
     }
     if a.all_sandboxes {
@@ -894,7 +894,11 @@ fn registry_sandbox(sandbox: Option<String>, all_sandboxes: bool) -> Result<Opti
 
 /// Restarts the egress process of each running sandbox LOGINS reach, which reads its registry
 /// logins as it starts, so it adds or drops them now.
-fn restart_for_logins<R: Runner>(ctx: &Ctx<R>, logins: &[&RegistryEntry]) {
+fn restart_for_logins<'a, R: Runner>(
+    ctx: &Ctx<R>,
+    logins: impl IntoIterator<Item = &'a RegistryEntry>,
+) {
+    let logins: Vec<_> = logins.into_iter().collect();
     let reaches = |name: &str| {
         logins.iter().any(|r| match &r.sandbox {
             Some(s) => s == name,
@@ -965,7 +969,8 @@ fn registry_set<R: Runner>(ctx: &Ctx<R>, file: &mut SecretsFile, a: SecretSetArg
         sandbox,
         all_sandboxes: a.all_sandboxes,
     };
-    let old = file
+    // The login it replaces may have reached sandboxes this one doesn't.
+    let replaced = file
         .registries
         .iter()
         .find(|r| r.host == entry.host && r.sandbox == entry.sandbox)
@@ -977,10 +982,7 @@ fn registry_set<R: Runner>(ctx: &Ctx<R>, file: &mut SecretsFile, a: SecretSetArg
         &ctx.out,
         "Saved registry secret {host} ({scope}, username {who})"
     )?;
-    restart_for_logins(
-        ctx,
-        &[&entry].into_iter().chain(old.as_ref()).collect::<Vec<_>>(),
-    );
+    restart_for_logins(ctx, [Some(&entry), replaced.as_ref()].into_iter().flatten());
     Ok(())
 }
 
