@@ -1659,6 +1659,34 @@ fn a_fallback_sandbox_refuses_a_required_request_rule_before_create() {
     assert_eq!(p.rules_for(Some("s1")).count(), 0);
 }
 
+/// A sandbox on smolvm's egress can't use registry logins: a start says which it goes without.
+#[test]
+fn registry_logins_warn_without_hosted_egress() {
+    let login = |host: &str, sandbox: Option<&str>, all: bool| crate::secrets::RegistryEntry {
+        host: host.into(),
+        username: None,
+        auth_endpoint: None,
+        sandbox: sandbox.map(String::from),
+        all_sandboxes: all,
+    };
+    let f = crate::secrets::SecretsFile {
+        registries: vec![
+            login("ghcr.io", None, true),
+            login("quay.io", Some("s"), false),
+            login("dhi.io", None, false),
+        ],
+        ..Default::default()
+    };
+    assert_eq!(
+        registry_warning(&f, "s", false).as_deref(),
+        Some("registry logins for quay.io, ghcr.io aren't used with network.egress=smolvm")
+    );
+    assert_eq!(registry_warning(&f, "s", true), None);
+    assert_eq!(registry_warning(&f, "_builder", false), None);
+    let none = crate::secrets::SecretsFile::default();
+    assert_eq!(registry_warning(&none, "s", false), None);
+}
+
 /// The egress process lists the secrets it couldn't resolve; a start says so, naming each. No
 /// list (the process hasn't got that far): nothing.
 #[test]

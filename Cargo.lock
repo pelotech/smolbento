@@ -2986,11 +2986,12 @@ dependencies = [
 
 [[package]]
 name = "smolvm-credentials"
-version = "1.37.0"
-source = "git+https://github.com/josmo/smolvm?tag=bento-v1.37.0-hook67b86da2#183405bc7a236ff596b87acea55dd82dd73a50bd"
+version = "1.38.0"
+source = "git+https://github.com/josmo/smolvm?tag=bento-v1.38.0-hook36978996#38bdb180a6af36d537139c009350f5655b248467"
 dependencies = [
  "aho-corasick",
  "anyhow",
+ "base64 0.22.1",
  "bytes",
  "flate2",
  "futures-util",
@@ -3013,8 +3014,8 @@ dependencies = [
 
 [[package]]
 name = "smolvm-protocol"
-version = "1.37.0"
-source = "git+https://github.com/josmo/smolvm?tag=bento-v1.37.0-hook67b86da2#183405bc7a236ff596b87acea55dd82dd73a50bd"
+version = "1.38.0"
+source = "git+https://github.com/josmo/smolvm?tag=bento-v1.38.0-hook36978996#38bdb180a6af36d537139c009350f5655b248467"
 dependencies = [
  "base64 0.22.1",
  "serde",
@@ -3213,7 +3214,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",

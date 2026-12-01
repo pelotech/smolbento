@@ -23,7 +23,7 @@ pub(crate) fn is_docker_hub(host: &str) -> bool {
 }
 
 /// Docker Hub's API answers on `registry-1.docker.io`.
-fn api_host(host: &str) -> &str {
+pub(crate) fn api_host(host: &str) -> &str {
     if is_docker_hub(host) {
         "registry-1.docker.io"
     } else {
@@ -228,6 +228,29 @@ fn unquote(v: &str) -> String {
     out
 }
 
+/// ENTRY's token server when it isn't on the registry's own host, as (host, path): where kit
+/// pulls send the login besides the registry (`trusted_realm`). Docker Hub's `auth.docker.io`,
+/// or the host and path of its `--registry-auth-endpoint`.
+pub fn token_server(entry: &RegistryEntry) -> Option<(String, String)> {
+    let host = entry.host.as_str();
+    if is_docker_hub(host) {
+        return Some(("auth.docker.io".into(), "/token".into()));
+    }
+    let url = Url::parse(entry.auth_endpoint.as_deref()?).ok()?;
+    let server = url.host_str()?;
+    (server != host).then(|| (server.to_string(), url.path().to_string()))
+}
+
+/// ENTRY's login as an `Authorization` value: Basic, with the user name kit pulls use.
+pub fn basic_value(entry: &RegistryEntry, password: &str) -> String {
+    use base64::Engine;
+    let pair = format!("{}:{password}", username(entry));
+    format!(
+        "Basic {}",
+        base64::engine::general_purpose::STANDARD.encode(pair)
+    )
+}
+
 /// Whether HOST's login may be sent to REALM: https only, and the realm is HOST itself,
 /// `auth.docker.io` for Docker Hub, or exactly HOST's `--registry-auth-endpoint`. A loopback
 /// HOST, which kit pulls already speak plain HTTP to, may use an http realm on its own address.
@@ -350,7 +373,44 @@ mod tests {
             username: user.map(String::from),
             auth_endpoint: endpoint.map(String::from),
             sandbox: None,
+            all_sandboxes: false,
         }
+    }
+
+    #[test]
+    fn token_server_of_docker_hub_ghcr_and_an_endpoint() {
+        let ts = |e: RegistryEntry| token_server(&e);
+        assert_eq!(
+            ts(entry("docker.io", Some("me"), None)),
+            Some(("auth.docker.io".into(), "/token".into()))
+        );
+        assert_eq!(ts(entry("ghcr.io", None, None)), None);
+        assert_eq!(
+            ts(entry(
+                "reg.corp",
+                None,
+                Some("https://login.corp/jwt/auth?x=1")
+            )),
+            Some(("login.corp".into(), "/jwt/auth".into()))
+        );
+        // On the registry's own host: the registry binding covers it already.
+        assert_eq!(
+            ts(entry("reg.corp", None, Some("https://reg.corp/token"))),
+            None
+        );
+    }
+
+    #[test]
+    fn basic_value_uses_the_kit_pull_username() {
+        // base64("token:pw") and base64("me:pw")
+        assert_eq!(
+            basic_value(&entry("ghcr.io", None, None), "pw"),
+            "Basic dG9rZW46cHc="
+        );
+        assert_eq!(
+            basic_value(&entry("docker.io", Some("me"), None), "pw"),
+            "Basic bWU6cHc="
+        );
     }
 
     #[test]

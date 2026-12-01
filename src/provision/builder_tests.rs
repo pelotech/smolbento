@@ -510,6 +510,7 @@ fn with_dhi_login(t: &TestEnv) {
         username: Some("josmo".into()),
         auth_endpoint: None,
         sandbox: None,
+        all_sandboxes: false,
     });
     f.save(&t.ctx.paths).unwrap();
 }
@@ -673,6 +674,7 @@ fn unbindable_logins_are_not_bound(hosts: &[&str]) {
             username: None,
             auth_endpoint: None,
             sandbox: None,
+            all_sandboxes: false,
         });
     }
     f.save(&t.ctx.paths).unwrap();

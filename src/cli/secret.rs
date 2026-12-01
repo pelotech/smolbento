@@ -14,8 +14,7 @@ use crate::sandbox::{self, labels, name};
 use crate::secrets::resolve::{bound_vars, resolve, with_value};
 use crate::secrets::services::Service;
 use crate::secrets::{
-    CustomService, RegistryEntry, SecretEntry, SecretsFile, Source, registry_account, scope_for,
-    services,
+    CustomService, RegistryEntry, SecretEntry, SecretsFile, Source, scope_for, services,
 };
 use crate::smolvm::{NetworkSpec, Runner};
 
@@ -623,7 +622,11 @@ fn listed<'a>(
 
 /// A registry login's scope as listed: its sandbox, or `(host only)`.
 fn registry_scope(r: &RegistryEntry) -> String {
-    r.sandbox.clone().unwrap_or_else(|| "(host only)".into())
+    match &r.sandbox {
+        Some(s) => s.clone(),
+        None if r.all_sandboxes => "(all sandboxes)".into(),
+        None => "(host only)".into(),
+    }
 }
 
 /// sbx's `secret ls --json` shape. Values are never shown; `custom_secrets`, `shadowed_services`
@@ -716,9 +719,6 @@ fn forget<R: Runner>(ctx: &Ctx<R>, entries: &[SecretEntry]) -> Result<()> {
 }
 
 fn rm<R: Runner>(ctx: &Ctx<R>, file: &mut SecretsFile, a: SecretRmArgs) -> Result<()> {
-    if a.registry.is_some() && (a.sandbox.is_some() || a.all_sandboxes) {
-        return Err(Unsupported(REGISTRY_SANDBOX.into()).into());
-    }
     if a.registry.is_some() && (a.all || a.service.is_some()) {
         bail!(
             "--registry removes one registry login; it can't be combined with --all or a service"
@@ -726,15 +726,23 @@ fn rm<R: Runner>(ctx: &Ctx<R>, file: &mut SecretsFile, a: SecretRmArgs) -> Resul
     }
     if let Some(host) = &a.registry {
         let host = host.trim().to_ascii_lowercase();
+        // `--all-sandboxes` or not: a host has one host-wide login.
+        let sandbox = registry_sandbox(a.sandbox.clone(), a.all_sandboxes)?;
+        let shown = sandbox.as_deref().unwrap_or("host only");
         let i = file
             .registries
             .iter()
-            .position(|r| r.host == host && r.sandbox.is_none())
-            .with_context(|| format!("no {host} secret (host only)"))?;
-        file.registries.remove(i);
+            .position(|r| r.host == host && r.sandbox == sandbox)
+            .with_context(|| format!("no {host} secret ({shown})"))?;
+        let gone = file.registries.remove(i);
         file.save(&ctx.paths)?;
-        ctx.store.delete(&registry_account(&host))?;
-        writeln!(&ctx.out, "Removed registry secret {host} ((host only))")?;
+        ctx.store.delete(&gone.account())?;
+        writeln!(
+            &ctx.out,
+            "Removed registry secret {host} ({})",
+            registry_scope(&gone)
+        )?;
+        restart_for_logins(ctx, [&gone]);
         return Ok(());
     }
     if a.all_sandboxes {
@@ -876,14 +884,41 @@ fn forget_registries<R: Runner>(ctx: &Ctx<R>, entries: &[RegistryEntry]) -> Resu
     Ok(())
 }
 
-const REGISTRY_SANDBOX: &str = "registry credentials for sandboxes (--sandbox, --all-sandboxes) \
-     are not implemented yet; they're used for host pulls only";
+/// The sandbox a registry login belongs to: `--sandbox NAME`, else host-wide.
+fn registry_sandbox(sandbox: Option<String>, all_sandboxes: bool) -> Result<Option<String>> {
+    if sandbox.is_some() && all_sandboxes {
+        bail!("--sandbox and --all-sandboxes can't be combined");
+    }
+    Ok(sandbox)
+}
+
+/// Restarts the egress process of each running sandbox LOGINS reach, which reads its registry
+/// logins as it starts, so it adds or drops them now.
+fn restart_for_logins<'a, R: Runner>(
+    ctx: &Ctx<R>,
+    logins: impl IntoIterator<Item = &'a RegistryEntry>,
+) {
+    let logins: Vec<_> = logins.into_iter().collect();
+    let reaches = |name: &str| {
+        logins.iter().any(|r| match &r.sandbox {
+            Some(s) => s == name,
+            None => r.all_sandboxes,
+        })
+    };
+    let Ok(sandboxes) = sandbox::list(&ctx.vm) else {
+        return;
+    };
+    for sb in sandboxes
+        .iter()
+        .filter(|s| s.is_running() && reaches(s.name()))
+    {
+        provision::restart_egress(ctx, sb);
+    }
+}
 
 /// `secret set --registry`: the password or token comes from stdin.
 fn registry_set<R: Runner>(ctx: &Ctx<R>, file: &mut SecretsFile, a: SecretSetArgs) -> Result<()> {
-    if a.source.sandbox.is_some() || a.all_sandboxes {
-        return Err(Unsupported(REGISTRY_SANDBOX.into()).into());
-    }
+    let sandbox = registry_sandbox(a.source.sandbox.clone(), a.all_sandboxes)?;
     if a.service.is_some()
         || a.source.token.is_some()
         || a.source.value_stdin
@@ -931,13 +966,31 @@ fn registry_set<R: Runner>(ctx: &Ctx<R>, file: &mut SecretsFile, a: SecretSetArg
         host: host.clone(),
         username,
         auth_endpoint,
-        sandbox: None,
+        sandbox,
+        all_sandboxes: a.all_sandboxes,
     };
-    put_registry(ctx, file, entry, &value)?;
+    // The login it replaces may have reached sandboxes this one doesn't.
+    let replaced = file
+        .registries
+        .iter()
+        .find(|r| r.host == entry.host && r.sandbox == entry.sandbox)
+        .cloned();
+    put_registry(ctx, file, entry.clone(), &value)?;
+    let scope = match (&entry.sandbox, entry.all_sandboxes) {
+        (Some(sandbox), _) => sandbox.as_str(),
+        (None, true) => "all sandboxes",
+        (None, false) => "host only",
+    };
     writeln!(
         &ctx.out,
-        "Saved registry secret {host} (host only, username {who})"
+        "Saved registry secret {host} ({scope}, username {who})"
     )?;
+    if (entry.sandbox.is_some() || entry.all_sandboxes)
+        && let Err(e) = crate::egress::registries::login_policy("registry", &entry)
+    {
+        crate::warning!("sandboxes can't use the {host} login, only host pulls can: {e}");
+    }
+    restart_for_logins(ctx, [Some(&entry), replaced.as_ref()].into_iter().flatten());
     Ok(())
 }
 

@@ -317,7 +317,8 @@ the host.
 ### Registry credentials
 
 A registry credential lets smolbento pull kits and images that need a login. It stays on your
-machine; sandboxes never get it.
+machine. With `--all-sandboxes` (every sandbox) or `--sandbox NAME` (that one), a sandbox's own
+`docker pull` uses it too, without it ever entering the sandbox.
 
 ```sh
 # Docker Hub token
@@ -326,6 +327,9 @@ bento secret set --registry dhi.io --username alice --password-stdin < token.txt
 gh auth token | bento secret set --registry ghcr.io --password-stdin
 bento secret ls
 bento secret rm --registry dhi.io
+# also for docker pull in every sandbox, or in one
+gh auth token | bento secret set --registry ghcr.io --password-stdin --all-sandboxes
+gh auth token | bento secret set --registry ghcr.io --password-stdin --sandbox my-sandbox
 ```
 
 The token goes to your OS keychain; `secrets.toml` keeps the host and user name. Omit `--username`
@@ -350,10 +354,26 @@ Used for:
 Registry logins appear only in plain `bento secret ls`, not with `-g`, `--sandbox` or a service
 filter.
 
+In sandboxes (`--all-sandboxes`, `--sandbox`, or an environment file's `registries`): the sandbox's
+egress process adds `Authorization: Basic` with the login to requests that carry no
+`Authorization` header: on every path of the registry, and on a token server on another host only
+at its token URL (`auth.docker.io/token` for Docker Hub, or your `--registry-auth-endpoint`). So a
+login for `registry.gitlab.com` with `--registry-auth-endpoint https://gitlab.com/jwt/auth` never
+reaches the rest of `gitlab.com`. A client asks the registry's token server without one, so it
+gets a token for your login; the token it then sends is left alone, as is a login the sandbox
+makes itself. Nothing is added to the sandbox's environment.
+
+- Applies at once: `secret set` and `secret rm` restart the egress process of each running
+  sandbox the login reaches. A sandbox's own login wins over an `--all-sandboxes` one for the same
+  host.
+- A login doesn't open its registry: the sandbox's policy decides (`balanced` allows the common
+  registries and their download hosts).
+- Not with `network.egress=smolvm` (a start warns), nor for a registry with a port or an IP
+  address (`registry.corp:5000`; `secret set` warns, and host pulls still use it).
+
 Limits: local builds don't yet support Docker Hub logins (`FROM debian` gets no token) or
 non-default ports (`registry.corp:5000`). Registries that accept Basic auth only work for kit
-pulls, not builds. A login for a sandbox's own `docker pull` isn't supported yet ([sbx
-compatibility](sbx-compatibility.md#parses-not-implemented-yet-exit-2)).
+pulls, not builds.
 
 `bento rm` removes that sandbox's own secrets and per-sandbox policy. `bento reset` removes all secrets
 too, unless you pass `--preserve-secrets`.

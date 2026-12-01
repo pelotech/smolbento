@@ -100,9 +100,13 @@ pub struct RegistryEntry {
     pub username: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth_endpoint: Option<String>,
-    /// The sandbox it belongs to (an environment file's `registries`); `None` is host-wide.
+    /// The sandbox it belongs to (`--sandbox`, or an environment file's `registries`), whose
+    /// egress process adds it to requests; `None` is host-wide.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<String>,
+    /// A host-wide login every sandbox's egress process adds too (`--all-sandboxes`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub all_sandboxes: bool,
 }
 
 impl RegistryEntry {
@@ -297,6 +301,14 @@ impl SecretsFile {
         out
     }
 
+    /// The registry logins `sandbox`'s egress process adds to its requests: its own, then the
+    /// `--all-sandboxes` ones for hosts it has none for.
+    pub fn sandbox_logins(&self, sandbox: &str) -> Vec<RegistryEntry> {
+        let mut out = self.registries_for(sandbox);
+        out.retain(|r| r.sandbox.is_some() || r.all_sandboxes);
+        out
+    }
+
     /// Removes and returns the registry logins scoped to `sandbox`.
     pub fn remove_sandbox_registries(&mut self, sandbox: &str) -> Vec<RegistryEntry> {
         let (gone, kept) = std::mem::take(&mut self.registries)
@@ -438,6 +450,7 @@ mod tests {
             username: None,
             auth_endpoint: None,
             sandbox: sandbox.map(String::from),
+            all_sandboxes: false,
         };
         let mut f = SecretsFile {
             registries: vec![
@@ -463,6 +476,34 @@ mod tests {
             [entry("ghcr.io", Some("web"))]
         );
         assert_eq!(f.registries.len(), 3);
+    }
+
+    #[test]
+    fn sandbox_logins_prefers_its_own_and_skips_host_only() {
+        let e = |host: &str, sandbox: Option<&str>, all: bool| RegistryEntry {
+            host: host.into(),
+            username: None,
+            auth_endpoint: None,
+            sandbox: sandbox.map(String::from),
+            all_sandboxes: all,
+        };
+        let f = SecretsFile {
+            registries: vec![
+                e("docker.io", None, true),
+                e("ghcr.io", None, true),
+                e("quay.io", None, false),
+                e("ghcr.io", Some("web"), false),
+            ],
+            ..Default::default()
+        };
+        assert_eq!(
+            f.sandbox_logins("web"),
+            [e("ghcr.io", Some("web"), false), e("docker.io", None, true)]
+        );
+        assert_eq!(
+            f.sandbox_logins("api"),
+            [e("docker.io", None, true), e("ghcr.io", None, true)]
+        );
     }
 
     #[test]

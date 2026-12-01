@@ -134,6 +134,9 @@ bindings:
       domains: [uploads.github.com]
 ```
 
+- `registries` are the sandbox's own logins: for its kit pulls, and added to its own registry
+  requests like `secret set --registry --sandbox`
+  ([Registry credentials](network-and-secrets.md#registry-credentials)).
 - `rootSize`, `dockerSize` and `clonedWorkspaceSize` take sizes such as `30g`, rounded up to whole
   GiB. `rootSize` sizes the disk for the root filesystem's changes; `dockerSize` and
   `clonedWorkspaceSize` the disk for Docker's data and a clone's workspace (the larger wins).

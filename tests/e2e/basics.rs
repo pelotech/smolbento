@@ -340,6 +340,58 @@ pub(crate) fn hosted_egress_swaps_a_credential() {
     assert!(!e.dir.path().join("data/egress").join(&e.name).exists());
 }
 
+#[test]
+#[ignore = "boots real VMs and needs httpbin.org; run with `just e2e`"]
+pub(crate) fn hosted_registry_login_fills_a_missing_authorization() {
+    let mut e = E2e::new("hreg");
+    e.vars.push(("SMOLBENTO_NETWORK_EGRESS", "hosted".into()));
+    e.create_alpine_offline();
+    let url = "https://httpbin.org/basic-auth/user/pass";
+    let fetch = |header: &str| {
+        e.sh(
+            &e.name,
+            &format!("wget -q -T 20 -O /dev/null {header} {url}"),
+        )
+        .status
+        .success()
+    };
+    assert!(!fetch(""), "no login yet");
+
+    // Stored after create: `secret set` restarts the running sandbox's egress process.
+    let mut set = e
+        .env(Command::new(env!("CARGO_BIN_EXE_smolbento")).args([
+            "secret",
+            "set",
+            "--registry",
+            "httpbin.org",
+            "--username",
+            "user",
+            "--password-stdin",
+            "--all-sandboxes",
+        ]))
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    use std::io::Write as _;
+    set.stdin.take().unwrap().write_all(b"pass").unwrap();
+    let out = set.wait_with_output().unwrap();
+    assert!(out.status.success(), "{}", err_text(&out));
+
+    assert!(fetch(""), "egress adds the login to a request without one");
+    // user:wrong: the guest's own header goes upstream unchanged, so httpbin refuses it.
+    assert!(
+        !fetch("--header 'Authorization: Basic dXNlcjp3cm9uZw=='"),
+        "egress keeps the guest's own header"
+    );
+    let env = e.sh_ok(&e.name, "env");
+    assert!(!env.contains("dXNlcjpwYXNz"), "{env}");
+
+    e.ok(&["secret", "rm", "--registry", "httpbin.org"]);
+    assert!(!fetch(""), "a removed login is gone at once");
+}
+
 /// Sandbox `sb`'s egress log: a line per connection its egress process denied.
 pub(crate) fn egress_log(e: &E2e, sb: &str) -> String {
     let log = e.dir.path().join("data/egress").join(sb).join("egress.log");

@@ -208,12 +208,16 @@ fn an_empty_username_is_token_only() {
 #[test]
 fn registry_set_refusals() {
     let mut t = test_env(&[]);
-    for extra in [&["--sandbox", "a1"][..], &["--all-sandboxes"][..]] {
-        let mut args = vec!["secret", "set", "--registry", "ghcr.io", "--password-stdin"];
-        args.extend_from_slice(extra);
+    for verb in [&["set", "--password-stdin"][..], &["rm"][..]] {
+        let mut args = vec!["secret", verb[0], "--registry", "ghcr.io"];
+        args.extend_from_slice(&verb[1..]);
+        args.extend(["--sandbox", "a1", "--all-sandboxes"]);
         let e = t.sbt(&args).unwrap_err();
-        assert!(e.downcast_ref::<Unsupported>().is_some(), "{e}");
-        assert!(e.to_string().contains("used for host pulls only"), "{e}");
+        assert!(
+            e.to_string()
+                .contains("--sandbox and --all-sandboxes can't be combined"),
+            "{e}"
+        );
     }
     let e = t
         .sbt(&["secret", "set", "--registry", "ghcr.io"])
@@ -223,6 +227,101 @@ fn registry_set_refusals() {
         .sbt(&["secret", "set", "--username", "u", "--password-stdin"])
         .unwrap_err();
     assert!(e.to_string().contains("--registry"), "{e}");
+}
+
+fn logins(t: &TestEnv) -> Vec<(Option<String>, bool)> {
+    let f = SecretsFile::load(&t.ctx.paths).unwrap();
+    f.registries
+        .into_iter()
+        .map(|r| (r.sandbox, r.all_sandboxes))
+        .collect()
+}
+
+fn set_scoped(t: &mut TestEnv, scope: &[&str]) {
+    t.stdin("pw\n");
+    let mut args = vec!["secret", "set", "--registry", "ghcr.io", "--password-stdin"];
+    args.extend_from_slice(scope);
+    t.sbt(&args).unwrap();
+}
+
+#[test]
+fn registry_set_all_sandboxes_replaces_the_host_only_login() {
+    let mut t = test_env(&[]);
+    set_scoped(&mut t, &[]);
+    t.stdout();
+    set_scoped(&mut t, &["--all-sandboxes"]);
+    assert_eq!(logins(&t), [(None, true)]);
+    assert_eq!(
+        t.stdout(),
+        "Saved registry secret ghcr.io (all sandboxes, username (token-only))\n"
+    );
+    set_scoped(&mut t, &[]);
+    assert_eq!(logins(&t), [(None, false)]);
+}
+
+#[test]
+fn registry_set_for_a_sandbox() {
+    let mut t = test_env(&[]);
+    set_scoped(&mut t, &["--sandbox", "web"]);
+    assert_eq!(logins(&t), [(Some("web".to_string()), false)]);
+    assert_eq!(t.ctx.store.get(SCOPED_KEY).unwrap().as_deref(), Some("pw"));
+    assert_eq!(
+        t.stdout(),
+        "Saved registry secret ghcr.io (web, username (token-only))\n"
+    );
+}
+
+#[test]
+fn registry_rm_takes_the_host_wide_login_whatever_its_flag() {
+    let mut t = test_env(&[]);
+    for rm_scope in [&[][..], &["--all-sandboxes"][..]] {
+        set_scoped(&mut t, &["--all-sandboxes"]);
+        set_scoped(&mut t, &["--sandbox", "web"]);
+        let mut args = vec!["secret", "rm", "--registry", "ghcr.io"];
+        args.extend_from_slice(rm_scope);
+        t.sbt(&args).unwrap();
+        assert_eq!(
+            logins(&t),
+            [(Some("web".to_string()), false)],
+            "{rm_scope:?}"
+        );
+        t.sbt(&["secret", "rm", "--registry", "ghcr.io", "--sandbox", "web"])
+            .unwrap();
+        assert_eq!(logins(&t), [], "{rm_scope:?}");
+        assert_eq!(t.ctx.store.get(SCOPED_KEY).unwrap(), None);
+    }
+}
+
+#[test]
+fn registry_changes_restart_running_hosted_sandboxes() {
+    let mut t = test_env(&[]);
+    let ctl = hosted(&mut t, "running");
+    set_scoped(&mut t, &[]);
+    assert_eq!(restarts(&ctl), 0, "a host-only login");
+    set_scoped(&mut t, &["--sandbox", "other"]);
+    assert_eq!(restarts(&ctl), 0, "another sandbox's login");
+    set_scoped(&mut t, &["--all-sandboxes"]);
+    assert_eq!(restarts(&ctl), 1, "every sandbox's login");
+    set_scoped(&mut t, &["--sandbox", "h1"]);
+    assert_eq!(restarts(&ctl), 2, "its own login");
+    t.sbt(&["secret", "rm", "--registry", "ghcr.io"]).unwrap();
+    assert_eq!(restarts(&ctl), 3, "removing every sandbox's login");
+    t.sbt(&["secret", "rm", "--registry", "ghcr.io", "--sandbox", "h1"])
+        .unwrap();
+    assert_eq!(restarts(&ctl), 4, "removing its own login");
+}
+
+#[test]
+fn registry_ls_shows_all_sandboxes() {
+    let mut t = test_env(&[]);
+    set_scoped(&mut t, &["--all-sandboxes"]);
+    t.stdout();
+    t.sbt(&["secret", "ls"]).unwrap();
+    let out = t.stdout();
+    assert!(
+        out.contains("(all sandboxes)   registry   ghcr.io"),
+        "{out}"
+    );
 }
 
 #[test]
@@ -266,11 +365,11 @@ fn registry_rm_removes_value_and_entry() {
     let e = t
         .sbt(&["secret", "rm", "--registry", "ghcr.io", "--sandbox", "a"])
         .unwrap_err();
-    assert!(e.downcast_ref::<Unsupported>().is_some(), "{e}");
+    assert_eq!(e.to_string(), "no ghcr.io secret (a)");
     let e = t
         .sbt(&["secret", "rm", "--registry", "ghcr.io", "--all-sandboxes"])
         .unwrap_err();
-    assert!(e.downcast_ref::<Unsupported>().is_some(), "{e}");
+    assert_eq!(e.to_string(), "no ghcr.io secret (host only)");
 }
 
 /// A login for `ghcr.io` scoped to sandbox `web`, as an environment file's `registries`.
@@ -281,6 +380,7 @@ fn scoped_login(t: &TestEnv) {
         username: None,
         auth_endpoint: None,
         sandbox: Some("web".into()),
+        all_sandboxes: false,
     };
     put_registry(&t.ctx, &mut file, entry, "scoped").unwrap();
 }

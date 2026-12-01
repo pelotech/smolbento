@@ -79,6 +79,10 @@ pub fn run<R: Runner>(ctx: &Ctx<R>, name: &str) -> Result<()> {
     ) {
         eprintln!("egress: writing {}: {e:#}", file.display());
     }
+    let registries = super::registries::bindings(&secrets, name, ctx.store.as_ref());
+    for line in &registries.skipped {
+        eprintln!("egress: {line}");
+    }
     let hosts: Vec<String> = label
         .bindings
         .iter()
@@ -88,14 +92,20 @@ pub fn run<R: Runner>(ctx: &Ctx<R>, name: &str) -> Result<()> {
     let ruled = source.snapshot().ruled().unwrap_or_default();
     let mut terminated = hosts.clone();
     terminated.extend(ruled.iter().cloned());
+    // Decrypted, but not in `hosts`: a login doesn't open its registry, the sandbox's policy does.
+    terminated.extend(registries.hosts.iter().cloned());
     terminated.sort();
     terminated.dedup();
     // The unit's socket starts the process again on the next connection.
     let restart = Restart::new(ruled.clone(), Box::new(|| std::process::exit(0)));
     let host_access = sb.meta.rec.host_access;
+    let mut credentials = policy(label);
+    credentials
+        .credentials
+        .extend(registries.policy.credentials);
     let config = InterceptorConfig {
         machine: sb.machine,
-        policy: policy(label),
+        policy: credentials,
         placeholders: label
             .bindings
             .iter()
@@ -127,7 +137,11 @@ pub fn run<R: Runner>(ctx: &Ctx<R>, name: &str) -> Result<()> {
         }
         decision
     });
-    serve(listener, token, config, Arc::new(resolver(pairs)), decide)
+    let resolver = registries
+        .values
+        .into_iter()
+        .fold(resolver(pairs), |r, (name, value)| r.with(name, value));
+    serve(listener, token, config, Arc::new(resolver), decide)
         .context("egress interceptor failed to start")
 }
 
