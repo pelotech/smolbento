@@ -113,6 +113,11 @@ pub struct SecretCustomArgs {
     pub source: SecretSource,
     #[arg(long, hide = true)]
     pub placeholder: Option<String>,
+    // sbx's `--name` and `--format` take effect only with `--cloud`: accepted, unused.
+    #[arg(long, hide = true)]
+    pub name: Option<String>,
+    #[arg(long, hide = true)]
+    pub format: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -126,6 +131,14 @@ pub struct SecretLsArgs {
     /// Filter by secret service name
     #[arg(long)]
     pub service: Option<String>,
+    /// Only custom secrets whose environment variable is NAME
+    #[arg(long = "env-name", value_name = "NAME")]
+    pub env_name: Option<String>,
+    /// Only custom secrets sent to HOST
+    #[arg(long)]
+    pub host: Option<String>,
+    #[arg(long, hide = true)]
+    pub placeholder: Option<String>,
     /// Only display secret names
     #[arg(short = 'q', long)]
     pub quiet: bool,
@@ -146,6 +159,8 @@ pub struct SecretRmArgs {
     /// Don't ask for confirmation
     #[arg(short = 'f', long)]
     pub force: bool,
+    #[arg(long, hide = true)]
+    pub placeholder: Option<String>,
     /// Remove the pull credential for this container registry
     #[arg(long, value_name = "HOST")]
     pub registry: Option<String>,

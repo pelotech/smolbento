@@ -118,6 +118,18 @@ secret unset github
 ports my-sandbox
 ports my-sandbox --publish 3000 --unpublish 8080:80
 ports my-sandbox --publish 8080:80
+port ls my-sandbox
+port ls my-sandbox --json
+port publish my-sandbox 8080
+port publish my-sandbox 3000:8080 9090
+port unpublish my-sandbox 3000:8080
+port unpublish my-sandbox 8080
+exec --no-progress my-sandbox ls
+setup ssh --alias '*.sbx'
+policy approval inspect example.com --json
+secret ls --env-name EXAMPLE_TOKEN
+secret ls --host api.example.com
+template load /tmp/myimage.tar --cpus 2 --memory-mib 4096
 # Kits
 kit inspect ghcr.io/example/kit:1
 kit inspect ./my-kit --json

@@ -104,7 +104,11 @@ pub enum Cmd {
     /// Run smolbento's smolvm (the pinned release) on smolbento's sandboxes (smolbento only)
     #[command(after_help = "Examples:\n  bento smolvm --version\n  bento smolvm machine ls --json")]
     Smolvm(Passthrough),
-    /// Publish or unpublish ports on a sandbox (127.0.0.1 only)
+    /// Manage a sandbox's published ports (127.0.0.1 only)
+    #[command(subcommand)]
+    Port(PortCmd),
+    /// Deprecated: use `bento port ls|publish|unpublish`
+    #[command(hide = true)]
     Ports(PortsArgs),
     /// Network policy
     #[command(subcommand)]
@@ -167,8 +171,13 @@ pub enum Cmd {
 
 #[derive(Debug, Subcommand)]
 pub enum SshCmd {
-    /// Serves SSH for the sandbox named by HOST (NAME.sbx) on stdin and stdout
-    Proxy { host: String },
+    /// Serves SSH for the sandbox named by HOST (NAME + SUFFIX) on stdin and stdout
+    Proxy {
+        /// What `setup ssh --alias` put after the `*`
+        #[arg(long, default_value = ".sbx")]
+        suffix: String,
+        host: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -182,6 +191,9 @@ pub struct SetupSshArgs {
     /// Add connections for desktop apps (not supported)
     #[arg(long)]
     pub auto_create: bool,
+    /// ssh_config Host pattern to write: `*` then a suffix, such as `*.box`
+    #[arg(long, default_value = "*.sbx")]
+    pub alias: String,
     #[command(subcommand)]
     pub cmd: Option<SetupSshCmd>,
 }
@@ -193,6 +205,36 @@ pub enum SetupSshCmd {
     Remove,
 }
 
+#[derive(Debug, Subcommand)]
+pub enum PortCmd {
+    /// List published ports
+    #[command(visible_alias = "list")]
+    Ls {
+        /// Sandbox name
+        sandbox: String,
+        #[command(flatten)]
+        output: OutputArgs,
+    },
+    /// Publish ports: [[127.0.0.1:]HOST:]PORT[/proto]; no host port picks a free one
+    Publish {
+        /// Sandbox name
+        sandbox: String,
+        #[arg(required = true)]
+        specs: Vec<String>,
+        #[command(flatten)]
+        output: OutputArgs,
+    },
+    /// Unpublish ports: HOST:PORT[/proto], or PORT for every host port it's published on
+    Unpublish {
+        /// Sandbox name
+        sandbox: String,
+        #[arg(required = true)]
+        specs: Vec<String>,
+        #[command(flatten)]
+        output: OutputArgs,
+    },
+}
+
 #[derive(Debug, Args)]
 pub struct PortsArgs {
     /// Sandbox name
@@ -200,7 +242,7 @@ pub struct PortsArgs {
     /// [[127.0.0.1:]HOST:]PORT[/proto]; no host port picks a free one
     #[arg(short = 'p', long)]
     pub publish: Vec<String>,
-    /// HOST:PORT[/proto]
+    /// HOST:PORT[/proto], or PORT for every host port it's published on
     #[arg(long)]
     pub unpublish: Vec<String>,
     #[command(flatten)]
@@ -411,6 +453,9 @@ pub struct ExecFlags {
     /// Not supported (as in sbx)
     #[arg(short = 'd', long)]
     pub detach: bool,
+    /// Suppress progress output (exec shows none)
+    #[arg(long = "no-progress")]
+    pub no_progress: bool,
     #[arg(long = "detach-keys", hide = true)]
     pub detach_keys: Option<String>,
 }

@@ -1,0 +1,23 @@
+---
+source: tests/help.rs
+expression: help(&path)
+---
+Manage a sandbox's published ports (127.0.0.1 only)
+
+Usage: bento port [OPTIONS] <COMMAND>
+
+Commands:
+  ls         List published ports [alias: list]
+  publish    Publish ports: [[127.0.0.1:]HOST:]PORT[/proto]; no host port picks a free one
+  unpublish  Unpublish ports: HOST:PORT[/proto], or PORT for every host port it's published on
+  help       Print this message or the help of the given subcommand(s)
+
+Options:
+  -D, --debug
+          Enable debug logging: each smolvm call, and SMOLBENTO_LOG at info unless set
+
+      --no-input
+          Never prompt; commands that need an answer fail with the command to run instead
+
+  -h, --help
+          Print help

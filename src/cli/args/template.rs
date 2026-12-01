@@ -73,6 +73,11 @@ pub struct TemplateLoadArgs {
     pub capture_mode: Option<String>,
     #[arg(long, hide = true)]
     pub description: Option<String>,
+    // sbx's cloud template shape: accepted, unused locally, as there.
+    #[arg(long, hide = true)]
+    pub cpus: Option<u32>,
+    #[arg(long = "memory-mib", hide = true)]
+    pub memory_mib: Option<u64>,
     /// File made by `bento template save --output`
     pub file: PathBuf,
     /// sbx's cloud template name; refused for local templates

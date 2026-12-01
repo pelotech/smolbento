@@ -18,7 +18,7 @@ pub fn run<R: Runner>(ctx: &Ctx<R>, cmd: SetupCmd) -> Result<i32> {
     super::refuse_as(&[auto_create], "is not supported")?;
     let ssh_dir = Path::new(ctx.env.get("HOME").context("HOME is not set")?).join(".ssh");
     match a.cmd {
-        None => install(ctx, &ssh_dir),
+        None => install(ctx, &ssh_dir, &a.alias),
         Some(SetupSshCmd::Remove) => remove(ctx, &ssh_dir),
     }
 }
@@ -31,7 +31,14 @@ fn read(path: &Path) -> Result<String> {
     }
 }
 
-fn install<R: Runner>(ctx: &Ctx<R>, ssh_dir: &Path) -> Result<i32> {
+fn install<R: Runner>(ctx: &Ctx<R>, ssh_dir: &Path, alias: &str) -> Result<i32> {
+    // `*` then a suffix: the proxy finds the sandbox by stripping it.
+    let suffix = alias
+        .strip_prefix('*')
+        .filter(|s| !s.is_empty() && !s.contains(['*', '?', ' ']))
+        .with_context(|| {
+            format!("--alias must be `*` then a suffix, such as `*.sbx`, not {alias:?}")
+        })?;
     let config = ssh_dir.join("config");
     if !ssh_dir.exists() {
         fs::DirBuilder::new()
@@ -41,7 +48,7 @@ fn install<R: Runner>(ctx: &Ctx<R>, ssh_dir: &Path) -> Result<i32> {
             .with_context(|| format!("creating {}", ssh_dir.display()))?;
     }
     let old = read(&config)?;
-    let new = block::upsert(&old, &block::render(&binary(ctx), &proxy_env(ctx)))?;
+    let new = block::upsert(&old, &block::render(&binary(ctx), &proxy_env(ctx), suffix))?;
     if new != old {
         // A new file is private; an existing one keeps its mode.
         write_atomic(
@@ -51,7 +58,7 @@ fn install<R: Runner>(ctx: &Ctx<R>, ssh_dir: &Path) -> Result<i32> {
             Symlink::Follow,
         )?;
     }
-    if block::has_sbx_block(&new) {
+    if suffix == ".sbx" && block::has_sbx_block(&new) {
         crate::warning!(
             "{} also has a docker sandboxes (sbx) block; both claim `Host *.sbx` and \
 the first one in the file wins (smolbento's is first unless you moved it)",
@@ -60,7 +67,7 @@ the first one in the file wins (smolbento's is first unless you moved it)",
     }
     writeln!(
         &ctx.out,
-        "ssh NAME.sbx now reaches sandbox NAME ({})",
+        "ssh NAME{suffix} now reaches sandbox NAME ({})",
         config.display()
     )?;
     Ok(0)
@@ -178,6 +185,25 @@ mod tests {
         assert!(cfg.starts_with(BEGIN) && cfg.contains(" ssh proxy %n") && cfg.contains(END));
         t.sbt(&["setup", "ssh", "remove"]).unwrap();
         assert_eq!(std::fs::read_to_string(h.join(".ssh/config")).unwrap(), "");
+    }
+
+    /// `--alias *.box`: that Host pattern, and a proxy that strips `.box`.
+    #[test]
+    fn an_alias_names_the_host_pattern() {
+        let mut t = test_env(&[]);
+        let h = home(&mut t);
+        t.sbt(&["setup", "ssh", "--alias", "*.box"]).unwrap();
+        let cfg = std::fs::read_to_string(h.join(".ssh/config")).unwrap();
+        assert!(cfg.contains("\nHost *.box\n"), "{cfg}");
+        assert!(cfg.contains(" ssh proxy --suffix '.box' %n"), "{cfg}");
+        assert!(
+            t.stdout()
+                .starts_with("ssh NAME.box now reaches sandbox NAME")
+        );
+        for bad in ["box", "*", "*.b*x", "a*.box"] {
+            let err = t.sbt_err(&["setup", "ssh", "--alias", bad]);
+            assert!(err.contains("--alias"), "{bad}: {err}");
+        }
     }
 
     #[test]

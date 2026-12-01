@@ -214,6 +214,8 @@ pub enum ApprovalCmd {
     Inspect {
         /// Approval ID (as shown by `approval ls`)
         id: String,
+        #[command(flatten)]
+        output: OutputArgs,
     },
     /// Answer a pending approval
     Respond {

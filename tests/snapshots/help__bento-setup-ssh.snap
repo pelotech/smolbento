@@ -17,6 +17,11 @@ Options:
   -D, --debug
           Enable debug logging: each smolvm call, and SMOLBENTO_LOG at info unless set
 
+      --alias <ALIAS>
+          ssh_config Host pattern to write: `*` then a suffix, such as `*.box`
+
+          [default: *.sbx]
+
       --no-input
           Never prompt; commands that need an answer fail with the command to run instead
 

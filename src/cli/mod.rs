@@ -195,6 +195,7 @@ fn dispatch_with<R: Runner>(
         Cmd::Skills(s) => skills::run(ctx, s),
         Cmd::Mcp(m) => mcp::run(ctx, m),
         Cmd::Template(t) => template::run(ctx, t),
+        Cmd::Port(p) => ports::run(ctx, &ports::from_port(p)),
         Cmd::Ports(a) => ports::run(ctx, &a),
         Cmd::Kit(k) => kit::run(ctx, k),
         Cmd::Env(e) => env::run(ctx, e),

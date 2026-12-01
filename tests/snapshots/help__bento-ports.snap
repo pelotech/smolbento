@@ -2,7 +2,7 @@
 source: tests/help.rs
 expression: help(&path)
 ---
-Publish or unpublish ports on a sandbox (127.0.0.1 only)
+Deprecated: use `bento port ls|publish|unpublish`
 
 Usage: bento ports [OPTIONS] <SANDBOX>
 
@@ -18,7 +18,7 @@ Options:
           [[127.0.0.1:]HOST:]PORT[/proto]; no host port picks a free one
 
       --unpublish <UNPUBLISH>
-          HOST:PORT[/proto]
+          HOST:PORT[/proto], or PORT for every host port it's published on
 
       --format <FORMAT>
           Output format: table, json or yaml

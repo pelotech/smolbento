@@ -70,7 +70,7 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, cmd: SecretCmd) -> Result<i32> {
             )])?;
             super::refuse_as(
                 &[(a.placeholder.is_some(), "--placeholder")],
-                "is not supported; smolvm chooses the placeholder",
+                SMOLVM_PLACEHOLDER,
             )?;
             check_env_name(&a.env)?;
             if let Some(owner) = services::env_var_owner(&a.env) {
@@ -106,7 +106,13 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, cmd: SecretCmd) -> Result<i32> {
     Ok(0)
 }
 
+const SMOLVM_PLACEHOLDER: &str = "is not supported; smolvm chooses the placeholder";
+
 fn ls<R: Runner>(ctx: &Ctx<R>, file: &SecretsFile, a: &SecretLsArgs) -> Result<()> {
+    super::refuse_as(
+        &[(a.placeholder.is_some(), "--placeholder")],
+        SMOLVM_PLACEHOLDER,
+    )?;
     // A fork also uses its original's sandbox secrets (`SecretsFile::entry_for`). If smolvm can't
     // be asked, the listing stays a plain file read.
     let parent = a
@@ -120,7 +126,7 @@ fn ls<R: Runner>(ctx: &Ctx<R>, file: &SecretsFile, a: &SecretLsArgs) -> Result<(
     let registries: Vec<&RegistryEntry> = file
         .registries
         .iter()
-        .filter(|_| !a.global && a.service.is_none())
+        .filter(|_| !a.global && a.service.is_none() && a.env_name.is_none() && a.host.is_none())
         .filter(|r| a.sandbox.is_none() || r.sandbox == a.sandbox)
         .collect();
     // -q wins over --json, as in `ls` and `settings ls`.
@@ -702,6 +708,17 @@ fn listed<'a>(
             shown_for_own || inherited(file, e, own.as_deref(), parent.as_deref())
         })
         .filter(|e| a.service.as_deref().is_none_or(|s| e.service == s))
+        // `--env-name` and `--host` pick custom secrets, as in sbx.
+        .filter(|e| {
+            let custom = || file.custom.iter().find(|c| c.name == e.service);
+            let env = a.env_name.as_deref();
+            let host = a.host.as_deref();
+            (env.is_none() && host.is_none())
+                || custom().is_some_and(|c| {
+                    env.is_none_or(|v| c.env == v)
+                        && host.is_none_or(|h| c.hosts.iter().any(|x| x == h))
+                })
+        })
         .collect()
 }
 
@@ -804,6 +821,10 @@ fn forget<R: Runner>(ctx: &Ctx<R>, entries: &[SecretEntry]) -> Result<()> {
 }
 
 fn rm<R: Runner>(ctx: &Ctx<R>, file: &mut SecretsFile, a: SecretRmArgs) -> Result<()> {
+    super::refuse_as(
+        &[(a.placeholder.is_some(), "--placeholder")],
+        SMOLVM_PLACEHOLDER,
+    )?;
     if a.registry.is_some() && (a.all || a.service.is_some()) {
         bail!(
             "--registry removes one registry login; it can't be combined with --all or a service"

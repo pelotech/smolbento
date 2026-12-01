@@ -495,7 +495,16 @@ mod tests {
         store.remove(&e).unwrap();
         let f = file.to_str().unwrap();
         // Cloud-only in sbx, so accepted locally and of no effect, as there.
-        let cloud = ["--capture-mode", "all", "--description", "nightly"];
+        let cloud = [
+            "--capture-mode",
+            "all",
+            "--description",
+            "nightly",
+            "--cpus",
+            "2",
+            "--memory-mib",
+            "4096",
+        ];
         t.sbt(&[&["template", "load", f][..], &cloud].concat())
             .unwrap();
         assert!(t.stdout().ends_with(&format!("Loaded image from {f}\n")));

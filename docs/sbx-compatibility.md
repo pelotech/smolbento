@@ -28,7 +28,7 @@ documentation, not tried by us. We haven't checked how sbx is licensed. Correcti
 ## Works today
 
 `run`, `create`, `exec`, `ls`, `inspect`, `start`, `stop`, `rm`, `prune`, `reset`, `cp`, `version`,
-`completion`, `diagnose`, `settings`, `policy`, `secret`, `ports`, `env create|run|exec|rm` (see
+`completion`, `diagnose`, `settings`, `policy`, `secret`, `port` (and the deprecated `ports`), `env create|run|exec|rm` (see
 [Environment files](#environment-files)), `run/create --deny-network`, `run/create --clone`, kits
 (`--kit`, `--kit-arg`, `--kit-args-file`, `--mount`, `kit inspect|validate|add`; see [Kits](#kits)),
 `mcp add|ls|inspect|rm` and `--static-mcp` (see [MCP servers](#mcp-servers)), and
@@ -59,7 +59,9 @@ smolbento-only:
 | `diagnose --upload` | Never: sbx sends the report to Docker support, and smolbento has no support service. Nothing is sent |
 | `tui` | Later |
 | `exec -d`, `--detach-keys` | Not supported (sbx doesn't support `exec -d` either) |
-| `secret set-custom --placeholder` | Not supported: smolvm chooses the placeholder |
+| `secret set-custom\|ls\|rm --placeholder` | Not supported: smolvm chooses the placeholder |
+| `template load --cpus/--memory-mib`, `secret set-custom --name/--format` | Accepted, no effect: in sbx they need `--cloud` |
+| `policy check http`, `template prune`, `secret set-custom --header`, `create/run --page-size`, `mcp inspect --sandbox`, `mcp rm --registration-only/--sandbox` | Not implemented (new in sbx 0.55; unrecognized) |
 | `policy allow\|deny --protocol` other than `tcp`; `policy log --type filesystem` | Not supported: smolbento has TCP network rules only |
 
 ## Never (Docker Cloud only, exit 2)
@@ -107,7 +109,7 @@ take effect only with `--cloud`.
 | Single-file `:ro` mounts | Supported | Directories only (smolvm mounts directories) |
 | Machine names | `.` allowed | No `--`, no trailing `-` (smolvm rules) |
 | Published ports | Any host IP | Loopback only: `127.0.0.1` and `[::1]` |
-| Automatic publishing | None: ports are published on request (`sbx ports --publish`) | None. smolvm's `--auto-ports` (publish every port a guest listens on) isn't used: sbx publishes on request, and auto-publishing would open ports without the user asking |
+| Automatic publishing | None: ports are published on request (`sbx port publish`) | None. smolvm's `--auto-ports` (publish every port a guest listens on) isn't used: sbx publishes on request, and auto-publishing would open ports without the user asking |
 | `cp` of a directory out of a sandbox | As `docker cp`: into an existing directory, merging | Placed the same way, but refused if the copy's target already exists: it's unpacked whole and moved into place, never merged |
 | Browser and clipboard | Shims post to the daemon's proxy with `curl` and `jq`; copies work from any `exec`; image paste behind `clipboard.imagePaste`; `SBX_HOST_SESSION_ID` routes requests | Same shims and texts over a socket smolvm mounts at `/run/smolbento/bridge.sock`, with `curl` only, served by a [host service](usage.md#host-services) whenever the sandbox runs. Copying is off until `clipboard.textCopy` is `true`, as in sbx 0.51. No image paste (sbx doesn't read clipboard text either) and no `SBX_HOST_SESSION_ID` ([Browser and clipboard](usage.md#browser-and-clipboard)) |
 | `--format`, `--json` | On every command that prints something | The same flags on every command that prints something, except `template inspect` (refused: sbx has it for cloud templates only). Differences in the output: [Output formats](#output-formats) |
@@ -163,6 +165,7 @@ environment; and `LC_ALL=C` for startup hooks. Kits that rely on these see them 
 | | sbx | smolbento |
 |---|---|---|
 | Config block | `# >>> docker sandboxes (managed) >>>` in `~/.ssh/config`, `ProxyCommand "sbx" ssh proxy %n`, `KnownHostsCommand`, `UserKnownHostsFile ~/.ssh/sbx_known_hosts`, `StrictHostKeyChecking yes` | Own markers `# >>> smolbento (managed) >>>`, so it never edits sbx's block (`setup ssh` warns when both exist: the first `Host *.sbx` wins) |
+| `--alias PATTERN` | The `Host` pattern written, default `*.sbx` | Same; `*` then a suffix, which the `ProxyCommand` strips to name the sandbox |
 | `--auto-create` | Adds desktop app connections | Not supported |
 | `ssh.autoCreate`, `ssh.defaultAgent`, `ssh.defaultTemplate`, `ssh.workspaceRoot` settings | Not documented | Not implemented |
 | Sessions | The daemon terminates SSH; an unknown sandbox is an error; a stopped one is started | Same, in the `ProxyCommand` process. The shell is the session user's login shell in the workspace, on a pty from your terminal |
