@@ -114,6 +114,10 @@ bento policy allow network --sandbox claude-myrepo localhost
   about that every time. See [Security](SECURITY.md#host-services-localhost-rules).
 - Kit rules never grant host access, and `_builder` never has it. An `allow-all` sandbox keeps host
   access until recreated.
+- Only a `localhost` rule opens the host. An allow rule for another name that resolves only to
+  your host's loopback (such as `kubernetes.docker.internal`, which Docker Desktop maps to
+  `127.0.0.1`) is refused when the sandbox is created or the rule is pushed: `… resolves only to
+  host-local addresses`.
 - Each start adds `100.96.0.1 host.docker.internal` to `/etc/hosts`. The name resolves everywhere,
   but only sandboxes created with host access can connect.
 - `127.0.0.1`, `::1` and `host.docker.internal` rules aren't host-services rules; the rule must say

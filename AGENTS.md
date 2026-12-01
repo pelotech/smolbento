@@ -72,13 +72,18 @@ not listed here.
   started with an allow list. Those apply from its next connection or DNS lookup, and persist.
   Lifting the allow list entirely, and every other change, waits for the next start.
 - **Egress:** off by default. `--allow-host` matches a host and its subdomains. `--allow-host-pattern`
-  matches an exact host, or `*.domain` for subdomains only. `--deny-cidr` (create and run only) is
+  matches an exact host, or `*.domain` for subdomains only. A machine stores the name, not its
+  addresses, so removing it closes the host. A name never opens the host: an answer in loopback,
+  `0.0.0.0/8` or link-local is dropped, and a name with no other answer is refused (only
+  `--allow-cidr` reaches the host's loopback, as the gateway rule does). `--deny-cidr` (create and run only) is
   checked before every allow. `--allow-udp CIDR[:PORT[-END]]` is the only port-aware rule. Cloud
   metadata is always blocked. smolvm has no host-port, host-deny, method or path rules: see
   `docs/sbx-compatibility.md`. Hosted egress enforces them in bento's egress process (method, path
   and query rules by decrypting the hosts they name: `docs/network-and-secrets.md#request-rules`).
 - **Interception:** credential substitution (`--credential`) can't be combined with
-  `--egress-interceptor`/`--mediated-egress` or with `--trust-host-certs`. Proxy variables aren't
+  `--egress-interceptor`/`--mediated-egress`. With `--trust-host-certs` the host's roots join the
+  machine's own CA bundle. `--extra-ca-roots PEM` trusts a CA for one machine (its guest bundle and
+  its credential interceptor; unused by smolbento). Proxy variables aren't
   forwarded unless `--use-host-proxy` is given. A credential host's responses have the injected
   value replaced by the placeholder, so an echo can't prove substitution: check the
   server's answer instead (the e2e tests use httpbin's `/basic-auth`). A hosted sandbox (the
