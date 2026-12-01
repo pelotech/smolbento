@@ -5,6 +5,8 @@ pub struct Service {
     pub name: String,
     pub env_vars: Vec<String>,
     pub hosts: Vec<String>,
+    /// The request headers its placeholder may be swapped in; empty: any (every built-in).
+    pub headers: Vec<String>,
 }
 
 const BUILTIN: &[(&str, &[&str], &[&str])] = &[
@@ -92,6 +94,7 @@ pub fn builtin(name: &str) -> Option<Service> {
         .map(|(n, vars, hosts)| Service {
             name: n.to_string(),
             env_vars: to_vec(vars),
+            headers: Vec::new(),
             hosts: to_vec(hosts),
         })
 }

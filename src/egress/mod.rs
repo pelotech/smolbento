@@ -27,6 +27,8 @@ pub struct Binding {
     pub env: String,
     pub hosts: Vec<String>,
     pub set_header: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub headers: Vec<String>,
     pub placeholder: String,
 }
 

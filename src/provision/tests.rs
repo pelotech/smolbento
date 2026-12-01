@@ -1731,3 +1731,20 @@ fn start_plan_has_a_step_per_clone() {
         )]
     );
 }
+
+#[test]
+fn header_note_names_custom_secrets_with_headers() {
+    let c = |v: &str, h: &[&str]| crate::smolvm::Credential {
+        env_var: v.into(),
+        hosts: vec!["h.com".into()],
+        headers: h.iter().map(|s| s.to_string()).collect(),
+        ..Default::default()
+    };
+    assert_eq!(header_note(&[c("A", &[])]), None);
+    assert_eq!(
+        header_note(&[c("A", &[]), c("B", &["x-api-key"])]).as_deref(),
+        Some(
+            "B: --header isn't enforced with network.egress=smolvm; the secret is swapped in any header"
+        )
+    );
+}

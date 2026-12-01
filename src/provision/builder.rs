@@ -150,6 +150,7 @@ pub(crate) fn registry_credential(i: usize, host: &str) -> Credential {
     Credential {
         env_var: registry_env(i),
         hosts: vec![host.to_string()],
+        headers: Vec::new(),
         set_header: Some("authorization".into()),
     }
 }

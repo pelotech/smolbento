@@ -99,6 +99,7 @@ pub fn attach(
                 a.credentials.push(Credential {
                     env_var: var.clone(),
                     hosts: vec![host.clone()],
+                    headers: Vec::new(),
                     set_header: None,
                 });
                 a.secrets.insert(var, secret);
@@ -163,6 +164,7 @@ mod tests {
             [Credential {
                 env_var: "SBX_MCP_LINEAR_API_KEY".into(),
                 hosts: vec!["mcp.linear.app".into()],
+                headers: Vec::new(),
                 set_header: None,
             }]
         );

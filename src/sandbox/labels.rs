@@ -881,6 +881,7 @@ mod tests {
                     name: "gh_token".into(),
                     env: "GH_TOKEN".into(),
                     hosts: vec!["api.github.com".into()],
+                    headers: Vec::new(),
                     set_header: Some("Authorization".into()),
                     placeholder: "bento-gh_token".into(),
                 }],

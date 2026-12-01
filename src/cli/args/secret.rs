@@ -109,6 +109,9 @@ pub struct SecretCustomArgs {
     /// Environment variable that holds the placeholder
     #[arg(long, required = true)]
     pub env: String,
+    /// A request header the secret may be sent in (repeatable; default: any). Kept when omitted
+    #[arg(long = "header", value_name = "NAME")]
+    pub headers: Vec<String>,
     #[command(flatten)]
     pub source: SecretSource,
     #[arg(long, hide = true)]

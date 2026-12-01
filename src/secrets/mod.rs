@@ -90,6 +90,9 @@ pub struct CustomService {
     pub name: String,
     pub env: String,
     pub hosts: Vec<String>,
+    /// `set-custom --header`: the only request headers its placeholder is swapped in; empty: any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub headers: Vec<String>,
 }
 
 /// A registry pull credential. The value is in the secret store under `account()`.
@@ -189,6 +192,7 @@ impl SecretsFile {
                     name: c.name.clone(),
                     env_vars: vec![c.env.clone()],
                     hosts: c.hosts.clone(),
+                    headers: c.headers.clone(),
                 })
         })?;
         if let Some(b) = self.bindings.get(name) {
@@ -364,6 +368,7 @@ mod tests {
             name: "tok".into(),
             env: "TOK".into(),
             hosts: vec!["httpbin.org".into()],
+            headers: Vec::new(),
         });
         f.save(&paths).unwrap();
         assert_eq!(SecretsFile::load(&paths).unwrap(), f);
@@ -433,6 +438,7 @@ mod tests {
             name: "tok".into(),
             env: "TOK".into(),
             hosts: vec!["httpbin.org".into()],
+            headers: Vec::new(),
         });
         let s = f.service("tok").unwrap();
         assert_eq!(

@@ -27,6 +27,7 @@ pub fn add_bindings(label: &mut Label, creds: &[Credential]) {
                 env: c.env_var.clone(),
                 hosts: c.hosts.clone(),
                 set_header: c.set_header.clone(),
+                headers: c.headers.clone(),
                 placeholder: String::new(),
             });
         }
@@ -135,6 +136,7 @@ pub fn policy(label: &Label) -> CredentialPolicy {
                 "environment_variable": b.env,
                 "allowed_hosts": b.hosts,
                 "set_header": b.set_header,
+                "headers": b.headers,
             }))
             .expect("binding fields are valid")
         })
@@ -163,6 +165,7 @@ mod tests {
         Credential {
             env_var: env.into(),
             hosts: vec![host.into()],
+            headers: Vec::new(),
             set_header: header.map(String::from),
         }
     }
@@ -199,6 +202,21 @@ mod tests {
             got.ca_guest_dir,
             MachineCa::guest_dir(&p.egress("w").join("ca"))
         );
+    }
+
+    #[test]
+    fn a_credentials_headers_reach_the_interceptor() {
+        let mut label = Label {
+            port: 1,
+            bindings: vec![],
+        };
+        let mut c = cred("ONE_KEY", "api.one.com", None);
+        c.headers = vec!["x-api-key".into()];
+        add_bindings(&mut label, &[c]);
+        assert_eq!(label.bindings[0].headers, ["x-api-key"]);
+        let back = Label::from_label(&label.to_label()).unwrap();
+        assert_eq!(back, label);
+        assert_eq!(policy(&label).credentials[0].headers, ["x-api-key"]);
     }
 
     #[test]
