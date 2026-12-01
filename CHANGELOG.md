@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.45.0](https://github.com/pelotech/smolbento/compare/v0.44.1...v0.45.0) (2026-12-01)
+
+
+### Features
+
+* close small sbx 0.55 gaps in inspect, template ls, secret and --pull never ([#326](https://github.com/pelotech/smolbento/issues/326)) ([50b3eb1](https://github.com/pelotech/smolbento/commit/50b3eb10ddc08321c112bf4a0dd305cc5ad460c2))
+* registry logins inside sandboxes with --all-sandboxes and --sandbox ([#328](https://github.com/pelotech/smolbento/issues/328)) ([3547451](https://github.com/pelotech/smolbento/commit/35474517f180e21593f675329319cbbf8e9b3395))
+
+
+### Chores
+
+* **deps:** update dependency sigstore/cosign to v3.1.5 ([#329](https://github.com/pelotech/smolbento/issues/329)) ([0e598b4](https://github.com/pelotech/smolbento/commit/0e598b4cacf4e28f3f26e097631b9b71e09a36d6))
+* **deps:** update sigstore/cosign-installer action to v4.1.4 ([#330](https://github.com/pelotech/smolbento/issues/330)) ([f491343](https://github.com/pelotech/smolbento/commit/f4913439fc89ef283c4c1edeba7952a86b233145))
+
 ## [0.44.1](https://github.com/pelotech/smolbento/compare/v0.44.0...v0.44.1) (2026-12-01)
 
 
