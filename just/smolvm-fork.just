@@ -41,7 +41,8 @@ smolvm-fork base="" push="":
         if grep -q 'git@github.com:' .gitmodules; then
             git cherry-pick https >/dev/null
         fi
-        git cherry-pick "$(git merge-base origin/main hook)..hook" >/dev/null || {
+        # the hook's own commits: neither upstream main nor the base has them (a release tag may be off main)
+        git cherry-pick $(git rev-list --reverse hook --not origin/main "$rev") >/dev/null || {
             echo "error: the request-filter hook doesn't apply to $base; rebase request-filter-hook onto it first" >&2
             exit 1
         }
