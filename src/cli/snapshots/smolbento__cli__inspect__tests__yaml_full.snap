@@ -15,6 +15,8 @@ created_version: v0.27.0
 image: docker/sandbox-templates:claude-code
 workspace: /Users/dev/proj
 source_repo_dir: /Users/dev/proj
+working_dir: ""
+effective_working_dir: /Users/dev/proj
 host_mounts:
 - container_target: /run/sandbox/source
   host_path: /Users/dev/proj
