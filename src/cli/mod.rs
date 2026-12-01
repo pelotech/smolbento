@@ -2,6 +2,7 @@
 
 mod args;
 mod bridge;
+mod df;
 mod diagnose;
 mod env;
 mod exec;
@@ -182,6 +183,7 @@ fn dispatch_with<R: Runner>(
         Cmd::Stop { sandboxes, output } => lifecycle::stop(ctx, &sandboxes, &output),
         Cmd::Rm(a) => lifecycle::rm(ctx, &a),
         Cmd::Prune(a) => lifecycle::prune(ctx, &a),
+        Cmd::Df(a) => df::run(ctx, &a),
         Cmd::Reset(a) => lifecycle::reset(ctx, &a),
         Cmd::Version(o) => version(ctx, &o),
         Cmd::Completion { shell } => {

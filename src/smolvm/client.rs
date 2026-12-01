@@ -305,6 +305,12 @@ impl<R: Runner> Smolvm<R> {
         machines(&self.call(args(&["machine", "ls", "--json"]))?)
     }
 
+    /// The directory holding machine `name`'s disks.
+    pub fn data_dir(&self, name: &str) -> Result<PathBuf> {
+        let out = self.call(args(&["machine", "data-dir", "--name", name]))?;
+        Ok(PathBuf::from(out.stdout.trim()))
+    }
+
     /// `None` when the machine doesn't exist.
     pub fn status(&self, name: &str) -> Result<Option<Machine>> {
         let out = self

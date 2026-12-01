@@ -241,3 +241,13 @@ diagnose --format github-issue
 diagnose --upload
 policy ls --profile strict
 secret set-custom --host api.example.com --env API_KEY --no-verify
+df
+df --json
+template prune --dry-run
+template prune --all --filter until=168h
+template prune --all --force
+template prune --all --dry-run --format json
+policy check http https://api.example.com/v1/items
+policy check http --sandbox my-sandbox --method POST https://api.example.com/v1/items
+policy check http --json 'https://api.example.com/search?team=platform'
+secret set-custom --host api.example.com --env API_KEY --header X-Api-Key --value-stdin
