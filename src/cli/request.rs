@@ -235,13 +235,6 @@ pub(crate) fn kit_target<R: Runner>(
         req.image = e.image.clone();
         return Ok((req, Workload::Template(Box::new(e))));
     }
-    if opts.pull.as_deref() == Some("never") {
-        bail!(super::Unsupported(
-            "--pull never works only with a saved template (see `bento template ls`); smolvm \
-             pulls missing images"
-                .into(),
-        ));
-    }
     if let Some(reference) = agents::kit_ref(&ctx.env, target) {
         let req = base_request(ctx, target, paths, opts, default_to_cwd)?;
         let name = target.clone();
@@ -337,6 +330,17 @@ pub(crate) fn kit_plan<R: Runner>(
             workload.content = Content::Image(image.clone());
         }
         if let Content::Image(image) = &workload.content {
+            // Kits come from the kit cache under `--pull never`, and a local archive or rootfs
+            // isn't pulled; only a registry image would be, by smolvm, when it's missing.
+            if opts.pull.as_deref() == Some("never")
+                && image != "-"
+                && !std::path::Path::new(image).exists()
+            {
+                bail!(super::Unsupported(format!(
+                    "--pull never can't boot {image}: smolvm pulls a missing registry image; use \
+                     a saved template, a kit, or a local archive"
+                )));
+            }
             req.image = image.clone();
         }
         docker_kit = wants_docker(&workload, docker_enabled);

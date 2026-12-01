@@ -939,19 +939,25 @@ fn a_template_saved_from_another_agent_is_refused() {
 }
 
 #[test]
-fn pull_never_needs_a_saved_template() {
+fn pull_never_refuses_only_a_registry_image() {
     let t = test_env(&[]);
-    let opts = SandboxOpts {
-        template: Some("alpine".into()),
+    let never = |template: Option<&str>| SandboxOpts {
+        template: template.map(String::from),
         pull: Some("never".into()),
         ..Default::default()
     };
-    let err = planned(&t, "shell", &opts).unwrap_err();
+    let err = planned(&t, "shell", &never(Some("alpine"))).unwrap_err();
     assert_eq!(
         err.to_string(),
-        "--pull never works only with a saved template (see `bento template ls`); smolvm pulls missing images"
+        "--pull never can't boot alpine: smolvm pulls a missing registry image; use a saved \
+         template, a kit, or a local archive"
     );
     assert_eq!(crate::cli::exit_code(&err), 2);
+    // Nothing to pull: the agent's kit is in the kit cache, and a local archive is local.
+    planned(&t, "shell", &never(None)).unwrap();
+    let archive = t.ctx.cwd.join("img.tar");
+    std::fs::write(&archive, "").unwrap();
+    planned(&t, "shell", &never(Some(archive.to_str().unwrap()))).unwrap();
 }
 
 #[test]

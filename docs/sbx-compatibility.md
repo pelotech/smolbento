@@ -58,7 +58,6 @@ smolbento-only:
 | `create/run --profile`, `policy ls --profile`, `template save\|load --capture-mode/--description`, `mcp add --disable-http2/--skip-ssrf-check/--callback-port/--scope/--no-scope` | Not implemented |
 | `diagnose --upload` | Never: sbx sends the report to Docker support, and smolbento has no support service. Nothing is sent |
 | `tui` | Later |
-| `--pull never` without a saved template ([Templates](#templates)) | Not implemented |
 | `exec -d`, `--detach-keys` | Not supported (sbx doesn't support `exec -d` either) |
 | `secret set-custom --placeholder` | Not supported: smolvm chooses the placeholder |
 | `secret rm --all-sandboxes` | Not implemented |
@@ -527,7 +526,7 @@ servers are written into the agent's own MCP config at create.
 | `save` of a running sandbox, no terminal | Suggests a nonexistent `--force` | Says to `bento stop` it first |
 | `save` of a sandbox created with `--static-mcp` | Not measured | Refused: a sandbox made from the template would list those servers without their secrets or network access |
 | `inspect` | Needs `--cloud`; local templates are Docker images | Not supported |
-| `--pull never` | Default for saved local snapshots; an uncached image fails (`not cached locally and pull_policy=never`) | Accepted only with a saved template, whose kits must be in the kit cache; exit 2 otherwise |
+| `--pull never` | Default for saved local snapshots; an uncached image fails (`not cached locally and pull_policy=never`) | Kits must be in the kit cache. A registry image is refused up front (exit 2): smolvm has no pull policy and pulls a missing one. A saved template, a kit's own image or a local archive boots |
 | `--pull` default, `always`, `missing` | Not measured | A cached kit's tag (`sbx/claude:latest`) is asked at the registry again once a day. `--pull always` asks every time; `--pull missing` doesn't while the kit is cached. A digest-pinned kit never asks |
 
 ## Environment files
