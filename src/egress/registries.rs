@@ -4,8 +4,8 @@
 //! token it then sends is left alone.
 
 use crate::kits::registry::auth::{api_host, basic_value, token_server};
-use crate::secrets::SecretsFile;
 use crate::secrets::store::SecretStore;
+use crate::secrets::{RegistryEntry, SecretsFile};
 use egress_front::CredentialPolicy;
 
 /// What `bindings` adds to the interceptor.
@@ -21,12 +21,49 @@ pub struct Registries {
     pub skipped: Vec<String>,
 }
 
+/// ENTRY's bindings, NAME and NAME-token: the registry on every path, and a token server on
+/// another host only at its token path, as that host may serve much else (gitlab.com for
+/// registry.gitlab.com). Fails for a login smolvm can't bind: a registry with a port or an IP.
+pub fn login_policy(name: &str, entry: &RegistryEntry) -> Result<CredentialPolicy, String> {
+    let mut scoped = vec![(name.to_string(), api_host(&entry.host).to_string(), None)];
+    if let Some((server, path)) = token_server(entry) {
+        scoped.push((format!("{name}-token"), server, Some(path)));
+    }
+    let credentials: Vec<_> = scoped
+        .iter()
+        .map(|(name, host, path)| {
+            serde_json::json!({
+                "name": name,
+                "environment_variable": "",
+                "allowed_hosts": [host],
+                "set_header": "authorization",
+                "set_header_if_absent": true,
+                "paths": path.iter().collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    let policy: CredentialPolicy =
+        serde_json::from_value(serde_json::json!({ "credentials": credentials }))
+            .expect("binding fields are valid");
+    policy.validate(None).map_err(|e| e.to_string())?;
+    Ok(policy)
+}
+
 /// The registry logins `sandbox` gets (`SecretsFile::sandbox_logins`), read from STORE now. A
-/// login that can't be read or bound is left out, so its requests go out as the guest sent them.
+/// login that can't be bound or read is left out, so its requests go out as the guest sent them.
 pub fn bindings(secrets: &SecretsFile, sandbox: &str, store: &dyn SecretStore) -> Registries {
     let mut out = Registries::default();
     for (i, entry) in secrets.sandbox_logins(sandbox).iter().enumerate() {
         let host = &entry.host;
+        let policy = match login_policy(&format!("registry-{i}"), entry) {
+            Ok(p) => p,
+            Err(e) => {
+                out.skipped.push(format!(
+                    "registry login {host} can't be added to requests: {e}"
+                ));
+                continue;
+            }
+        };
         let password = match store.get(&entry.account()) {
             Ok(Some(p)) => p,
             Ok(None) => {
@@ -41,37 +78,12 @@ pub fn bindings(secrets: &SecretsFile, sandbox: &str, store: &dyn SecretStore) -
                 continue;
             }
         };
-        // The registry on every path; a token server on another host only on its token path, as
-        // that host may serve much else (gitlab.com for registry.gitlab.com).
-        let name = format!("registry-{i}");
-        let mut scoped = vec![(name.clone(), api_host(host).to_string(), Vec::new())];
-        if let Some((server, path)) = token_server(entry) {
-            scoped.push((format!("{name}-token"), server, vec![path]));
-        }
-        let policy: CredentialPolicy = serde_json::from_value(serde_json::json!({
-            "credentials": scoped.iter().map(|(name, host, paths)| serde_json::json!({
-                "name": name,
-                "environment_variable": "",
-                "allowed_hosts": [host],
-                "set_header": "authorization",
-                "set_header_if_absent": true,
-                "paths": paths,
-            })).collect::<Vec<_>>()
-        }))
-        .expect("binding fields are valid");
-        // smolvm binds DNS names only: a registry with a port or an IP can't be.
-        if let Err(e) = policy.validate(None) {
-            out.skipped.push(format!(
-                "registry login {host} can't be added to requests: {e}"
-            ));
-            continue;
-        }
         let value = basic_value(entry, &password);
-        out.policy.credentials.extend(policy.credentials);
-        for (name, host, _) in scoped {
-            out.values.push((name, value.clone()));
-            out.hosts.push(host);
+        for b in &policy.credentials {
+            out.values.push((b.name.clone(), value.clone()));
+            out.hosts.extend(b.allowed_hosts.iter().cloned());
         }
+        out.policy.credentials.extend(policy.credentials);
     }
     out
 }
@@ -79,7 +91,6 @@ pub fn bindings(secrets: &SecretsFile, sandbox: &str, store: &dyn SecretStore) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::secrets::RegistryEntry;
     use crate::secrets::store::{MemoryStore, SecretStore};
 
     fn login(host: &str) -> RegistryEntry {
@@ -144,6 +155,15 @@ mod tests {
         assert_eq!(r.values.len(), 2);
         assert_eq!(r.values[0].1, r.values[1].1);
         assert_eq!(r.hosts, ["registry.gitlab.com", "gitlab.com"]);
+    }
+
+    #[test]
+    fn login_policy_refuses_a_port_or_an_ip() {
+        assert!(login_policy("r", &login("ghcr.io")).is_ok());
+        for host in ["reg.corp:5000", "10.0.0.5"] {
+            let e = login_policy("r", &login(host)).unwrap_err();
+            assert!(e.contains(host), "{e}");
+        }
     }
 
     #[test]

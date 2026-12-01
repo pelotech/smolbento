@@ -976,12 +976,20 @@ fn registry_set<R: Runner>(ctx: &Ctx<R>, file: &mut SecretsFile, a: SecretSetArg
         .find(|r| r.host == entry.host && r.sandbox == entry.sandbox)
         .cloned();
     put_registry(ctx, file, entry.clone(), &value)?;
-    let scope = registry_scope(&entry);
-    let scope = scope.trim_start_matches('(').trim_end_matches(')');
+    let scope = match (&entry.sandbox, entry.all_sandboxes) {
+        (Some(sandbox), _) => sandbox.as_str(),
+        (None, true) => "all sandboxes",
+        (None, false) => "host only",
+    };
     writeln!(
         &ctx.out,
         "Saved registry secret {host} ({scope}, username {who})"
     )?;
+    if (entry.sandbox.is_some() || entry.all_sandboxes)
+        && let Err(e) = crate::egress::registries::login_policy("registry", &entry)
+    {
+        crate::warning!("sandboxes can't use the {host} login, only host pulls can: {e}");
+    }
     restart_for_logins(ctx, [Some(&entry), replaced.as_ref()].into_iter().flatten());
     Ok(())
 }

@@ -368,8 +368,8 @@ makes itself. Nothing is added to the sandbox's environment.
   host.
 - A login doesn't open its registry: the sandbox's policy decides (`balanced` allows the common
   registries and their download hosts).
-- Not with `network.egress=smolvm`, nor for a registry with a port or an IP address
-  (`registry.corp:5000`); a start warns.
+- Not with `network.egress=smolvm` (a start warns), nor for a registry with a port or an IP
+  address (`registry.corp:5000`; `secret set` warns, and host pulls still use it).
 
 Limits: local builds don't yet support Docker Hub logins (`FROM debian` gets no token) or
 non-default ports (`registry.corp:5000`). Registries that accept Basic auth only work for kit
