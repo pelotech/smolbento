@@ -710,12 +710,11 @@ fn listed<'a>(
         .filter(|e| a.service.as_deref().is_none_or(|s| e.service == s))
         // `--env-name` and `--host` pick custom secrets, as in sbx.
         .filter(|e| {
-            let custom = || file.custom.iter().find(|c| c.name == e.service);
-            let env = a.env_name.as_deref();
-            let host = a.host.as_deref();
+            let (env, host) = (a.env_name.as_deref(), a.host.as_deref());
             (env.is_none() && host.is_none())
-                || custom().is_some_and(|c| {
-                    env.is_none_or(|v| c.env == v)
+                || file.custom.iter().any(|c| {
+                    c.name == e.service
+                        && env.is_none_or(|v| c.env == v)
                         && host.is_none_or(|h| c.hosts.iter().any(|x| x == h))
                 })
         })

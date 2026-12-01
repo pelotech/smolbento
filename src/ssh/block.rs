@@ -31,6 +31,7 @@ pub fn render(bin: &str, env: &[(String, String)], suffix: &str) -> String {
         format!(
             "    ProxyCommand {env}{} ssh proxy {}%n",
             quote(bin),
+            // The default needs no flag, so blocks written before `--alias` stay as they are.
             match suffix {
                 ".sbx" => String::new(),
                 s => format!("--suffix {} ", quote(s)),

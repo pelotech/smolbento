@@ -105,17 +105,17 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, a: &PortsArgs) -> Result<i32> {
 /// What unpublishing SPEC removes: `HOST:PORT[/proto]`, or a bare TCP `PORT` on every host port
 /// it's published on (as sbx's `port unpublish`).
 fn unpublished(sb: &sandbox::Sandbox, spec: &str) -> Result<Vec<PortMap>> {
+    let no_free = || -> Result<u16> { bail!("unpublish needs HOST:PORT, or a TCP PORT") };
     if let Ok(guest) = spec.parse::<u16>() {
         let maps: Vec<PortMap> = (sb.ports.iter())
             .filter(|p| p.guest == guest)
-            .map(|p| options::parse_publish(&format!("{}:{guest}", p.host), &options::free_port))
+            .map(|p| options::parse_publish(&format!("{}:{guest}", p.host), &no_free))
             .collect::<Result<_>>()?;
         if maps.is_empty() {
             bail!("sandbox port {guest} isn't published on {}", sb.name());
         }
         return Ok(maps);
     }
-    let no_free = || -> Result<u16> { bail!("unpublish needs HOST:PORT, or a TCP PORT") };
     Ok(vec![options::parse_publish(spec, &no_free)?])
 }
 
