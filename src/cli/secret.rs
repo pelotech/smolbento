@@ -163,16 +163,21 @@ fn check_env_name(env: &str) -> Result<()> {
 
 /// `--host`s of `secret set-custom`, trimmed, lowercased and deduped. smolvm takes them as
 /// `--credential NAME=ENV@HOST,…` and `--allow-host`, so each must be a plain DNS host name.
-/// `set-custom --header`s, lowercased: ordinary header names, as smolvm accepts them.
+/// `set-custom --header`s, lowercased, each one checked by smolvm's own rule for a binding's
+/// headers (the egress process would refuse to start on one it rejects).
 fn custom_headers(raw: &[String]) -> Result<Vec<String>> {
     raw.iter()
         .map(|h| {
             let h = h.trim().to_ascii_lowercase();
-            let token = !h.is_empty() && h.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-');
-            if !token
-                || ["host", "content-length", "transfer-encoding", "connection"]
-                    .contains(&h.as_str())
-            {
+            let one: egress_front::CredentialPolicy = serde_json::from_value(serde_json::json!({
+                "credentials": [{
+                    "name": "check",
+                    "environment_variable": "CHECK",
+                    "allowed_hosts": ["example.com"],
+                    "headers": [h],
+                }]
+            }))?;
+            if one.validate(None).is_err() {
                 bail!("--header {h:?} must name an ordinary request header, such as X-Api-Key");
             }
             Ok(h)
