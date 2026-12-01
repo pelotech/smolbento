@@ -44,9 +44,11 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, cmd: SecretCmd) -> Result<i32> {
             }
             super::refuse(&[
                 (a.oauth, "--oauth"),
-                (a.refresh.is_some(), "--refresh"),
+                (
+                    !on_demand(a.refresh.as_deref()),
+                    "--refresh with a duration",
+                ),
                 (a.all_sandboxes, "--all-sandboxes"),
-                (a.no_verify || a.show_error, "--no-verify/--show-error"),
             ])?;
             let service = a
                 .service
@@ -63,10 +65,10 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, cmd: SecretCmd) -> Result<i32> {
             }
         }
         SecretCmd::SetCustom(mut a) => {
-            super::refuse(&[
-                (a.refresh.is_some(), "--refresh"),
-                (a.no_verify || a.show_error, "--no-verify/--show-error"),
-            ])?;
+            super::refuse(&[(
+                !on_demand(a.refresh.as_deref()),
+                "--refresh with a duration",
+            )])?;
             super::refuse_as(
                 &[(a.placeholder.is_some(), "--placeholder")],
                 "is not supported; smolvm chooses the placeholder",
@@ -551,6 +553,13 @@ fn locked<R: Runner>(ctx: &Ctx<R>, file: &mut SecretsFile) -> Result<std::fs::Fi
 
 /// For `secret set`, once its arguments are checked: asks for the value when no source was
 /// given, then `locked`.
+/// sbx's `--refresh` policy: `on-demand` (its default) is what smolbento does, resolving each source
+/// at a sandbox's start. `--no-verify`/`--show-error` need nothing: a source isn't checked when it's
+/// stored, only at that start, whose error names its first line.
+fn on_demand(refresh: Option<&str>) -> bool {
+    matches!(refresh, None | Some("on-demand"))
+}
+
 fn ready<R: Runner>(
     ctx: &Ctx<R>,
     file: &mut SecretsFile,

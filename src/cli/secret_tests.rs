@@ -156,6 +156,33 @@ fn registry_set_refuses_flags_it_would_ignore() {
 }
 
 #[test]
+fn sbx_check_and_refresh_flags_are_accepted_but_a_refresh_duration_isnt() {
+    // smolbento resolves a source at each start: sbx's on-demand refresh, and no check to skip.
+    let mut t = test_env(&[]);
+    for cmd in [
+        &["secret", "set", "github", "--command", "printf x"][..],
+        &[
+            "secret",
+            "set-custom",
+            "--host",
+            "api.x.com",
+            "--env",
+            "X_TOKEN",
+            "--command",
+            "printf x",
+        ],
+    ] {
+        let mut args = cmd.to_vec();
+        args.extend(["--no-verify", "--show-error", "--refresh", "on-demand"]);
+        t.sbt(&args).unwrap();
+        let mut args = cmd.to_vec();
+        args.extend(["--refresh", "1h"]);
+        let e = t.sbt(&args).unwrap_err();
+        assert!(e.to_string().contains("--refresh with a duration"), "{e}");
+    }
+}
+
+#[test]
 fn registry_rm_refuses_all_and_a_service() {
     let mut t = test_env(&[]);
     for extra in [&["--all"][..], &["github"]] {
