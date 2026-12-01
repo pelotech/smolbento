@@ -100,6 +100,10 @@ secret rm github --sandbox my-sandbox
 secret rm --all -f
 secret set --registry ghcr.io --password-stdin
 secret rm --registry ghcr.io
+secret set --registry ghcr.io --password-stdin --all-sandboxes
+secret set --registry ghcr.io --password-stdin --sandbox my-sandbox
+secret rm --registry ghcr.io --all-sandboxes
+secret rm --registry ghcr.io --sandbox my-sandbox
 secrets ls
 secret list -g
 secret remove github --sandbox my-sandbox

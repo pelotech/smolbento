@@ -54,7 +54,7 @@ pub struct SecretSetArgs {
     pub force: bool,
     #[arg(long, hide = true)]
     pub oauth: bool,
-    /// Store a pull credential for this container registry (host only)
+    /// Store a pull credential for this container registry (host only, unless --sandbox or --all-sandboxes)
     #[arg(long, value_name = "HOST")]
     pub registry: Option<String>,
     /// Registry username (omit for a token-only login)
@@ -68,7 +68,8 @@ pub struct SecretSetArgs {
     pub registry_auth_endpoint: Option<String>,
     #[arg(long, hide = true)]
     pub refresh: Option<String>,
-    #[arg(long = "all-sandboxes", hide = true)]
+    /// With --registry: also add the login to every sandbox's registry requests
+    #[arg(long = "all-sandboxes")]
     pub all_sandboxes: bool,
     #[arg(long = "no-verify", hide = true)]
     pub no_verify: bool,
@@ -130,6 +131,7 @@ pub struct SecretRmArgs {
     /// Remove the pull credential for this container registry
     #[arg(long, value_name = "HOST")]
     pub registry: Option<String>,
-    #[arg(long = "all-sandboxes", hide = true)]
+    /// With --registry: the login every sandbox gets
+    #[arg(long = "all-sandboxes")]
     pub all_sandboxes: bool,
 }

@@ -161,7 +161,7 @@ pub(crate) fn start_if_stopped<R: Runner>(
     }
     before_start(ctx, sb);
     sandbox::ensure_running(&ctx.vm, sb, plan)?;
-    print_egress_warnings(ctx, sb.name());
+    print_egress_warnings(ctx, sb.name(), sb.meta.egress.is_some());
     Ok(())
 }
 
@@ -177,11 +177,34 @@ pub(crate) fn before_start<R: Runner>(ctx: &Ctx<R>, sb: &Sandbox) {
     }
 }
 
-/// Prints `egress_warnings`, as every start does after the sandbox is up.
-pub(crate) fn print_egress_warnings<R: Runner>(ctx: &Ctx<R>, sandbox: &str) {
+/// Prints `egress_warnings` and `registry_warning`, as every start does after the sandbox is up.
+pub(crate) fn print_egress_warnings<R: Runner>(ctx: &Ctx<R>, sandbox: &str, hosted: bool) {
     for w in egress_warnings(ctx, sandbox) {
         crate::warning!("{w}");
     }
+    if let Ok(secrets) = SecretsFile::load(&ctx.paths)
+        && let Some(w) = registry_warning(&secrets, sandbox, hosted)
+    {
+        crate::warning!("{w}");
+    }
+}
+
+/// The registry logins `sandbox` goes without: only a hosted sandbox's egress process adds them.
+fn registry_warning(secrets: &SecretsFile, sandbox: &str, hosted: bool) -> Option<String> {
+    if hosted || name::is_internal(sandbox) {
+        return None;
+    }
+    let hosts: Vec<String> = secrets
+        .sandbox_logins(sandbox)
+        .into_iter()
+        .map(|r| r.host)
+        .collect();
+    (!hosts.is_empty()).then(|| {
+        format!(
+            "registry logins for {} aren't used with network.egress=smolvm",
+            hosts.join(", ")
+        )
+    })
 }
 
 /// What the egress process of `sandbox` reported it couldn't resolve, as warnings. Read without
@@ -925,7 +948,7 @@ pub fn create_with<R: Runner>(
         }
     }
     if result.is_ok() {
-        print_egress_warnings(ctx, &req.name);
+        print_egress_warnings(ctx, &req.name, req.egress.is_some());
     }
     result
 }
