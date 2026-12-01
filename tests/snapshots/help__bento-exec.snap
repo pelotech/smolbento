@@ -44,6 +44,9 @@ Options:
   -d, --detach
           Not supported (as in sbx)
 
+      --no-progress
+          Suppress progress output (exec shows none)
+
   -h, --help
           Print help
 

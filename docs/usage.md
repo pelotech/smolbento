@@ -200,7 +200,7 @@ Use forks for parallel attempts or as an undo point. Fork before risky work, and
 - A clone fork has its own remote: `git fetch sandbox-claude-myrepo-fork-1`.
 - `bento rm` of a sandbox with forks fails unless the forks go in the same command. `prune` and
   `reset` remove forks first; `prune` keeps a stopped sandbox while it has forks.
-- `bento ls --json` shows `fork_of`. Published ports get new host ports; see `bento ports <fork>`.
+- `bento ls --json` shows `fork_of`. Published ports get new host ports; see `bento port ls <fork>`.
 
 Limits: only clone sandboxes and sandboxes without a writable host folder can be forked (`:ro`
 workspaces are fine). Forks of forks aren't supported; fork the original. A sandbox started while
@@ -363,16 +363,19 @@ files are mode 600 and directories mode 700.
 
 ```sh
 # picks a free host port; works while running
-bento ports claude-myrepo --publish 3000
-bento ports claude-myrepo --publish 8080:80
-# list
-bento ports claude-myrepo
-bento ports claude-myrepo --unpublish 8080:80
+bento port publish claude-myrepo 3000
+bento port publish claude-myrepo 8080:80
+bento port ls claude-myrepo
+bento port unpublish claude-myrepo 8080:80
+# sandbox port 80, from every host port it's published on
+bento port unpublish claude-myrepo 80
 ```
+
+`bento ports SANDBOX --publish/--unpublish` still works; sbx 0.55 deprecated it for `port`.
 
 A port published without a host port (`--publish 3000`, `-p 3000` at create, or a port a kit
 declares) gets a new free host port at each start: the one it had may have been taken while the
-sandbox was stopped. `bento ports` and `bento ls` show the current one. A port given as `HOST:PORT`
+sandbox was stopped. `bento port ls` and `bento ls` show the current one. A port given as `HOST:PORT`
 keeps its host port.
 
 Ports bind `127.0.0.1` and `[::1]`. UDP ports change only while the sandbox is stopped, so a change

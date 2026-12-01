@@ -12,33 +12,34 @@ use crate::smolvm::Runner;
 use crate::ssh::server::{self, Target};
 
 pub fn run<R: Runner>(ctx: &mut Ctx<R>, cmd: SshCmd) -> Result<i32> {
-    let SshCmd::Proxy { host } = cmd;
+    let SshCmd::Proxy { suffix, host } = cmd;
     proxy(
         ctx,
         &host,
+        &suffix,
         tokio::io::join(tokio::io::stdin(), tokio::io::stdout()),
     )
 }
 
-/// The sandbox a host name means: `NAME.sbx`.
-pub fn sandbox_of(host: &str) -> Result<&str> {
+/// The sandbox a host name means: `NAME` + `suffix` (`.sbx` unless `setup ssh --alias` chose one).
+pub fn sandbox_of<'a>(host: &'a str, suffix: &str) -> Result<&'a str> {
     let name = host
         .len()
-        .checked_sub(".sbx".len())
-        .filter(|&n| host.is_char_boundary(n) && host[n..].eq_ignore_ascii_case(".sbx"))
+        .checked_sub(suffix.len())
+        .filter(|&n| host.is_char_boundary(n) && host[n..].eq_ignore_ascii_case(suffix))
         .map(|n| &host[..n])
         .filter(|n| !n.is_empty());
-    name.with_context(|| format!("'{host}' is not a sandbox host name (use NAME.sbx)"))
+    name.with_context(|| format!("'{host}' is not a sandbox host name (use NAME{suffix})"))
 }
 
-pub(crate) fn proxy<R, S>(ctx: &mut Ctx<R>, host: &str, stream: S) -> Result<i32>
+pub(crate) fn proxy<R, S>(ctx: &mut Ctx<R>, host: &str, suffix: &str, stream: S) -> Result<i32>
 where
     R: Runner,
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
     // Whatever starting the sandbox prints must not reach the protocol stream.
     ctx.out = Out::Buffer(Default::default());
-    let name = sandbox_of(host)?;
+    let name = sandbox_of(host, suffix)?;
     let Some(mut sb) = sandbox::find(&ctx.vm, name)? else {
         bail!(
             "sandbox '{name}' not found; create the sandbox first (`{} create ... --name {name}`)",
@@ -84,10 +85,18 @@ mod tests {
 
     #[test]
     fn host_names() {
-        assert_eq!(sandbox_of("claude-proj.sbx").unwrap(), "claude-proj");
-        assert_eq!(sandbox_of("my.app.SBX").unwrap(), "my.app");
+        assert_eq!(
+            sandbox_of("claude-proj.sbx", ".sbx").unwrap(),
+            "claude-proj"
+        );
+        assert_eq!(
+            sandbox_of("claude-proj.box", ".box").unwrap(),
+            "claude-proj"
+        );
+        assert!(sandbox_of("claude-proj.sbx", ".box").is_err());
+        assert_eq!(sandbox_of("my.app.SBX", ".sbx").unwrap(), "my.app");
         for bad in [".sbx", "proj", "proj.sbx.example.com", "sbx", ""] {
-            assert!(sandbox_of(bad).is_err(), "{bad}");
+            assert!(sandbox_of(bad, ".sbx").is_err(), "{bad}");
         }
     }
 
@@ -138,7 +147,7 @@ mod tests {
                     .expect("the client timed out")
             })
         });
-        super::proxy(&mut t.ctx, host, a).unwrap();
+        super::proxy(&mut t.ctx, host, ".sbx", a).unwrap();
         client.join().unwrap()
     }
 
@@ -490,7 +499,7 @@ while [ \"$1\" != \"--\" ]; do shift; done\nshift\nexec \"$@\"\n",
         let mut t = test_env(&[]);
         t.no_machine();
         let (a, _b) = tokio::io::duplex(1024);
-        let err = super::proxy(&mut t.ctx, "nope.sbx", a)
+        let err = super::proxy(&mut t.ctx, "nope.sbx", ".sbx", a)
             .unwrap_err()
             .to_string();
         assert!(err.contains("create the sandbox first"), "{err}");

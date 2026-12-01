@@ -555,7 +555,7 @@ fn approval<R: Runner>(ctx: &Ctx<R>, policy: &mut Policy, cmd: ApprovalCmd) -> R
                 write!(&ctx.out, "{}", table(&head, lines))?;
             }
         }
-        ApprovalCmd::Inspect { id } => {
+        ApprovalCmd::Inspect { id, output } => {
             let rows = blocked()?;
             let pending = log::pending(policy, &rows);
             // A pending one first; an answered one is still shown.
@@ -566,6 +566,10 @@ fn approval<R: Runner>(ctx: &Ctx<R>, policy: &mut Policy, cmd: ApprovalCmd) -> R
                 .or_else(|| rows.iter().find(|r| r.host == id))
                 .with_context(|| format!("no blocked request for '{id}'"))?;
             let a = Approval::of(row);
+            if let Some(text) = output.structured(&a)? {
+                write!(&ctx.out, "{text}")?;
+                return Ok(0);
+            }
             writeln!(
                 &ctx.out,
                 "  ○ APPROVAL {} — sandbox {}\n      {}\n      {}\n",

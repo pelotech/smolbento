@@ -13,7 +13,8 @@ pub const SBX_BEGIN: &str = "# >>> docker sandboxes (managed) >>>";
 /// with `Host *`, so settings that follow it (or precede it, when it is first in the file) keep
 /// their scope: the block goes first so that its settings win over a user's `Host *` (ssh uses the
 /// first value it finds).
-pub fn render(bin: &str, env: &[(String, String)]) -> String {
+/// `suffix` names the sandboxes (`NAME.sbx` unless `setup ssh --alias` chose another).
+pub fn render(bin: &str, env: &[(String, String)], suffix: &str) -> String {
     let env = if env.is_empty() {
         String::new()
     } else {
@@ -25,9 +26,17 @@ pub fn render(bin: &str, env: &[(String, String)]) -> String {
     };
     let lines = [
         BEGIN.to_string(),
-        "Host *.sbx".into(),
+        format!("Host *{suffix}"),
         "    User _default_user_".into(),
-        format!("    ProxyCommand {env}{} ssh proxy %n", quote(bin)),
+        format!(
+            "    ProxyCommand {env}{} ssh proxy {}%n",
+            quote(bin),
+            // The default needs no flag, so blocks written before `--alias` stay as they are.
+            match suffix {
+                ".sbx" => String::new(),
+                s => format!("--suffix {} ", quote(s)),
+            }
+        ),
         "    IdentityFile /dev/null".into(),
         "    IdentitiesOnly yes".into(),
         "    ControlMaster no".into(),
@@ -108,13 +117,16 @@ mod tests {
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect()
         };
-        assert!(render("/bin/sbt", &[]).contains("    ProxyCommand '/bin/sbt' ssh proxy %n\n"));
+        assert!(
+            render("/bin/sbt", &[], ".sbx").contains("    ProxyCommand '/bin/sbt' ssh proxy %n\n")
+        );
         let b = render(
             "/bin/sbt",
             &env(&[
                 ("SMOLBENTO_SMOLVM", "/opt/s"),
                 ("SMOLBENTO_SMOLVM_HOME", "/h/x"),
             ]),
+            ".sbx",
         );
         assert!(
             b.contains(
@@ -130,6 +142,7 @@ mod tests {
         let b = render(
             "/bin/sbt",
             &[("SMOLBENTO_SMOLVM".to_string(), "/opt/smolvm".to_string())],
+            ".sbx",
         );
         assert!(b.starts_with(&format!("{BEGIN}\nHost *.sbx\n")));
         assert!(!b.contains("IdentityAgent"), "{b}");
@@ -151,9 +164,11 @@ mod tests {
 
     #[test]
     fn quotes_paths_for_the_shell_and_doubles_percent_signs() {
-        assert!(render("/a b/sbt", &[]).contains("    ProxyCommand '/a b/sbt' ssh proxy %n\n"));
+        assert!(
+            render("/a b/sbt", &[], ".sbx").contains("    ProxyCommand '/a b/sbt' ssh proxy %n\n")
+        );
         let smolvm = [("SMOLBENTO_SMOLVM".to_string(), "/y z/smolvm".to_string())];
-        assert!(render("/x/it's%/sbt", &smolvm).contains(
+        assert!(render("/x/it's%/sbt", &smolvm, ".sbx").contains(
             "ProxyCommand env SMOLBENTO_SMOLVM='/y z/smolvm' '/x/it'\\''s%%/sbt' ssh proxy %n"
         ));
     }
@@ -161,7 +176,7 @@ mod tests {
     #[test]
     fn adds_at_the_top_and_keeps_the_rest() {
         let user = "ServerAliveInterval 5\n\nHost gh\n  User git\n";
-        let out = upsert(user, &render("/bin/sbt", &[])).unwrap();
+        let out = upsert(user, &render("/bin/sbt", &[], ".sbx")).unwrap();
         assert!(out.starts_with(BEGIN));
         assert!(out.ends_with(&format!("{END}\n\n{user}")));
     }
@@ -169,30 +184,36 @@ mod tests {
     #[test]
     fn an_empty_file_gets_just_the_block() {
         assert_eq!(
-            upsert("", &render("/bin/sbt", &[])).unwrap(),
-            render("/bin/sbt", &[])
+            upsert("", &render("/bin/sbt", &[], ".sbx")).unwrap(),
+            render("/bin/sbt", &[], ".sbx")
         );
     }
 
     #[test]
     fn replaces_in_place_and_is_idempotent() {
         let user = "Host a\n  User x\n";
-        let once = upsert(user, &render("/bin/old", &[])).unwrap();
+        let once = upsert(user, &render("/bin/old", &[], ".sbx")).unwrap();
         let moved = format!("{user}\n{}", &once[..once.len() - user.len() - 1]);
-        let twice = upsert(&moved, &render("/bin/sbt", &[])).unwrap();
+        let twice = upsert(&moved, &render("/bin/sbt", &[], ".sbx")).unwrap();
         assert!(twice.starts_with(user));
         assert!(twice.contains("'/bin/sbt' ssh proxy"));
         assert!(!twice.contains("/bin/old"));
-        assert_eq!(upsert(&twice, &render("/bin/sbt", &[])).unwrap(), twice);
+        assert_eq!(
+            upsert(&twice, &render("/bin/sbt", &[], ".sbx")).unwrap(),
+            twice
+        );
     }
 
     #[test]
     fn remove_restores_the_original() {
         let user = "ServerAliveInterval 5\n\nHost gh\n  User git\n";
-        let with = upsert(user, &render("/bin/sbt", &[])).unwrap();
+        let with = upsert(user, &render("/bin/sbt", &[], ".sbx")).unwrap();
         assert_eq!(remove(&with).unwrap().unwrap(), user);
         assert_eq!(remove(user).unwrap(), None);
-        assert_eq!(remove(&render("/bin/sbt", &[])).unwrap().unwrap(), "");
+        assert_eq!(
+            remove(&render("/bin/sbt", &[], ".sbx")).unwrap().unwrap(),
+            ""
+        );
     }
 
     #[test]
@@ -205,6 +226,6 @@ mod tests {
     #[test]
     fn spots_sbxs_block() {
         assert!(has_sbx_block(&format!("a\n{SBX_BEGIN}\nHost *.sbx\n")));
-        assert!(!has_sbx_block(&render("/bin/sbt", &[])));
+        assert!(!has_sbx_block(&render("/bin/sbt", &[], ".sbx")));
     }
 }

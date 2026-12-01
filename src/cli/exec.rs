@@ -201,7 +201,9 @@ mod tests {
                 ("sbx.user", "somebody"),
             ],
         );
-        t.sbt(&["exec", "tool-proj", "id"]).unwrap();
+        // sbx's --no-progress: exec shows no progress, so it changes nothing.
+        t.sbt(&["exec", "--no-progress", "tool-proj", "id"])
+            .unwrap();
         // A numeric image user stays as given (its uid is no longer moved). Mountless, it works
         // in the image's WORKDIR (tck: sbx@1/workspace-at-workdir).
         t.machine(

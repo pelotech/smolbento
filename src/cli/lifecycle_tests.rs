@@ -1554,7 +1554,7 @@ fn reset_removes_the_ssh_block() {
     let ssh = std::path::PathBuf::from(&t.ctx.env["HOME"]).join(".ssh");
     std::fs::create_dir_all(&ssh).unwrap();
     let user = "Host gh\n  User git\n";
-    let block = crate::ssh::block::render("/bin/sbt", &[]);
+    let block = crate::ssh::block::render("/bin/sbt", &[], ".sbx");
     std::fs::write(ssh.join("config"), format!("{block}{user}")).unwrap();
     t.sbt(&["reset", "-f"]).unwrap();
     assert_eq!(std::fs::read_to_string(ssh.join("config")).unwrap(), user);

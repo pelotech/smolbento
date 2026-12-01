@@ -4,10 +4,33 @@
 use anyhow::{Result, bail};
 use std::io::Write;
 
-use super::{Ctx, PortsArgs, table};
+use super::{Ctx, PortCmd, PortsArgs, table};
 use crate::provision;
 use crate::sandbox::{self, labels, options};
 use crate::smolvm::{PortMap, PublishedPort, Runner};
+
+/// sbx 0.55's `port ls|publish|unpublish` as the `ports` flags they replace.
+pub fn from_port(cmd: PortCmd) -> PortsArgs {
+    let (sandbox, publish, unpublish, output) = match cmd {
+        PortCmd::Ls { sandbox, output } => (sandbox, vec![], vec![], output),
+        PortCmd::Publish {
+            sandbox,
+            specs,
+            output,
+        } => (sandbox, specs, vec![], output),
+        PortCmd::Unpublish {
+            sandbox,
+            specs,
+            output,
+        } => (sandbox, vec![], specs, output),
+    };
+    PortsArgs {
+        sandbox,
+        publish,
+        unpublish,
+        output,
+    }
+}
 
 pub fn run<R: Runner>(ctx: &mut Ctx<R>, a: &PortsArgs) -> Result<i32> {
     let mut sb = sandbox::get(&ctx.vm, &a.sandbox)?;
@@ -20,12 +43,10 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, a: &PortsArgs) -> Result<i32> {
         .iter()
         .map(|p| options::parse_publish(p, &options::free_port))
         .collect::<Result<Vec<PortMap>>>()?;
-    let no_free = || -> Result<u16> { bail!("--unpublish needs HOST:PORT") };
-    let unpublish = a
-        .unpublish
-        .iter()
-        .map(|p| options::parse_publish(p, &no_free))
-        .collect::<Result<Vec<PortMap>>>()?;
+    let unpublish = (a.unpublish.iter())
+        .map(|p| unpublished(&sb, p))
+        .collect::<Result<Vec<Vec<PortMap>>>>()?
+        .concat();
     let udp = publish.iter().chain(&unpublish).any(|p| p.udp);
     if udp && sb.is_running() {
         bail!(
@@ -79,6 +100,23 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, a: &PortsArgs) -> Result<i32> {
         write!(&ctx.out, "{}", list(&published, &a.output)?)?;
     }
     Ok(0)
+}
+
+/// What unpublishing SPEC removes: `HOST:PORT[/proto]`, or a bare TCP `PORT` on every host port
+/// it's published on (as sbx's `port unpublish`).
+fn unpublished(sb: &sandbox::Sandbox, spec: &str) -> Result<Vec<PortMap>> {
+    let no_free = || -> Result<u16> { bail!("unpublish needs HOST:PORT, or a TCP PORT") };
+    if let Ok(guest) = spec.parse::<u16>() {
+        let maps: Vec<PortMap> = (sb.ports.iter())
+            .filter(|p| p.guest == guest)
+            .map(|p| options::parse_publish(&format!("{}:{guest}", p.host), &no_free))
+            .collect::<Result<_>>()?;
+        if maps.is_empty() {
+            bail!("sandbox port {guest} isn't published on {}", sb.name());
+        }
+        return Ok(maps);
+    }
+    Ok(vec![options::parse_publish(spec, &no_free)?])
 }
 
 /// The published ports: sbx's JSON/YAML rows, or the table.
@@ -162,6 +200,47 @@ mod tests {
     }
 
     #[test]
+    fn port_group_publishes_unpublishes_and_lists() {
+        let mut t = test_env(&[]);
+        sandbox(&t, "running");
+        t.sbt(&["port", "publish", "a1", "8080:80", "--json"])
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_str(&t.stdout()).unwrap();
+        assert_eq!(v[0]["host_port"], 8080);
+        t.sbt(&["port", "unpublish", "a1", "8080:80", "9090:90"])
+            .unwrap();
+        assert_eq!(
+            t.calls().last().unwrap(),
+            "machine update -n sbx-a1 --remove-port 8080:80 --remove-port 9090:90"
+        );
+        t.stdout();
+        t.sbt(&["port", "ls", "a1"]).unwrap();
+        let ls = t.stdout();
+        t.sbt(&["ports", "a1"]).unwrap();
+        assert_eq!(ls, t.stdout(), "the same listing as `ports`");
+    }
+
+    /// `port unpublish SANDBOX 80` takes sandbox port 80 off every host port it's published on.
+    #[test]
+    fn unpublish_a_bare_port_takes_it_from_every_host_port() {
+        let mut t = test_env(&[]);
+        let setup = crate::host_service::namespace(&t.ctx.paths);
+        let mut m: serde_json::Value =
+            serde_json::from_str(&sandbox_json("a1", "running", &[("sbx.setup", &setup)])).unwrap();
+        m["published_ports"] = serde_json::json!([
+            {"host": 8080, "guest": 80}, {"host": 9090, "guest": 80}, {"host": 7000, "guest": 81}
+        ]);
+        t.runner().ok(&["machine", "status"], &m.to_string());
+        t.sbt(&["port", "unpublish", "a1", "80"]).unwrap();
+        assert_eq!(
+            t.calls().last().unwrap(),
+            "machine update -n sbx-a1 --remove-port 8080:80 --remove-port 9090:80"
+        );
+        let err = t.sbt_err(&["port", "unpublish", "a1", "82"]);
+        assert!(err.contains("82"), "{err}");
+    }
+
+    #[test]
     fn publish_starts_a_stopped_sandbox_then_updates() {
         let mut t = test_env(&[]);
         sandbox(&t, "stopped");
@@ -181,7 +260,7 @@ mod tests {
             "machine update -n sbx-a1 --remove-port 8080:80"
         );
         assert!(
-            t.sbt_err(&["ports", "a1", "--unpublish", "80"])
+            t.sbt_err(&["ports", "a1", "--unpublish", "80/udp"])
                 .contains("HOST:PORT")
         );
         let err = t.sbt_err(&["ports", "a1", "--publish", "5353:53/udp"]);

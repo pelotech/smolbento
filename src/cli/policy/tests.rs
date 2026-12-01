@@ -759,6 +759,12 @@ fn approval_ls_and_inspect_print_sbxs_layout() {
          Resource type: domain no matching allow rule (default deny)\n\n  \
          OPTION    LABEL\n  allow     Allow\n  dismiss   Dismiss\n"
     );
+    // --json: the approval as `approval ls --json` lists it.
+    t.sbt(&["policy", "approval", "inspect", "example.com", "--json"])
+        .unwrap();
+    let one: serde_json::Value = serde_json::from_str(&t.stdout()).unwrap();
+    assert_eq!(one["id"], "example.com");
+    assert_eq!(one["sandbox_name"], "a1");
 }
 
 #[test]

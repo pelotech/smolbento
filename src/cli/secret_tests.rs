@@ -1915,3 +1915,72 @@ fn rm_all_sandboxes_needs_registry() {
         .unwrap_err();
     assert_eq!(e.to_string(), "--all-sandboxes requires --registry");
 }
+
+#[test]
+fn ls_filters_custom_secrets_by_env_name_and_host() {
+    let mut t = test_env(&[]);
+    t.sbt(&["secret", "set", "github", "-t", "g"]).unwrap();
+    for (host, env) in [("api.one.com", "ONE_KEY"), ("api.two.com", "TWO_KEY")] {
+        t.sbt(&[
+            "secret",
+            "set-custom",
+            "--host",
+            host,
+            "--env",
+            env,
+            "-t",
+            "v",
+        ])
+        .unwrap();
+    }
+    t.stdout();
+    let names = |t: &mut TestEnv, args: &[&str]| {
+        t.sbt(&[&["secret", "ls", "-q"][..], args].concat())
+            .unwrap();
+        t.stdout()
+    };
+    let all = names(&mut t, &[]);
+    assert!(all.contains("github"), "{all}");
+    let one = names(&mut t, &["--env-name", "ONE_KEY"]);
+    assert!(!one.contains("github") && !one.contains("two"), "{one}");
+    assert_eq!(one.lines().count(), 1, "{one}");
+    let two = names(&mut t, &["--host", "api.two.com"]);
+    assert_eq!(two.lines().count(), 1, "{two}");
+    assert!(!two.contains("github"), "{two}");
+}
+
+#[test]
+fn placeholders_are_smolvms() {
+    let mut t = test_env(&[]);
+    for args in [
+        &["secret", "ls", "--placeholder", "p"][..],
+        &["secret", "rm", "--placeholder", "p"],
+    ] {
+        let e = t.sbt(args).unwrap_err();
+        assert_eq!(crate::cli::exit_code(&e), 2, "{args:?}: {e}");
+        assert!(e.to_string().contains("placeholder"), "{e}");
+    }
+}
+
+#[test]
+fn set_custom_takes_sbxs_cloud_only_flags() {
+    let mut t = test_env(&[]);
+    t.sbt(&[
+        "secret",
+        "set-custom",
+        "--host",
+        "api.one.com",
+        "--env",
+        "ONE_KEY",
+        "--value",
+        "v",
+        "--name",
+        "one",
+        "--format",
+        "Token %s",
+    ])
+    .unwrap();
+    let f = SecretsFile::load(&t.ctx.paths).unwrap();
+    assert_eq!(f.custom.len(), 1);
+    assert_eq!(f.custom[0].env, "ONE_KEY");
+}
