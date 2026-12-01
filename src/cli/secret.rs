@@ -5,8 +5,8 @@ use std::io::{BufRead, Write};
 use anyhow::{Context, Result, anyhow, bail};
 
 use super::{
-    Ctx, SecretCmd, SecretLsArgs, SecretRmArgs, SecretSetArgs, SecretSource, Unsupported, confirm,
-    table,
+    Ctx, SecretCmd, SecretImportArgs, SecretLsArgs, SecretRmArgs, SecretSetArgs, SecretSource,
+    confirm, table,
 };
 use crate::policy::{Policy, compile};
 use crate::provision;
@@ -98,7 +98,10 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, cmd: SecretCmd) -> Result<i32> {
             let _lock = locked(ctx, &mut file)?;
             rm(ctx, &mut file, a)?
         }
-        SecretCmd::Import(_) => return super::pending("secret import"),
+        SecretCmd::Import(a) => {
+            let _lock = locked(ctx, &mut file)?;
+            import(ctx, &mut file, a)?
+        }
     }
     Ok(0)
 }
@@ -183,6 +186,90 @@ fn set<R: Runner>(
     let described = store(ctx, file, service, src)?;
     writeln!(&ctx.out, "Saved {service} secret ({described}; {scope})")?;
     explain_impact(ctx, file, service, sandbox.as_deref())
+}
+
+/// `secret import`: the built-in services whose variable is set in this shell, stored globally as
+/// `secret set` would. Each is asked about unless `--all` (which keeps a stored secret) or
+/// `--force` (which replaces it).
+fn import<R: Runner>(ctx: &Ctx<R>, file: &mut SecretsFile, a: SecretImportArgs) -> Result<()> {
+    let names = match &a.service {
+        Some(s) if services::builtin(s).is_none() => bail!(services::unknown(s)),
+        Some(s) => vec![s.as_str()],
+        None => services::builtin_names(),
+    };
+    // Each service's first variable with a value, as `secret set` reads them.
+    let found: Vec<(String, String, String)> = names
+        .iter()
+        .filter_map(|n| {
+            let svc = services::builtin(n)?;
+            svc.env_vars.iter().find_map(|var| {
+                let value = ctx.env.get(var).filter(|v| !v.is_empty())?;
+                Some((n.to_string(), var.clone(), value.clone()))
+            })
+        })
+        .collect();
+    if found.is_empty() {
+        if let Some(s) = &a.service {
+            let vars = services::builtin(s).map(|v| v.env_vars).unwrap_or_default();
+            bail!("{s}: {} isn't set in this shell", vars.join(" or "));
+        }
+        writeln!(&ctx.out, "No secrets found in the environment")?;
+        return Ok(());
+    }
+    if !(a.all || a.force || a.dry_run || ctx.can_prompt()) {
+        bail!(
+            "no terminal to ask on; pass --all to import everything found, or --dry-run to list it"
+        );
+    }
+    let global = scope_for(None);
+    for (service, var, value) in found {
+        // Enough to recognise the value, never enough to use it.
+        let n = value.chars().count();
+        let tail: String = value.chars().skip(n.saturating_sub(4)).collect();
+        let tail = if n >= 8 {
+            format!("…{tail}")
+        } else {
+            "…".into()
+        };
+        let stored = file
+            .secrets
+            .iter()
+            .any(|e| e.service == service && e.scope == global);
+        if a.dry_run {
+            if stored && !a.force {
+                writeln!(&ctx.out, "Would skip {service}: already stored")?;
+            } else {
+                writeln!(&ctx.out, "Would import {service} from {var} ({tail})")?;
+            }
+            continue;
+        }
+        let go = match (a.force, stored, a.all) {
+            (true, _, _) => true,
+            (false, true, true) => {
+                writeln!(
+                    &ctx.out,
+                    "Skipped {service}: already stored; --force replaces it"
+                )?;
+                false
+            }
+            (false, true, false) => super::ask(
+                ctx,
+                &format!("Replace the stored {service} secret with {var} ({tail})?"),
+            )?,
+            (false, false, true) => true,
+            (false, false, false) => {
+                super::ask(ctx, &format!("Import {service} from {var} ({tail})?"))?
+            }
+        };
+        if go {
+            let src = SecretSource {
+                token: Some(value),
+                ..Default::default()
+            };
+            set(ctx, file, &service, src)?;
+        }
+    }
+    Ok(())
 }
 
 /// `secret set mcp:<server>:<name>`: the value of a registered MCP server's header placeholder
@@ -745,8 +832,9 @@ fn rm<R: Runner>(ctx: &Ctx<R>, file: &mut SecretsFile, a: SecretRmArgs) -> Resul
         restart_for_logins(ctx, [&gone]);
         return Ok(());
     }
+    // As in sbx: `--all-sandboxes` names a registry login, never a service.
     if a.all_sandboxes {
-        return Err(Unsupported("--all-sandboxes removal is not implemented yet".into()).into());
+        bail!("--all-sandboxes requires --registry");
     }
     // Before the removal: a custom service's definition can go with its last entry.
     let before = file.clone();

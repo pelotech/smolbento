@@ -134,11 +134,17 @@ fn rm<R: Runner>(ctx: &Ctx<R>, a: &TemplateRmArgs) -> Result<()> {
     Ok(())
 }
 
+/// `--capture-mode` and `--description` take effect only with sbx's `--cloud`: accepted, as sbx
+/// accepts them locally, with the capture mode checked.
+fn cloud_only(capture_mode: Option<&str>) -> Result<()> {
+    match capture_mode {
+        None | Some("disk" | "all") => Ok(()),
+        Some(m) => bail!("--capture-mode must be disk or all, not {m:?}"),
+    }
+}
+
 fn load<R: Runner>(ctx: &Ctx<R>, a: &TemplateLoadArgs) -> Result<()> {
-    super::refuse(&[
-        (a.capture_mode.is_some(), "--capture-mode"),
-        (a.description.is_some(), "--description"),
-    ])?;
+    cloud_only(a.capture_mode.as_deref())?;
     if a.name.is_some() {
         bail!(
             "'template load' (local) takes one argument (FILE)\n  try: bento template load --help"
@@ -153,10 +159,7 @@ fn load<R: Runner>(ctx: &Ctx<R>, a: &TemplateLoadArgs) -> Result<()> {
 }
 
 fn save<R: Runner>(ctx: &Ctx<R>, a: &TemplateSaveArgs) -> Result<()> {
-    super::refuse(&[
-        (a.capture_mode.is_some(), "--capture-mode"),
-        (a.description.is_some(), "--description"),
-    ])?;
+    cloud_only(a.capture_mode.as_deref())?;
     let r = TemplateRef::parse(&a.tag)?;
     let sb = sandbox::get(&ctx.vm, &a.sandbox)?;
     if let Some(t) = &sb.meta.rec.template {
@@ -491,9 +494,19 @@ mod tests {
         store.export(&e, &file).unwrap();
         store.remove(&e).unwrap();
         let f = file.to_str().unwrap();
-        t.sbt(&["template", "load", f]).unwrap();
+        // Cloud-only in sbx, so accepted locally and of no effect, as there.
+        let cloud = ["--capture-mode", "all", "--description", "nightly"];
+        t.sbt(&[&["template", "load", f][..], &cloud].concat())
+            .unwrap();
         assert!(t.stdout().ends_with(&format!("Loaded image from {f}\n")));
         assert_eq!(store.list().unwrap(), vec![e]);
+    }
+
+    #[test]
+    fn capture_mode_is_disk_or_all() {
+        let mut t = test_env(&[]);
+        let err = t.sbt_err(&["template", "load", "x.tar", "--capture-mode", "ram"]);
+        assert_eq!(err, "--capture-mode must be disk or all, not \"ram\"");
     }
 
     #[test]

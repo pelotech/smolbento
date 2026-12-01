@@ -51,16 +51,15 @@ smolbento-only:
 
 | Command or flag | Status |
 |---|---|
-| `policy refresh`, `secret import`, `secret set --oauth/--refresh`, `secret rm --all-sandboxes` for a service | Not implemented |
+| `secret set --oauth/--refresh` | Not implemented |
 | `sbxenv.yaml` fields under [Environment files](#environment-files) | Later |
 | `setup ssh --auto-create` (desktop app connections) | Not supported |
 | `mcp auth`, `mcp load`, `mcp unload`; `mcp add --local`, `--dir`, `--client-id`, `--oauth-authorization-server`, `--resource`, `--skip-auth` | Not supported: no MCP gateway |
-| `create/run --profile`, `policy ls --profile`, `template save\|load --capture-mode/--description`, `mcp add --disable-http2/--skip-ssrf-check/--callback-port/--scope/--no-scope` | Not implemented |
+| `mcp add --disable-http2/--skip-ssrf-check/--callback-port/--scope/--no-scope` | Not implemented |
 | `diagnose --upload` | Never: sbx sends the report to Docker support, and smolbento has no support service. Nothing is sent |
 | `tui` | Later |
 | `exec -d`, `--detach-keys` | Not supported (sbx doesn't support `exec -d` either) |
 | `secret set-custom --placeholder` | Not supported: smolvm chooses the placeholder |
-| `secret rm --all-sandboxes` | Not implemented |
 | `policy allow\|deny --protocol` other than `tcp`; `policy log --type filesystem` | Not supported: smolbento has TCP network rules only |
 
 ## Never (Docker Cloud only, exit 2)
@@ -69,6 +68,13 @@ smolbento-only:
 the global `--cloud` flag, and the cloud-only `run`/`create` flags (`--allow-network`, `--image-ref`,
 `--platform`, `--ttl`, `--on-timeout`, `-v/--volume`, `--new`; `env create` and `env run` take
 `--ttl` and `--on-timeout` too).
+
+Governance from a Docker organisation (exit 2): `policy refresh`, `policy profile`, `create/run
+--profile` and `policy ls --profile` fetch or select an organisation's policies, which smolbento has
+none of.
+
+`template save|load --capture-mode/--description` are accepted and do nothing, as in sbx, where they
+take effect only with `--cloud`.
 
 ## Install and setup
 
