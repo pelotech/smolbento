@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.44.1](https://github.com/pelotech/smolbento/compare/v0.44.0...v0.44.1) (2026-12-01)
+
+
+### Chores
+
+* **deps:** pin smolvm 1.38.0 ([#324](https://github.com/pelotech/smolbento/issues/324)) ([a705523](https://github.com/pelotech/smolbento/commit/a705523f66e43ecaeba0596d5c53e7c6e3e5cbe6))
+
 ## [0.44.0](https://github.com/pelotech/smolbento/compare/v0.43.0...v0.44.0) (2026-11-30)
 
 
