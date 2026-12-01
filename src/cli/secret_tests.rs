@@ -1850,6 +1850,9 @@ fn import_all_skips_a_stored_secret_and_force_replaces_it() {
         out.contains("Skipped openai: already stored; --force replaces it"),
         "{out}"
     );
+    t.sbt(&["secret", "import", "--all", "--dry-run"]).unwrap();
+    let out = t.stdout();
+    assert!(out.contains("Would skip openai: already stored"), "{out}");
     t.sbt(&["secret", "import", "openai", "--force"]).unwrap();
     assert_eq!(
         t.ctx.store.get("global/openai").unwrap().as_deref(),

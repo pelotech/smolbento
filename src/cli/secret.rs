@@ -192,26 +192,29 @@ fn set<R: Runner>(
 /// `secret set` would. Each is asked about unless `--all` (which keeps a stored secret) or
 /// `--force` (which replaces it).
 fn import<R: Runner>(ctx: &Ctx<R>, file: &mut SecretsFile, a: SecretImportArgs) -> Result<()> {
-    let names = match &a.service {
-        Some(s) if services::builtin(s).is_none() => bail!(services::unknown(s)),
-        Some(s) => vec![s.as_str()],
-        None => services::builtin_names(),
+    let wanted: Vec<services::Service> = match &a.service {
+        Some(s) => vec![services::builtin(s).with_context(|| services::unknown(s))?],
+        None => (services::builtin_names().into_iter())
+            .filter_map(services::builtin)
+            .collect(),
     };
     // Each service's first variable with a value, as `secret set` reads them.
-    let found: Vec<(String, String, String)> = names
+    let found: Vec<(&str, &str, &str)> = wanted
         .iter()
-        .filter_map(|n| {
-            let svc = services::builtin(n)?;
+        .filter_map(|svc| {
             svc.env_vars.iter().find_map(|var| {
                 let value = ctx.env.get(var).filter(|v| !v.is_empty())?;
-                Some((n.to_string(), var.clone(), value.clone()))
+                Some((svc.name.as_str(), var.as_str(), value.as_str()))
             })
         })
         .collect();
     if found.is_empty() {
-        if let Some(s) = &a.service {
-            let vars = services::builtin(s).map(|v| v.env_vars).unwrap_or_default();
-            bail!("{s}: {} isn't set in this shell", vars.join(" or "));
+        if let [svc] = &wanted[..] {
+            bail!(
+                "{}: {} isn't set in this shell",
+                svc.name,
+                svc.env_vars.join(" or ")
+            );
         }
         writeln!(&ctx.out, "No secrets found in the environment")?;
         return Ok(());
@@ -225,48 +228,43 @@ fn import<R: Runner>(ctx: &Ctx<R>, file: &mut SecretsFile, a: SecretImportArgs) 
     for (service, var, value) in found {
         // Enough to recognise the value, never enough to use it.
         let n = value.chars().count();
-        let tail: String = value.chars().skip(n.saturating_sub(4)).collect();
-        let tail = if n >= 8 {
-            format!("…{tail}")
-        } else {
-            "…".into()
+        let tail = match n {
+            8.. => format!("…{}", value.chars().skip(n - 4).collect::<String>()),
+            _ => "…".into(),
         };
-        let stored = file
-            .secrets
-            .iter()
-            .any(|e| e.service == service && e.scope == global);
-        if a.dry_run {
-            if stored && !a.force {
-                writeln!(&ctx.out, "Would skip {service}: already stored")?;
-            } else {
-                writeln!(&ctx.out, "Would import {service} from {var} ({tail})")?;
-            }
+        let stored = (file.secrets.iter()).any(|e| e.service == service && e.scope == global);
+        if a.all && stored && !a.force {
+            let verb = if a.dry_run { "Would skip" } else { "Skipped" };
+            writeln!(
+                &ctx.out,
+                "{verb} {service}: already stored; --force replaces it"
+            )?;
             continue;
         }
-        let go = match (a.force, stored, a.all) {
-            (true, _, _) => true,
-            (false, true, true) => {
-                writeln!(
-                    &ctx.out,
-                    "Skipped {service}: already stored; --force replaces it"
-                )?;
-                false
-            }
-            (false, true, false) => super::ask(
-                ctx,
-                &format!("Replace the stored {service} secret with {var} ({tail})?"),
-            )?,
-            (false, false, true) => true,
-            (false, false, false) => {
-                super::ask(ctx, &format!("Import {service} from {var} ({tail})?"))?
-            }
+        let already = if stored {
+            ", replacing the stored one"
+        } else {
+            ""
         };
+        if a.dry_run {
+            writeln!(
+                &ctx.out,
+                "Would import {service} from {var} ({tail}){already}"
+            )?;
+            continue;
+        }
+        let go = a.force
+            || a.all
+            || super::ask(
+                ctx,
+                &format!("Import {service} from {var} ({tail}){already}?"),
+            )?;
         if go {
             let src = SecretSource {
-                token: Some(value),
+                token: Some(value.to_string()),
                 ..Default::default()
             };
-            set(ctx, file, &service, src)?;
+            set(ctx, file, service, src)?;
         }
     }
     Ok(())
