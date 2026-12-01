@@ -23,7 +23,7 @@ pub(crate) fn is_docker_hub(host: &str) -> bool {
 }
 
 /// Docker Hub's API answers on `registry-1.docker.io`.
-fn api_host(host: &str) -> &str {
+pub(crate) fn api_host(host: &str) -> &str {
     if is_docker_hub(host) {
         "registry-1.docker.io"
     } else {
@@ -228,25 +228,17 @@ fn unquote(v: &str) -> String {
     out
 }
 
-/// The hosts a sandbox's egress process adds ENTRY's login to: where kit pulls send it
-/// (`trusted_realm`). Docker Hub's API and token hosts, else the registry, and the host of its
-/// `--registry-auth-endpoint`.
-pub fn login_hosts(entry: &RegistryEntry) -> Vec<String> {
+/// ENTRY's token server when it isn't on the registry's own host, as (host, path): where kit
+/// pulls send the login besides the registry (`trusted_realm`). Docker Hub's `auth.docker.io`,
+/// or the host and path of its `--registry-auth-endpoint`.
+pub fn token_server(entry: &RegistryEntry) -> Option<(String, String)> {
     let host = entry.host.as_str();
-    let mut hosts = vec![api_host(host).to_string()];
     if is_docker_hub(host) {
-        hosts.push("auth.docker.io".into());
+        return Some(("auth.docker.io".into(), "/token".into()));
     }
-    let endpoint = entry
-        .auth_endpoint
-        .as_deref()
-        .and_then(|e| Url::parse(e).ok());
-    if let Some(h) = endpoint.as_ref().and_then(Url::host_str)
-        && !hosts.iter().any(|x| x == h)
-    {
-        hosts.push(h.to_string());
-    }
-    hosts
+    let url = Url::parse(entry.auth_endpoint.as_deref()?).ok()?;
+    let server = url.host_str()?;
+    (server != host).then(|| (server.to_string(), url.path().to_string()))
 }
 
 /// ENTRY's login as an `Authorization` value: Basic, with the user name kit pulls use.
@@ -386,19 +378,25 @@ mod tests {
     }
 
     #[test]
-    fn login_hosts_of_docker_hub_ghcr_and_an_endpoint() {
+    fn token_server_of_docker_hub_ghcr_and_an_endpoint() {
+        let ts = |e: RegistryEntry| token_server(&e);
         assert_eq!(
-            login_hosts(&entry("docker.io", Some("me"), None)),
-            ["registry-1.docker.io", "auth.docker.io"]
+            ts(entry("docker.io", Some("me"), None)),
+            Some(("auth.docker.io".into(), "/token".into()))
         );
-        assert_eq!(login_hosts(&entry("ghcr.io", None, None)), ["ghcr.io"]);
+        assert_eq!(ts(entry("ghcr.io", None, None)), None);
         assert_eq!(
-            login_hosts(&entry("reg.corp", None, Some("https://login.corp/token"))),
-            ["reg.corp", "login.corp"]
+            ts(entry(
+                "reg.corp",
+                None,
+                Some("https://login.corp/jwt/auth?x=1")
+            )),
+            Some(("login.corp".into(), "/jwt/auth".into()))
         );
+        // On the registry's own host: the registry binding covers it already.
         assert_eq!(
-            login_hosts(&entry("reg.corp", None, Some("https://reg.corp/token"))),
-            ["reg.corp"]
+            ts(entry("reg.corp", None, Some("https://reg.corp/token"))),
+            None
         );
     }
 

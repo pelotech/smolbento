@@ -2987,7 +2987,7 @@ dependencies = [
 [[package]]
 name = "smolvm-credentials"
 version = "1.38.0"
-source = "git+https://github.com/josmo/smolvm?tag=bento-v1.38.0-hookf466e18e#cd3edd27685b01644a6a8dec8d734fad8e8047c9"
+source = "git+https://github.com/josmo/smolvm?tag=bento-v1.38.0-hook36978996#38bdb180a6af36d537139c009350f5655b248467"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -3015,7 +3015,7 @@ dependencies = [
 [[package]]
 name = "smolvm-protocol"
 version = "1.38.0"
-source = "git+https://github.com/josmo/smolvm?tag=bento-v1.38.0-hookf466e18e#cd3edd27685b01644a6a8dec8d734fad8e8047c9"
+source = "git+https://github.com/josmo/smolvm?tag=bento-v1.38.0-hook36978996#38bdb180a6af36d537139c009350f5655b248467"
 dependencies = [
  "base64 0.22.1",
  "serde",

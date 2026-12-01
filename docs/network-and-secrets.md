@@ -355,9 +355,11 @@ Registry logins appear only in plain `bento secret ls`, not with `-g`, `--sandbo
 filter.
 
 In sandboxes (`--all-sandboxes`, `--sandbox`, or an environment file's `registries`): the sandbox's
-egress process adds `Authorization: Basic` with the login to requests to the registry (Docker
-Hub: `registry-1.docker.io` and `auth.docker.io`, or your `--registry-auth-endpoint`'s host) that
-carry no `Authorization` header. A client asks the registry's token server without one, so it
+egress process adds `Authorization: Basic` with the login to requests that carry no
+`Authorization` header: on every path of the registry, and on a token server on another host only
+at its token URL (`auth.docker.io/token` for Docker Hub, or your `--registry-auth-endpoint`). So a
+login for `registry.gitlab.com` with `--registry-auth-endpoint https://gitlab.com/jwt/auth` never
+reaches the rest of `gitlab.com`. A client asks the registry's token server without one, so it
 gets a token for your login; the token it then sends is left alone, as is a login the sandbox
 makes itself. Nothing is added to the sandbox's environment.
 
