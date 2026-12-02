@@ -13,7 +13,7 @@ fn start_applies_network_then_starts_with_env_then_setup() {
         "machine update -n sbx-claude-myrepo --net --reset-allow-list"
     );
     assert_eq!(lines[2], "machine start -n sbx-claude-myrepo --branchable");
-    assert!(lines[3].ends_with(&hosts_cmd()), "{lines:#?}");
+    assert!(lines[3].ends_with(&start_cmd()), "{lines:#?}");
     assert!(lines[4].ends_with(&bridge::remove_cmd()), "{lines:#?}");
     assert!(lines[5].contains("exec dockerd"), "{lines:#?}");
     assert!(lines[6].contains("/_ping"), "{lines:#?}");
@@ -38,7 +38,7 @@ fn a_read_only_etc_hosts_warns_and_the_start_goes_on() {
     let fake = FakeRunner::new();
     fake.ok(&["machine", "status"], &stopped());
     fake.fail(
-        &root_sh("sbx-claude-myrepo", &hosts_cmd()),
+        &root_sh("sbx-claude-myrepo", &start_cmd()),
         "EXEC_FAILED",
         "Read-only file system",
     );
@@ -289,7 +289,7 @@ fn create_runs_kit_steps_in_lifecycle_order() {
     assert_eq!(*dropped.borrow(), vec!["r-npm".to_string()]);
     let lines = vm.runner().call_lines();
     let start = position(&lines, "start", |l| l.starts_with("machine start"));
-    let hosts = position(&lines, "hosts", |l| l.ends_with(&hosts_cmd()));
+    let hosts = position(&lines, "hosts", |l| l.ends_with(&start_cmd()));
     let install1 = position(&lines, "install 1", |l| {
         *l == exec_line("root", "echo install-1")
     });
@@ -424,7 +424,7 @@ fn install_only_credentials_restart_the_machine_without_them() {
     assert!(
         lines[restart..files]
             .iter()
-            .any(|l| l.ends_with(&hosts_cmd())),
+            .any(|l| l.ends_with(&start_cmd())),
         "setup runs again: {lines:#?}"
     );
     assert_eq!(

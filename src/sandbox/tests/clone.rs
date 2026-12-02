@@ -30,7 +30,7 @@ fn starts_install_the_bridge_shims_or_remove_ours() {
         // Right after the hosts step: the install, or without the bridge the removal.
         let hosts = lines
             .iter()
-            .position(|l| l.ends_with(&hosts_cmd()))
+            .position(|l| l.ends_with(&start_cmd()))
             .unwrap();
         let expected = if bridged { &install } else { &remove };
         assert_eq!(&lines[hosts + 1], expected, "{lines:#?}");
@@ -322,7 +322,7 @@ fn a_plain_start_runs_the_startup_hooks_in_one_blocking_exec() {
     .unwrap();
     let lines = vm.runner().call_lines();
     assert_eq!(lines.len(), 5, "{lines:#?}");
-    assert!(lines[2].ends_with(&hosts_cmd()), "{lines:#?}");
+    assert!(lines[2].ends_with(&start_cmd()), "{lines:#?}");
     assert!(lines[3].ends_with(&bridge::remove_cmd()), "{lines:#?}");
     // Without kits (no runner), it only releases the workload (none here).
     assert_eq!(
