@@ -61,7 +61,7 @@ smolbento-only:
 | `exec -d`, `--detach-keys` | Not supported (sbx doesn't support `exec -d` either) |
 | `secret set-custom\|ls\|rm --placeholder` | Not supported: smolvm chooses the placeholder |
 | `template load --cpus/--memory-mib`, `secret set-custom --name/--format` | Accepted, no effect: in sbx they need `--cloud` |
-| `policy check http`, `template prune`, `secret set-custom --header`, `create/run --page-size`, `mcp inspect --sandbox`, `mcp rm --registration-only/--sandbox` | Not implemented (new in sbx 0.55; unrecognized) |
+| `create/run --page-size`, `mcp inspect --sandbox`, `mcp rm --registration-only/--sandbox` | Not implemented (new in sbx 0.55; unrecognized) |
 | `policy allow\|deny --protocol` other than `tcp`; `policy log --type filesystem` | Not supported: smolbento has TCP network rules only |
 
 ## Never (Docker Cloud only, exit 2)
