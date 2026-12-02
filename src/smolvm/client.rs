@@ -63,6 +63,9 @@ pub struct Credential {
     pub hosts: Vec<String>,
     /// smolvm sets this header to the value itself (`:set-header=`), for inject-only credentials.
     pub set_header: Option<String>,
+    /// The only request headers its placeholder is swapped in (hosted egress; smolvm's
+    /// `--credential` can't say it). Empty: any.
+    pub headers: Vec<String>,
 }
 
 impl Credential {
@@ -300,6 +303,12 @@ impl<R: Runner> Smolvm<R> {
 
     pub fn list(&self) -> Result<Vec<Machine>> {
         machines(&self.call(args(&["machine", "ls", "--json"]))?)
+    }
+
+    /// The directory holding machine `name`'s disks.
+    pub fn data_dir(&self, name: &str) -> Result<PathBuf> {
+        let out = self.call(args(&["machine", "data-dir", "--name", name]))?;
+        Ok(PathBuf::from(out.stdout.trim()))
     }
 
     /// `None` when the machine doesn't exist.
@@ -786,11 +795,13 @@ mod tests {
             Credential {
                 env_var: "GH_TOKEN".into(),
                 hosts: vec!["github.com".into(), "api.github.com".into()],
+                headers: Vec::new(),
                 set_header: None,
             },
             Credential {
                 env_var: "X_KEY".into(),
                 hosts: vec!["x.example".into()],
+                headers: Vec::new(),
                 set_header: Some("X-Api-Key".into()),
             },
         ];
@@ -905,6 +916,7 @@ mod tests {
             credentials: vec![Credential {
                 env_var: "SBX_KIT_X".into(),
                 hosts: vec!["api.x.com".into()],
+                headers: Vec::new(),
                 set_header: Some("authorization".into()),
             }],
             ..Default::default()

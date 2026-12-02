@@ -61,7 +61,7 @@ smolbento-only:
 | `exec -d`, `--detach-keys` | Not supported (sbx doesn't support `exec -d` either) |
 | `secret set-custom\|ls\|rm --placeholder` | Not supported: smolvm chooses the placeholder |
 | `template load --cpus/--memory-mib`, `secret set-custom --name/--format` | Accepted, no effect: in sbx they need `--cloud` |
-| `policy check http`, `template prune`, `secret set-custom --header`, `create/run --page-size`, `mcp inspect --sandbox`, `mcp rm --registration-only/--sandbox` | Not implemented (new in sbx 0.55; unrecognized) |
+| `create/run --page-size`, `mcp inspect --sandbox`, `mcp rm --registration-only/--sandbox` | Not implemented (new in sbx 0.55; unrecognized) |
 | `policy allow\|deny --protocol` other than `tcp`; `policy log --type filesystem` | Not supported: smolbento has TCP network rules only |
 
 ## Never (Docker Cloud only, exit 2)
@@ -87,7 +87,10 @@ take effect only with `--cloud`.
 | `reset` | Resets to a freshly installed state: stops and deletes sandboxes, clears the image cache, policy, the managed SSH config, secrets (unless `--preserve-secrets`), and all state, cache and config directories; also signs out, stops the daemon and clears Gordon's history | Same: sandboxes (and smolbento's leftovers in smolvm's default location, never machines without its labels), `~/.smolbento` (smolvm's state, images and the downloaded smolvm), the SSH config block, background services, and smolbento's config, cache and data directories (kit host-mount directories included). No sign-out, daemon or Gordon |
 | `settings ls` | `KEY VALUE TYPE SOURCE RESTART DESCRIPTION`, sorted, cells cut; `--no-trunc` prints a block per setting | Same. `RESTART` is always empty (no daemon); `TYPE` is `bool` or `string` |
 | `diagnose --format github-issue` | A Markdown report for a GitHub issue: OS, architecture, `DS Version`, a `Check \| Status \| Message` table, and the JSON in a `<details>` block | Same shape over smolbento's checks, with `smolbento Version`. Statuses are `✓` and `✗` (`✗` wasn't measured in sbx). Messages are the ones `bento diagnose` prints, paths included: read it before posting |
-| `df` | Disk usage of images, containers and volumes | Not implemented (`unrecognized subcommand`) |
+| `df` | Disk usage of images, containers, volumes and the kit registry cache | Images are saved templates (active: a sandbox was made from it), containers are sandboxes (active: running; a stopped one's disks are reclaimable), and the kit cache; no volumes row. `--json` has `summaries` only |
+| `template prune` | Removes unused untagged images; `--all` also tagged ones | Every template is tagged, so only `--all` removes anything: the templates no sandbox was made from. smolvm's own image cache isn't pruned |
+| `policy check http` | The network check, then method, path and query rules | Same, through the matcher a hosted sandbox's egress process uses. The block's first line is `METHOD URL` with the port |
+| `secret set-custom --header` | The headers the proxy puts the secret in; default: `secret.custom.defaultHeaders` (`Authorization`, `X-Api-Key`, …) | The only headers its placeholder is swapped in; without `--header`, any header (no default list). Not enforced with `network.egress=smolvm` |
 | Command aliases | `ls`, `rm`/`delete`, `secret ls`/`rm`/`delete`/`unset`, `settings ls`, `template ls`/`list`, `template rm`/`remove`/`delete`, `policy ls`/`list`, `policy rm`/`remove`/`delete`, `mcp rm`/`remove`/`delete` | Implemented. `volume` aliases come with that command |
 
 ## Usage

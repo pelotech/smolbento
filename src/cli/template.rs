@@ -6,7 +6,8 @@ use anyhow::{Context, Result, bail};
 use serde::Serialize;
 
 use super::args::{
-    TemplateCmd, TemplateLoadArgs, TemplateLsArgs, TemplateRmArgs, TemplateSaveArgs,
+    TemplateCmd, TemplateLoadArgs, TemplateLsArgs, TemplatePruneArgs, TemplateRmArgs,
+    TemplateSaveArgs,
 };
 use super::lifecycle::stop_sandbox;
 use super::ls::age;
@@ -27,6 +28,7 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, cmd: TemplateCmd) -> Result<i32> {
         TemplateCmd::Ls(a) => ls(ctx, &a).map(|()| 0),
         TemplateCmd::Rm(a) => rm(ctx, &a).map(|()| 0),
         TemplateCmd::Load(a) => load(ctx, &a).map(|()| 0),
+        TemplateCmd::Prune(a) => prune(ctx, &a).map(|()| 0),
     }
 }
 
@@ -69,10 +71,7 @@ fn ls<R: Runner>(ctx: &Ctx<R>, a: &TemplateLsArgs) -> Result<()> {
         }
         let mut lines = Vec::new();
         for e in &all {
-            let created = humantime::parse_rfc3339(&e.created_at)
-                .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map_or_else(String::new, |d| age(ctx.now - d.as_secs() as i64));
+            let created = created(e).map_or_else(String::new, |t| age(ctx.now - t));
             let id = if a.no_trunc {
                 e.digest_ref()
             } else {
@@ -130,6 +129,90 @@ fn rm<R: Runner>(ctx: &Ctx<R>, a: &TemplateRmArgs) -> Result<()> {
     match a.output.structured(&doc)? {
         Some(text) => write!(out, "{text}")?,
         None => writeln!(out, "Removed template {}", a.name)?,
+    }
+    Ok(())
+}
+
+/// When `e` was saved, in Unix seconds.
+fn created(e: &Entry) -> Option<i64> {
+    let t = humantime::parse_rfc3339(&e.created_at).ok()?;
+    Some(t.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64)
+}
+
+/// `template prune`: with `--all`, the templates no sandbox was made from (sbx's default takes
+/// untagged images, and every template has a tag).
+fn prune<R: Runner>(ctx: &Ctx<R>, a: &TemplatePruneArgs) -> Result<()> {
+    let cutoff = super::lifecycle::cutoff(&a.filter, ctx.now)?;
+    let store = Store::new(&ctx.paths);
+    // Failing to list sandboxes fails the prune: a template in use must never go.
+    let used: Vec<String> = (sandbox::list(&ctx.vm)?.into_iter())
+        .filter_map(|s| s.meta.rec.template)
+        .collect();
+    let gone: Vec<_> = (store.list()?.into_iter())
+        .filter(|e| a.all && !used.contains(&e.full()))
+        .filter(|e| cutoff.is_none_or(|c| created(e).is_some_and(|t| t < c)))
+        .collect();
+    let mut out = &ctx.out;
+    if a.dry_run {
+        #[derive(serde::Serialize)]
+        struct Candidate {
+            created_at: String,
+            id: String,
+            name: String,
+        }
+        let candidates: Vec<Candidate> = (gone.iter())
+            .map(|e| Candidate {
+                created_at: e.created_at.clone(),
+                id: e.digest_ref(),
+                name: e.full(),
+            })
+            .collect();
+        match a
+            .output
+            .structured(&serde_json::json!({ "candidates": candidates }))?
+        {
+            Some(text) => write!(out, "{text}")?,
+            None => {
+                let lines = (gone.iter())
+                    .map(|e| {
+                        let ago = created(e).map_or_else(String::new, |t| age(ctx.now - t));
+                        vec![e.full(), e.id.clone(), ago]
+                    })
+                    .collect();
+                write!(out, "{}", table(&["IMAGE", "IMAGE ID", "CREATED"], lines))?;
+            }
+        }
+        return Ok(());
+    }
+    if gone.is_empty() {
+        return Ok(());
+    }
+    let q = format!(
+        "Remove {} unused templates? This cannot be undone.",
+        gone.len()
+    );
+    confirm_or(
+        ctx,
+        &q,
+        a.force,
+        "stdin is not a terminal; pass --force to skip the confirmation\n  try: bento template prune --force",
+    )?;
+    let mut done = Vec::new();
+    for e in &gone {
+        store.remove(e)?;
+        done.push(Done {
+            action: "removed".into(),
+            resource: "template",
+            name: e.full(),
+        });
+    }
+    match a.output.structured(&done)? {
+        Some(text) => write!(out, "{text}")?,
+        None => {
+            for d in &done {
+                writeln!(out, "Removed template {}", d.name)?;
+            }
+        }
     }
     Ok(())
 }
@@ -516,6 +599,44 @@ mod tests {
         let mut t = test_env(&[]);
         let err = t.sbt_err(&["template", "load", "x.tar", "--capture-mode", "ram"]);
         assert_eq!(err, "--capture-mode must be disk or all, not \"ram\"");
+    }
+
+    /// Templates are always tagged, so only `--all` prunes: the ones no sandbox was made from.
+    #[test]
+    fn prune_all_removes_the_templates_no_sandbox_uses() {
+        let mut t = test_env(&[]);
+        let used = with_template(&t, "t:v1");
+        with_template(&t, "u:v1");
+        t.sandboxes(&[("a1", "stopped", &[("sbx.template", &used.full())])]);
+        let store = Store::new(&t.ctx.paths);
+        t.sbt(&["template", "prune", "-f"]).unwrap();
+        assert_eq!(store.list().unwrap().len(), 2, "untagged only: none here");
+        t.stdout();
+        t.sbt(&["template", "prune", "--all", "--dry-run"]).unwrap();
+        let out = t.stdout();
+        assert!(out.starts_with("IMAGE"), "{out}");
+        assert!(
+            out.contains("docker.io/library/u:v1") && !out.contains("t:v1"),
+            "{out}"
+        );
+        assert_eq!(store.list().unwrap().len(), 2, "a dry run removes nothing");
+        // Created in 1970: an until= after that still matches, one before doesn't.
+        t.sbt(&[
+            "template",
+            "prune",
+            "--all",
+            "-f",
+            "--filter",
+            "until=1970-01-01T00:00:00Z",
+        ])
+        .unwrap();
+        assert_eq!(store.list().unwrap().len(), 2);
+        t.sbt(&["template", "prune", "--all", "-f"]).unwrap();
+        assert_eq!(store.list().unwrap(), vec![used]);
+        assert!(
+            t.stdout()
+                .contains("Removed template docker.io/library/u:v1")
+        );
     }
 
     #[test]

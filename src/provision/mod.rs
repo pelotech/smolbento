@@ -54,6 +54,7 @@ pub fn credentials(secrets: &SecretsFile, services: &[String]) -> Result<Vec<Cre
             out.push(Credential {
                 env_var: var.clone(),
                 hosts: s.hosts.clone(),
+                headers: s.headers.clone(),
                 ..Default::default()
             });
         }
@@ -523,6 +524,8 @@ pub fn prepare_create<R: Runner>(
             &req.name,
             &req.credentials,
         )?);
+    } else if let Some(note) = header_note(&req.credentials) {
+        crate::warning!("{note}");
     }
     Ok((added, first_start))
 }
@@ -554,6 +557,21 @@ fn bind_user_secrets(req: &mut CreateRequest, secrets: &SecretsFile) -> Result<(
     req.rec.credential_env.dedup();
     req.rec.secrets = services;
     Ok(())
+}
+
+/// smolvm's `--credential` can't limit a placeholder to some headers: say which custom secrets go
+/// without their `set-custom --header` on a `network.egress=smolvm` sandbox.
+fn header_note(credentials: &[Credential]) -> Option<String> {
+    let vars: Vec<&str> = (credentials.iter())
+        .filter(|c| !c.headers.is_empty())
+        .map(|c| c.env_var.as_str())
+        .collect();
+    (!vars.is_empty()).then(|| {
+        format!(
+            "{}: --header isn't enforced with network.egress=smolvm; the secret is swapped in any header",
+            vars.join(", ")
+        )
+    })
 }
 
 /// Adds the `--static-mcp` attachment: its hosts' allow rules, its credentials and its

@@ -71,8 +71,8 @@
                 "russh-util-0.52.0" = "sha256-4972RiU0ayW6snBUsJ2ju3yR9dwsGBeaKwOWsJrmprA=";
                 "pageant-0.2.5" = "sha256-4972RiU0ayW6snBUsJ2ju3yR9dwsGBeaKwOWsJrmprA=";
                 # Temporary: smolvm crates from a tag on the smolvm fork until smolvm-credentials is on crates.io.
-                "smolvm-credentials-1.38.0" = "sha256-OVp+WU03DsnBQHX3KR4TNhd33X85LBR1Euxp4cKdQwI=";
-                "smolvm-protocol-1.38.0" = "sha256-OVp+WU03DsnBQHX3KR4TNhd33X85LBR1Euxp4cKdQwI=";
+                "smolvm-credentials-1.38.0" = "sha256-SCxIj0Vw2x1vfpAM7dtapR5CH4X99ngOsxscL+DTKbA=";
+                "smolvm-protocol-1.38.0" = "sha256-SCxIj0Vw2x1vfpAM7dtapR5CH4X99ngOsxscL+DTKbA=";
               };
             };
             # Some unit tests read host facts (memory, free ports) the build sandbox hides; CI runs them.

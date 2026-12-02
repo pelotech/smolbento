@@ -1984,3 +1984,45 @@ fn set_custom_takes_sbxs_cloud_only_flags() {
     assert_eq!(f.custom.len(), 1);
     assert_eq!(f.custom[0].env, "ONE_KEY");
 }
+
+#[test]
+fn set_custom_header_names_where_the_secret_goes() {
+    let mut t = test_env(&[]);
+    let custom = |t: &TestEnv| {
+        SecretsFile::load(&t.ctx.paths).unwrap().custom[0]
+            .headers
+            .clone()
+    };
+    let base = [
+        "secret",
+        "set-custom",
+        "--host",
+        "api.one.com",
+        "--env",
+        "ONE_KEY",
+        "-t",
+        "v",
+    ];
+    t.sbt(
+        &[
+            &base[..],
+            &["--header", "X-Api-Key", "--header", "authorization"],
+        ]
+        .concat(),
+    )
+    .unwrap();
+    assert_eq!(custom(&t), ["x-api-key", "authorization"]);
+    // As in sbx: setting it again without --header keeps its headers.
+    t.sbt(&base).unwrap();
+    assert_eq!(custom(&t), ["x-api-key", "authorization"]);
+    let err = t.sbt_err(&[&base[..], &["--header", "x key"]].concat());
+    assert!(err.contains("--header"), "{err}");
+    let err = t.sbt_err(&[&base[..], &["--header", "Host"]].concat());
+    assert!(err.contains("host"), "{err}");
+    let creds = crate::provision::credentials(
+        &SecretsFile::load(&t.ctx.paths).unwrap(),
+        &["one-key".to_string()],
+    )
+    .unwrap();
+    assert_eq!(creds[0].headers, ["x-api-key", "authorization"]);
+}

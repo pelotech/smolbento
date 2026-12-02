@@ -84,8 +84,9 @@ network --id`), `--json` the same rules as `{"rules": [...]}`, and `-q` only the
 - `policy check network --protocol udp HOST:PORT` checks a UDP destination. Which UDP each egress
   mode sends: [Hosted egress](#hosted-egress).
 - `--method`, `--path` and `--query` on `policy allow|deny` bound a rule to some requests. Hosted
-  sandboxes enforce them per request: see [Request rules](#request-rules). `policy check` gives
-  the connection's verdict; `policy ls --wide` shows the request rules.
+  sandboxes enforce them per request: see [Request rules](#request-rules). `policy check network`
+  gives the connection's verdict, and `policy check http [--method POST] URL` adds the request
+  rules' (as a hosted sandbox meets them); `policy ls --wide` shows the request rules.
 - `policy rm network --resource HOST --method GET --path '/v1/**'` removes the host from the rule
   with those methods and that path only.
 
@@ -157,6 +158,10 @@ bento secret rm github
   accepted, since smolvm has no public suffix list. It warns about a name that doesn't resolve, and
   the create fails while one doesn't resolve. Removing a custom service's last secret removes the
   service too.
+- `set-custom --header X-Api-Key` (repeatable) swaps its placeholder only in those request
+  headers; in any other one a hosted sandbox's egress process refuses the request (403). Set again
+  without `--header`, a custom secret keeps the headers it has. With `network.egress=smolvm` it
+  isn't enforced, and a create warns.
 - A `--command` source runs in a fresh temporary directory, so use an absolute path or a command on
   `PATH` for helper scripts.
 - Built-in services: `anthropic`, `claude` (Claude Code's `claude setup-token` token), `cursor`,

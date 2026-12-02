@@ -16,6 +16,7 @@ Commands:
   stop        Stop sandboxes, keeping their state
   rm          Remove sandboxes [aliases: remove, delete]
   prune       Remove stopped sandboxes
+  df          Disk usage of templates, sandboxes and the kit cache
   reset       Reset smolbento to a fresh install: removes every sandbox, settings, policy, templates, kits, skills and secrets
   cp          Copy files between the host and a sandbox
   fork        Copy a running sandbox (memory, processes, disk) for parallel attempts

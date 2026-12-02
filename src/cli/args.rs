@@ -80,6 +80,8 @@ pub enum Cmd {
     Rm(RmArgs),
     /// Remove stopped sandboxes
     Prune(PruneArgs),
+    /// Disk usage of templates, sandboxes and the kit cache
+    Df(DfArgs),
     /// Reset smolbento to a fresh install: removes every sandbox, settings, policy, templates,
     /// kits, skills and secrets
     Reset(ResetArgs),
@@ -701,4 +703,10 @@ mod tests {
         parse(&["mcp", "rm", "-f", "linear"]);
         parse(&["skills", "import", "-v"]);
     }
+}
+
+#[derive(Debug, Args)]
+pub struct DfArgs {
+    #[command(flatten)]
+    pub output: OutputArgs,
 }

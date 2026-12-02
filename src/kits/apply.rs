@@ -707,6 +707,7 @@ fn bind_credential(
         None => req.credentials.push(Credential {
             env_var: env.clone(),
             hosts: hosts.clone(),
+            headers: Vec::new(),
             set_header,
         }),
     }

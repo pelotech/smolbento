@@ -737,6 +737,7 @@ mod tests {
         let creds = [Credential {
             env_var: "GH_TOKEN".into(),
             hosts: vec!["api.github.com".into()],
+            headers: Vec::new(),
             set_header: None,
         }];
         let label = egress::prepare(&t.ctx.paths, "a", &creds).unwrap().label;

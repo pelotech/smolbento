@@ -453,6 +453,8 @@ bento template ls
 bento template rm myimage:v1
 # import a file made with --output
 bento template load myimage.tar
+# the templates no sandbox was made from (--dry-run lists them; --filter until=168h)
+bento template prune --all
 ```
 
 - The sandbox must be stopped to save it.

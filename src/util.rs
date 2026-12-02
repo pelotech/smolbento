@@ -218,3 +218,64 @@ mod tests {
         );
     }
 }
+
+/// Bytes `path` takes on disk, everything under it included: allocated blocks, so a sparse disk
+/// image counts what it holds, not its size. Links aren't followed; what can't be read counts 0.
+pub fn disk_usage(path: &std::path::Path) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return 0;
+    };
+    let own = meta.blocks() * 512;
+    if !meta.is_dir() {
+        return own;
+    }
+    let entries = std::fs::read_dir(path).into_iter().flatten().flatten();
+    own + entries.map(|e| disk_usage(&e.path())).sum::<u64>()
+}
+
+/// `n` bytes as Docker (and sbx) print them: decimal units, four significant digits (`5.929GB`,
+/// `817MB`, `0B`).
+pub fn human_bytes(n: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "kB", "MB", "GB", "TB"];
+    let (mut v, mut unit) = (n as f64, 0);
+    while v >= 1000.0 && unit < UNITS.len() - 1 {
+        v /= 1000.0;
+        unit += 1;
+    }
+    let digits = if v >= 100.0 {
+        1
+    } else if v >= 10.0 {
+        2
+    } else {
+        3
+    };
+    let text = format!("{v:.digits$}");
+    let text = if text.contains('.') {
+        text.trim_end_matches('0').trim_end_matches('.')
+    } else {
+        &text
+    };
+    format!("{text}{}", UNITS[unit])
+}
+
+#[cfg(test)]
+mod size_tests {
+    #[test]
+    fn human_bytes_as_docker() {
+        assert_eq!(super::human_bytes(0), "0B");
+        assert_eq!(super::human_bytes(999), "999B");
+        assert_eq!(super::human_bytes(817_000_000), "817MB");
+        assert_eq!(super::human_bytes(5_928_946_740), "5.929GB");
+        assert_eq!(super::human_bytes(5_964_000), "5.964MB");
+    }
+
+    #[test]
+    fn disk_usage_sums_a_tree() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("sub")).unwrap();
+        std::fs::write(d.path().join("sub/f"), vec![1u8; 10_000]).unwrap();
+        assert!(super::disk_usage(d.path()) >= 10_000);
+        assert_eq!(super::disk_usage(&d.path().join("missing")), 0);
+    }
+}

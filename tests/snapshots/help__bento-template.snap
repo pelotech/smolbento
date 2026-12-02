@@ -7,11 +7,12 @@ Save sandboxes as templates and manage them
 Usage: bento template [OPTIONS] <COMMAND>
 
 Commands:
-  save  Save a snapshot of the sandbox as a template
-  ls    List templates [alias: list]
-  rm    Remove a template [aliases: remove, delete]
-  load  Load a template from a file made by `template save --output`
-  help  Print this message or the help of the given subcommand(s)
+  save   Save a snapshot of the sandbox as a template
+  ls     List templates [alias: list]
+  rm     Remove a template [aliases: remove, delete]
+  load   Load a template from a file made by `template save --output`
+  prune  Remove templates no sandbox was made from (with --all; templates are always tagged)
+  help   Print this message or the help of the given subcommand(s)
 
 Options:
   -D, --debug

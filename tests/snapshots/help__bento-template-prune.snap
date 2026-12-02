@@ -1,0 +1,37 @@
+---
+source: tests/help.rs
+expression: help(&path)
+---
+Remove templates no sandbox was made from (with --all; templates are always tagged)
+
+Usage: bento template prune [OPTIONS]
+
+Options:
+  -a, --all
+          Also remove unused tagged templates (every template is tagged, so without it nothing goes)
+
+  -D, --debug
+          Enable debug logging: each smolvm call, and SMOLBENTO_LOG at info unless set
+
+      --dry-run
+          List what would be removed, and remove nothing
+
+      --filter <FILTER>
+          Filter: until=<timestamp|duration> (created before it)
+
+      --no-input
+          Never prompt; commands that need an answer fail with the command to run instead
+
+  -f, --force
+          Don't ask for confirmation
+
+      --format <FORMAT>
+          Output format: table, json or yaml
+
+          [possible values: table, json, yaml]
+
+      --json
+          Output in JSON format
+
+  -h, --help
+          Print help

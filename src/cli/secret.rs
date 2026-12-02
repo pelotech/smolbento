@@ -83,13 +83,21 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, cmd: SecretCmd) -> Result<i32> {
             if !cfg!(test) {
                 warn_unresolved(&hosts);
             }
+            let mut headers = custom_headers(&a.headers)?;
             let name = a.env.to_ascii_lowercase().replace('_', "-");
             let _lock = ready(ctx, &mut file, &name, &mut a.source)?;
+            // As in sbx: set again without --header, it keeps the headers it has.
+            if let Some(old) = file.custom.iter().find(|c| c.name == name)
+                && headers.is_empty()
+            {
+                headers = old.headers.clone();
+            }
             file.custom.retain(|c| c.name != name);
             file.custom.push(CustomService {
                 name: name.clone(),
                 env: a.env.clone(),
                 hosts,
+                headers,
             });
             set(ctx, &mut file, &name, a.source)?;
         }
@@ -155,6 +163,28 @@ fn check_env_name(env: &str) -> Result<()> {
 
 /// `--host`s of `secret set-custom`, trimmed, lowercased and deduped. smolvm takes them as
 /// `--credential NAME=ENV@HOST,…` and `--allow-host`, so each must be a plain DNS host name.
+/// `set-custom --header`s, lowercased, each one checked by smolvm's own rule for a binding's
+/// headers (the egress process would refuse to start on one it rejects).
+fn custom_headers(raw: &[String]) -> Result<Vec<String>> {
+    raw.iter()
+        .map(|h| {
+            let h = h.trim().to_ascii_lowercase();
+            let one: egress_front::CredentialPolicy = serde_json::from_value(serde_json::json!({
+                "credentials": [{
+                    "name": "check",
+                    "environment_variable": "CHECK",
+                    "allowed_hosts": ["example.com"],
+                    "headers": [h],
+                }]
+            }))?;
+            if one.validate(None).is_err() {
+                bail!("--header {h:?} must name an ordinary request header, such as X-Api-Key");
+            }
+            Ok(h)
+        })
+        .collect()
+}
+
 fn custom_hosts(raw: &[String]) -> Result<Vec<String>> {
     let mut hosts: Vec<String> = Vec::new();
     for r in raw {

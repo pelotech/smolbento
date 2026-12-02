@@ -7,8 +7,8 @@ use std::io::Write;
 mod ls;
 
 use super::{
-    ApprovalCmd, CheckArgs, CheckKind, Ctx, PolicyCmd, PolicyRmArgs, PolicyRmKind, RuleArgs,
-    RuleKind, Unsupported, confirm, table,
+    ApprovalCmd, CheckArgs, CheckHttpArgs, CheckKind, Ctx, PolicyCmd, PolicyRmArgs, PolicyRmKind,
+    RuleArgs, RuleKind, Unsupported, confirm, table,
 };
 use crate::egress::request_rules;
 use crate::policy::log;
@@ -108,6 +108,9 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, cmd: PolicyCmd) -> Result<i32> {
         PolicyCmd::Check {
             kind: CheckKind::Network(a),
         } => return check(ctx, &policy, &a),
+        PolicyCmd::Check {
+            kind: CheckKind::Http(a),
+        } => return check_http(ctx, &policy, &a),
         PolicyCmd::Reset { .. } => {
             policy.reset();
             policy.save(&ctx.paths)?;
@@ -714,6 +717,8 @@ struct CheckDoc<'a> {
     target: &'a str,
     #[serde(rename = "type")]
     kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    method: Option<&'a str>,
 }
 
 /// smolbento has no organization policy: never active.
@@ -779,31 +784,111 @@ fn check<R: Runner>(ctx: &Ctx<R>, policy: &Policy, a: &CheckArgs) -> Result<i32>
         }
     };
     let target = check_target(&a.target)?;
-    let found = (a.sandbox.as_deref()).and_then(|n| sandbox::find(&ctx.vm, n).ok().flatten());
+    let v = network_verdict(ctx, policy, a.sandbox.as_deref(), udp, &target);
+    let c = Checked {
+        scope: a.sandbox.as_deref(),
+        udp,
+        resource: &target,
+        target: &target,
+        kind: "network",
+        method: None,
+    };
+    report(ctx, &c, &v, a.verbose, &a.output)
+}
+
+/// `policy check http`: the network check for the URL's `host:port`, then the request rules a
+/// hosted sandbox's egress process applies (the same matcher).
+fn check_http<R: Runner>(ctx: &Ctx<R>, policy: &Policy, a: &CheckHttpArgs) -> Result<i32> {
+    let url = reqwest::Url::parse(&a.url)
+        .ok()
+        .filter(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some())
+        .with_context(|| format!("URL must be an absolute HTTP or HTTPS URL, not {:?}", a.url))?;
+    let target = check_target(&a.url)?;
+    let method = a.method.to_ascii_uppercase();
+    let path = match url.query() {
+        Some(q) => format!("{}?{q}", url.path()),
+        None => url.path().to_string(),
+    };
+    let scope = a.sandbox.as_deref();
+    let mut v = network_verdict(ctx, policy, scope, false, &target);
+    if v.allowed {
+        let rules = crate::egress::request_rules::request_policy(policy, scope.unwrap_or(""));
+        let host = url.host_str().unwrap_or_default();
+        let port = url.port_or_known_default().unwrap_or(443);
+        if let Err(refused) = rules.request(host, port, &method, &path, &Default::default()) {
+            v = compile::Verdict {
+                allowed: false,
+                reason: refused.message,
+                implicit: refused.rule.is_none(),
+            };
+        }
+    }
+    let full = format!("{}://{target}{path}", url.scheme());
+    let c = Checked {
+        scope,
+        udp: false,
+        resource: &target,
+        target: &full,
+        kind: "http",
+        method: Some(&method),
+    };
+    report(ctx, &c, &v, a.verbose, &a.output)
+}
+
+/// The network rules' verdict on `target` (`host:port`) for `sandbox`, with its bound secrets'
+/// hosts and host access.
+fn network_verdict<R: Runner>(
+    ctx: &Ctx<R>,
+    policy: &Policy,
+    sandbox: Option<&str>,
+    udp: bool,
+    target: &str,
+) -> compile::Verdict {
+    let found = sandbox.and_then(|n| sandbox::find(&ctx.vm, n).ok().flatten());
     let bound = found
         .as_ref()
         .map(|s| s.meta.rec.credential_hosts.clone())
         .unwrap_or_default();
     let host_access = found.as_ref().map(|s| s.meta.rec.host_access);
-    let scope = a.sandbox.as_deref();
-    let v = if udp {
-        compile::check_udp(policy, scope, &bound, host_access, &target)
+    if udp {
+        compile::check_udp(policy, sandbox, &bound, host_access, target)
     } else {
-        compile::check(policy, scope, &bound, host_access, &target)
-    };
+        compile::check(policy, sandbox, &bound, host_access, target)
+    }
+}
+
+/// What a check judged: in which sandbox's context, the `host:port` the rules saw, the target as
+/// shown, its kind and an HTTP check's method.
+struct Checked<'a> {
+    scope: Option<&'a str>,
+    udp: bool,
+    resource: &'a str,
+    target: &'a str,
+    kind: &'static str,
+    method: Option<&'a str>,
+}
+
+/// Prints a check's verdict as sbx does (its block, or `--json`); exit 1 for a denial.
+fn report<R: Runner>(
+    ctx: &Ctx<R>,
+    c: &Checked,
+    v: &compile::Verdict,
+    verbose: bool,
+    output: &super::OutputArgs,
+) -> Result<i32> {
     let deny_kind = match (v.allowed, v.implicit) {
         (true, _) => None,
         (false, true) => Some("implicit"),
         (false, false) => Some("explicit"),
     };
     let doc = CheckDoc {
-        action: if udp {
+        action: if c.udp {
             "net:connect:udp"
         } else {
             "net:connect:tcp"
         },
         allowed: v.allowed,
-        context: scope.unwrap_or("global"),
+        context: c.scope.unwrap_or("global"),
         deny_kind,
         governance: Governance { active: false },
         // sbx's JSON starts a denial's reason with a capital.
@@ -813,28 +898,30 @@ fn check<R: Runner>(ctx: &Ctx<R>, policy: &Policy, a: &CheckArgs) -> Result<i32>
             capitalised(&v.reason)
         },
         resource_type: "net:domain",
-        resource_value: &target.replace(['[', ']'], ""),
-        target: &target,
-        kind: "network",
+        resource_value: &c.resource.replace(['[', ']'], ""),
+        target: c.target,
+        kind: c.kind,
+        method: c.method,
     };
     let code = if v.allowed { 0 } else { 1 };
-    if let Some(text) = a.output.structured(&doc)? {
+    if let Some(text) = output.structured(&doc)? {
         write!(&ctx.out, "{text}")?;
         return Ok(code);
     }
     // sbx's block. It prints a reason only for a denial; smolbento always says what decided.
+    let target = match c.method {
+        Some(m) => format!("{m} {}", c.target),
+        None => c.target.to_string(),
+    };
     let mut lines = vec![
-        (
-            if v.allowed { "Allowed:" } else { "Denied:" },
-            target.clone(),
-        ),
+        (if v.allowed { "Allowed:" } else { "Denied:" }, target),
         ("Governance:", "Local policy only".to_string()),
         ("Context:", doc.context.to_string()),
         ("Reason:", v.reason.clone()),
     ];
-    if a.verbose {
+    if verbose {
         lines.push(("Action:", doc.action.to_string()));
-        lines.push(("Resource:", format!("{} {target}", doc.resource_type)));
+        lines.push(("Resource:", format!("{} {}", doc.resource_type, c.resource)));
         if let Some(kind) = deny_kind {
             lines.push(("Deny kind:", kind.to_string()));
         }
