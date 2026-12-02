@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.46.0](https://github.com/pelotech/smolbento/compare/v0.45.1...v0.46.0) (2026-12-02)
+
+
+### Features
+
+* policy check http, template prune, df and secret set-custom --header ([#336](https://github.com/pelotech/smolbento/issues/336)) ([10b2a24](https://github.com/pelotech/smolbento/commit/10b2a249ad948b225bcb74720df5751530eba8d0))
+* sbx 0.55 catch-up: port group, setup ssh --alias, secret ls filters and small flags ([#335](https://github.com/pelotech/smolbento/issues/335)) ([47a3b8b](https://github.com/pelotech/smolbento/commit/47a3b8bf2f8dd0d43b8de8200dc393432ce5d686))
+* **secret:** secret import, plus sbx's --all-sandboxes and cloud-only template flags ([#333](https://github.com/pelotech/smolbento/issues/333)) ([0d82d23](https://github.com/pelotech/smolbento/commit/0d82d23ffa1f51281a68611046603cbff34bbf57))
+
 ## [0.45.1](https://github.com/pelotech/smolbento/compare/v0.45.0...v0.45.1) (2026-12-01)
 
 
