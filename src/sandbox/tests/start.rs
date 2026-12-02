@@ -149,8 +149,8 @@ fn every_start_names_the_host() {
     let lines = vm.runner().call_lines();
     assert_eq!(
         lines[3],
-        "machine exec --name sbx-claude-myrepo -u root -- sh -c grep -q ' host.docker.internal$' \
-         /etc/hosts || printf '\\n%s\\n' '100.96.0.1 host.docker.internal' >> /etc/hosts"
+        "machine exec --name sbx-claude-myrepo -u root -- sh -c chmod a+rw /dev/dri/renderD* \
+         2>/dev/null\ngrep -q ' host.docker.internal$' /etc/hosts || printf '\\n%s\\n' '100.96.0.1 host.docker.internal' >> /etc/hosts"
     );
 }
 

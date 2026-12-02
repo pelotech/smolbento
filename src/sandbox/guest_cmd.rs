@@ -22,8 +22,13 @@ pub fn lockdown_cmd(no_fuse: bool, read_only: &[String]) -> Option<String> {
 
 /// Names the host `host.docker.internal` in the guest, as sbx does: the guest gateway reaches the
 /// host's loopback for sandboxes with host access (`policy::compile::HOST_GATEWAY`). Idempotent.
+/// Also lets the session user use a `--gpu` sandbox's render node, which smolvm makes root's only
+/// (its status is ignored: most sandboxes have none).
 pub fn hosts_cmd() -> String {
-    hosts_script("/etc/hosts")
+    format!(
+        "chmod a+rw /dev/dri/renderD* 2>/dev/null\n{}",
+        hosts_script("/etc/hosts")
+    )
 }
 
 /// `hosts_cmd` against the hosts file at `file` (tests use a temp file). The leading newline keeps

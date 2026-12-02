@@ -32,6 +32,8 @@ pub struct CreateRequest {
     pub workspaces: Vec<Workspace>,
     pub cpus: u32,
     pub memory_mib: u64,
+    /// `--gpu`: GPU acceleration, set at create.
+    pub gpu: bool,
     /// Disk sizes in GiB; `None` keeps smolvm's defaults.
     pub storage_gib: Option<u32>,
     pub overlay_gib: Option<u32>,
@@ -287,6 +289,7 @@ pub fn spec(req: &CreateRequest) -> CreateSpec {
             .or_else(|| meta.workspace().map(String::from)),
         cpus: Some(req.cpus),
         memory_mib: Some(req.memory_mib),
+        gpu: req.gpu,
         storage_gib: req.storage_gib,
         overlay_gib: req.overlay_gib,
         env,

@@ -12,6 +12,9 @@ SANDBOX
       agent: claude
       sandboxOptions.memory: 8g
       sandboxOptions.cpus: 4
+      sandboxOptions.rootSize: 5g
+      sandboxOptions.pullPolicy: always
+      sandboxOptions.gpu: true
 
 KITS
   + org/tool

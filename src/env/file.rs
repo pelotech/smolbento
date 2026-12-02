@@ -319,7 +319,7 @@ pub struct SandboxOptions {
     #[serde(default, deserialize_with = "opt_text")]
     pub skills: Option<String>,
     pub display: Option<Value>,
-    pub gpu: Option<Value>,
+    pub gpu: Option<bool>,
     pub usb: Option<Value>,
     pub fuse: Option<bool>,
     pub writable_env_files: Option<bool>,

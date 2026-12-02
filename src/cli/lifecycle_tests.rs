@@ -815,6 +815,7 @@ fn create_without_path_is_mountless_and_docker_can_be_disabled() {
     assert!(!line.contains(" -v "), "{line}");
     assert!(line.contains("--label sbx.docker=false"), "{line}");
     assert!(!line.contains("builtin:docker"), "no docker kit: {line}");
+    assert!(!line.contains("--gpu"), "{line}");
     assert!(
         t.calls()
             .contains(&"machine start -n sbx-shell-proj --branchable".to_string())
@@ -2106,4 +2107,13 @@ fn a_writable_folder_holding_a_read_only_workspace_is_refused() {
         "{e:#}"
     );
     assert!(!t.made("machine create"));
+}
+
+#[test]
+fn create_gpu_asks_smolvm_for_one() {
+    let mut t = test_env(&[]);
+    creatable_as(&t, "shell-proj");
+    t.sbt(&["create", "shell", "--gpu"]).unwrap();
+    let line = t.create_line();
+    assert!(line.contains(" --gpu"), "{line}");
 }

@@ -110,6 +110,7 @@ pub struct CreateSpec {
     pub workdir: Option<String>,
     pub cpus: Option<u32>,
     pub memory_mib: Option<u64>,
+    pub gpu: bool,
     /// `--storage`: the disk with image layers and guest-only volumes (Docker's data); GiB.
     pub storage_gib: Option<u32>,
     /// `--overlay`: the disk with the root filesystem's changes; GiB.
@@ -166,6 +167,9 @@ impl CreateSpec {
         }
         if let Some(m) = self.memory_mib {
             flag(&mut a, "--mem", m.to_string());
+        }
+        if self.gpu {
+            a.push("--gpu".into());
         }
         if let Some(s) = self.storage_gib {
             flag(&mut a, "--storage", s.to_string());
@@ -718,13 +722,14 @@ mod tests {
                 hosts: vec!["github.com".into(), "api.github.com".into()],
                 ..Default::default()
             }],
+            gpu: true,
             ..Default::default()
         };
         assert_eq!(
             spec.to_args().join(" "),
             "machine create -n sbx-a1 --image img --net-backend virtio-net --allow-host api.x.com \
              --allow-cidr 127.0.0.0/8 --allow-cidr ::1/128 --deny-cidr 10.0.0.0/8 \
-             --credential gh_token=GH_TOKEN@github.com,api.github.com"
+             --credential gh_token=GH_TOKEN@github.com,api.github.com --gpu"
         );
     }
 

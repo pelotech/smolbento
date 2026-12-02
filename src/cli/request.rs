@@ -83,6 +83,7 @@ fn base_request<R: Runner>(
         workspaces,
         cpus,
         memory_mib,
+        gpu: opts.gpu,
         storage_gib,
         overlay_gib,
         env,

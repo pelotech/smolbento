@@ -26,6 +26,7 @@ create claude . --deny-network evil.com,10.0.0.0/8 --deny-network tracker.exampl
 create shell . --kit ./my-kit --kit ghcr.io/example/kit:1 --kit-arg kit.key=value
 create shell --kit ./my-kit --kit-args-file kit.env
 create --mount /tmp:/home/agent/x shell
+create --gpu shell
 create claude . --skills readwrite
 run --pull never -t myimage:v1.0 claude ./project
 create -t chk-tpl:v1 shell .
