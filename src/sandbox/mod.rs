@@ -239,7 +239,7 @@ fn setup<R: Runner>(
     private: &dyn Fn(&Path) -> bool,
 ) -> Result<()> {
     // Not fatal: an image without a writable /etc/hosts still works, just without the name.
-    if let Err(e) = vm.exec_captured(&ExecSpec::sh(&sb.machine, "root", hosts_cmd())) {
+    if let Err(e) = vm.exec_captured(&ExecSpec::sh(&sb.machine, "root", start_cmd())) {
         crate::warning!(
             "{}: couldn't add host.docker.internal to /etc/hosts: {e:#}",
             sb.name()

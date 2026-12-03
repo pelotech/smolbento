@@ -197,8 +197,8 @@ pub fn spec(
             .collect(),
         template: o.and_then(|o| o.template.clone()),
         skills: o.and_then(|o| o.skills.clone()),
-        // `load` refuses every policy but `missing` and `never`.
         pull: o.and_then(|o| o.pull_policy.clone()),
+        gpu: o.and_then(|o| o.gpu) == Some(true),
         // The file's servers, given to the agent as `--static-mcp` gives them.
         static_mcp: (!mcp.is_empty()).then(|| {
             mcp.iter()
@@ -293,17 +293,18 @@ pub fn resources(loaded: &Loaded, spec: &EnvSpec) -> Vec<Resource> {
 
     let mut sandbox = vec![field("agent", f.agent.as_deref().unwrap_or_default())];
     if let Some(o) = &f.sandbox_options {
-        // sbx's order; `writableEnvFiles` only when set.
+        // sbx's order (v0.55.0); `gpu` and `writableEnvFiles` only when true.
         let opts = [
             ("template", o.template.clone()),
             ("memory", o.memory.clone()),
             ("cpus", o.cpus.map(|c| c.to_string())),
-            ("pullPolicy", o.pull_policy.clone()),
-            ("skills", o.skills.clone()),
-            ("fuse", o.fuse.map(|f| f.to_string())),
             ("rootSize", o.root_size.clone()),
             ("dockerSize", o.docker_size.clone()),
             ("clonedWorkspaceSize", o.cloned_workspace_size.clone()),
+            ("pullPolicy", o.pull_policy.clone()),
+            ("skills", o.skills.clone()),
+            ("gpu", o.gpu.filter(|g| *g).map(|g| g.to_string())),
+            ("fuse", o.fuse.map(|f| f.to_string())),
             (
                 "writableEnvFiles",
                 o.writable_env_files.filter(|w| *w).map(|w| w.to_string()),
@@ -1038,6 +1039,8 @@ mod tests {
             .unwrap();
         assert!(s.opts.read_only_files.is_empty());
         assert!(spec("sandboxOptions:\n  fuse: false\n").no_fuse);
+        assert!(!o.gpu);
+        assert!(spec("sandboxOptions:\n  gpu: true\n").gpu);
     }
 
     #[test]
@@ -1113,7 +1116,7 @@ mod tests {
         t.write(
             "proj/sbxenv.yaml",
             &format!(
-                "{HEAD}name: web-app\nagent: claude\nworkspace:\n  path: ./web\n  clone: true\nadditionalWorkspaces:\n  - path: ./docs\n    readOnly: true\nkits:\n  - org/tool\n  - source: org/pinned\n    args:\n      region: us\nmounts:\n  /home/agent/.cache: ./cache\nenv:\n  NODE_ENV: development\nports:\n  - sandbox: 3000\n    host: 3000\n  - sandbox: 53\n    protocol: udp\nsecrets:\n  github:\n    command: gh auth token\n  openai:\n    value: sk-dummy\n  google:\n    ref: op://vault/item/field\nsandboxOptions:\n  cpus: 4\n  memory: 8g\n"
+                "{HEAD}name: web-app\nagent: claude\nworkspace:\n  path: ./web\n  clone: true\nadditionalWorkspaces:\n  - path: ./docs\n    readOnly: true\nkits:\n  - org/tool\n  - source: org/pinned\n    args:\n      region: us\nmounts:\n  /home/agent/.cache: ./cache\nenv:\n  NODE_ENV: development\nports:\n  - sandbox: 3000\n    host: 3000\n  - sandbox: 53\n    protocol: udp\nsecrets:\n  github:\n    command: gh auth token\n  openai:\n    value: sk-dummy\n  google:\n    ref: op://vault/item/field\nsandboxOptions:\n  cpus: 4\n  memory: 8g\n  gpu: true\n  pullPolicy: always\n  rootSize: 5g\n"
             ),
         );
         t.write("proj/local.yaml", "env:\n  LOG_LEVEL: debug\n");

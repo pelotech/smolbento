@@ -311,6 +311,9 @@ pub struct SandboxOpts {
     /// tag is checked again once a day]
     #[arg(long)]
     pub pull: Option<String>,
+    /// GPU acceleration (smolvm's Vulkan over virtio-gpu); hidden, as in sbx
+    #[arg(long, hide = true)]
+    pub gpu: bool,
     /// Work on a private clone of the git repo; its commits come back via the sandbox-<name> git remote
     #[arg(long)]
     pub clone: bool,

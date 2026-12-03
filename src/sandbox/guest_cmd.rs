@@ -20,13 +20,18 @@ pub fn lockdown_cmd(no_fuse: bool, read_only: &[String]) -> Option<String> {
     (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
-/// Names the host `host.docker.internal` in the guest, as sbx does: the guest gateway reaches the
-/// host's loopback for sandboxes with host access (`policy::compile::HOST_GATEWAY`). Idempotent.
-pub fn hosts_cmd() -> String {
-    hosts_script("/etc/hosts")
+/// What every start runs as root, idempotently: lets the session user use a `--gpu` sandbox's
+/// render node, which smolvm makes root's only (its status is ignored: most sandboxes have none),
+/// and names the host `host.docker.internal` in the guest, as sbx does: the guest gateway reaches
+/// the host's loopback for sandboxes with host access (`policy::compile::HOST_GATEWAY`).
+pub fn start_cmd() -> String {
+    format!(
+        "chmod a+rw /dev/dri/renderD* 2>/dev/null\n{}",
+        hosts_script("/etc/hosts")
+    )
 }
 
-/// `hosts_cmd` against the hosts file at `file` (tests use a temp file). The leading newline keeps
+/// `start_cmd` against the hosts file at `file` (tests use a temp file). The leading newline keeps
 /// the line apart when the file doesn't end in one.
 pub(super) fn hosts_script(file: &str) -> String {
     format!(

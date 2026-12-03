@@ -140,7 +140,8 @@ bindings:
 - `rootSize`, `dockerSize` and `clonedWorkspaceSize` take sizes such as `30g`, rounded up to whole
   GiB. `rootSize` sizes the disk for the root filesystem's changes; `dockerSize` and
   `clonedWorkspaceSize` the disk for Docker's data and a clone's workspace (the larger wins).
-- `fuse` and `pullPolicy: missing|never` are accepted. Secret service names must be ones `bento
+- `fuse` and `pullPolicy` are accepted. `gpu: true` gives the sandbox GPU acceleration (smolvm's
+  Vulkan over virtio-gpu; on Linux the host needs a `/dev/dri` render node), as `create --gpu` does. Secret service names must be ones `bento
   secret set` knows.
 - Environment files inside a writable mounted workspace are made read-only at each start, unless
   `writableEnvFiles: true`.

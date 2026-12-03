@@ -540,6 +540,7 @@ servers are written into the agent's own MCP config at create.
 | `save` of a sandbox created with `--static-mcp` | Not measured | Refused: a sandbox made from the template would list those servers without their secrets or network access |
 | `inspect` | Needs `--cloud`; local templates are Docker images | Not supported |
 | `--pull never` | Default for saved local snapshots; an uncached image fails (`not cached locally and pull_policy=never`) | Kits must be in the kit cache. A registry image is refused up front (exit 2): smolvm has no pull policy and pulls a missing one. A saved template, a kit's own image or a local archive boots |
+| `--gpu` (hidden; `sandboxOptions.gpu`) | Experimental GPU passthrough, behind a feature flag | smolvm's `--gpu`: Vulkan over virtio-gpu, set at create. On Linux a host with no `/dev/dri` render node can't start the sandbox. `--usb` and `--display` stay unknown flags |
 | `--pull` default, `always`, `missing` | Not measured | A cached kit's tag (`sbx/claude:latest`) is asked at the registry again once a day. `--pull always` asks every time; `--pull missing` doesn't while the kit is cached. A digest-pinned kit never asks |
 
 ## Environment files
@@ -548,8 +549,9 @@ servers are written into the agent's own MCP config at create.
 Measured on sbx v0.49.2 (v0.50.1 for `mounts`; v0.53.0 for the plan, approvals, `lifecycle`,
 `registries`, `entrypoint`, `cmd`, `bindings` and `mcp`). Everything not listed below matches.
 
-Unsupported fields exit 2 and name the field. They are `sandboxOptions.profile|display|gpu|usb`
-and `pullPolicy: always`.
+Unsupported fields exit 2 and name the field and why. They are `sandboxOptions.profile` (a Docker
+organisation's governance profile, as `create --profile`), `display` (sbx's Wayland display
+surfaces; smolvm's display is a VNC server) and `usb` (smolvm has no USB passthrough).
 
 | Area | sbx | smolbento |
 |---|---|---|

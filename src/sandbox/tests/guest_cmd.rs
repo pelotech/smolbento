@@ -36,7 +36,7 @@ fn a_linking_skills_sandbox_links_the_store_as_root_at_start() {
     );
     assert!(script.contains("/home/agent/.claude/skills"));
     let at = |f: &dyn Fn(&String) -> bool| lines.iter().position(f).unwrap();
-    let hosts = at(&|l| l.ends_with(&hosts_cmd()));
+    let hosts = at(&|l| l.ends_with(&start_cmd()));
     let link = at(&|l| *l == want);
     assert!(hosts < link, "{lines:#?}");
 }

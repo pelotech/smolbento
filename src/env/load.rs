@@ -392,22 +392,22 @@ fn check_supported(f: &EnvFile) -> Result<()> {
         .collect();
     if let Some(o) = &f.sandbox_options {
         let opts = [
-            ("profile", o.profile.is_some()),
-            ("display", o.display.is_some()),
-            ("gpu", o.gpu.is_some()),
-            ("usb", o.usb.is_some()),
-            // smolvm pulls an image only when it has none.
             (
-                "pullPolicy",
-                o.pull_policy
-                    .as_deref()
-                    .is_some_and(|p| !matches!(p, "missing" | "never")),
+                "profile",
+                o.profile.is_some(),
+                "a Docker organisation's governance profile",
             ),
+            (
+                "display",
+                o.display.is_some(),
+                "smolvm has no Wayland display surfaces",
+            ),
+            ("usb", o.usb.is_some(), "smolvm has no USB passthrough"),
         ];
         bad.extend(
             opts.iter()
-                .filter(|(_, set)| *set)
-                .map(|(n, _)| format!("sandboxOptions.{n}")),
+                .filter(|(_, set, _)| *set)
+                .map(|(n, _, why)| format!("sandboxOptions.{n} ({why})")),
         );
     }
     if bad.is_empty() {
@@ -415,7 +415,7 @@ fn check_supported(f: &EnvFile) -> Result<()> {
     }
     let lines: Vec<String> = bad
         .iter()
-        .map(|n| format!("env: {n} is not supported yet"))
+        .map(|n| format!("env: {n} is not supported"))
         .collect();
     Err(Unsupported(lines.join("\n")).into())
 }
@@ -854,21 +854,22 @@ mod tests {
             "proj/a.yaml",
             &format!(
                 "{MIN}mcp:\n  servers:\n    - name: local\n      command: npx\n\
-                 sandboxOptions:\n  gpu: true\n  pullPolicy: always\n"
+                 sandboxOptions:\n  profile: p\n  display: true\n  usb: [x]\n"
             ),
         );
         let e = t.load(&["a.yaml"], &none()).err().unwrap();
         assert!(e.downcast_ref::<Unsupported>().is_some());
         assert_eq!(
             e.to_string(),
-            "env: mcp command server local (smolbento has no MCP gateway) is not supported yet\n\
-             env: sandboxOptions.gpu is not supported yet\n\
-             env: sandboxOptions.pullPolicy is not supported yet"
+            "env: mcp command server local (smolbento has no MCP gateway) is not supported\n\
+             env: sandboxOptions.profile (a Docker organisation's governance profile) is not supported\n\
+             env: sandboxOptions.display (smolvm has no Wayland display surfaces) is not supported\n\
+             env: sandboxOptions.usb (smolvm has no USB passthrough) is not supported"
         );
         t.write(
             "proj/a.yaml",
             &format!(
-                "{MIN}sandboxOptions:\n  pullPolicy: never\n  fuse: false\n  writableEnvFiles: true\n"
+                "{MIN}sandboxOptions:\n  pullPolicy: always\n  gpu: true\n  fuse: false\n  writableEnvFiles: true\n"
             ),
         );
         t.load(&["a.yaml"], &none()).unwrap();
