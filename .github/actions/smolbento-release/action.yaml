@@ -14,7 +14,7 @@ runs:
   steps:
     - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       with:
-        cosign-release: 'v3.1.5'
+        cosign-release: 'v3.1.6'
 
     # The newest `v*` release: other packages (nix-kit-v*) release from this repository too. Its
     # tarball is checked against the release workflow's signature before anything runs.
