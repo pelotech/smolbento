@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.47.0](https://github.com/pelotech/smolbento/compare/v0.46.0...v0.47.0) (2026-12-03)
+
+
+### Features
+
+* **env:** sandboxOptions.gpu and pullPolicy: always, plus a hidden create --gpu ([#337](https://github.com/pelotech/smolbento/issues/337)) ([1ff95b7](https://github.com/pelotech/smolbento/commit/1ff95b73cb71cd68a7a59d14a6caa3cc8e80110d))
+
+
+### Chores
+
+* **deps:** update dependency sigstore/cosign to v3.1.6 ([#338](https://github.com/pelotech/smolbento/issues/338)) ([b0fc293](https://github.com/pelotech/smolbento/commit/b0fc293fa5c3f7009f53b82b7f110c5a8df198b9))
+
 ## [0.46.0](https://github.com/pelotech/smolbento/compare/v0.45.1...v0.46.0) (2026-12-02)
 
 
