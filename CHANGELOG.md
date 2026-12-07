@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.47.1](https://github.com/pelotech/smolbento/compare/v0.47.0...v0.47.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **egress:** take smolvm-credentials from 1.40.2, forwarding placeholder text in non-form bodies ([#341](https://github.com/pelotech/smolbento/issues/341)) ([c73d263](https://github.com/pelotech/smolbento/commit/c73d263a8f60ef8f4c90767bcd9586031df4c12d))
+
+
+### Chores
+
+* **deps:** lock file maintenance ([#342](https://github.com/pelotech/smolbento/issues/342)) ([bcc1e24](https://github.com/pelotech/smolbento/commit/bcc1e24bd57785bacbcd70fdbe263b46eb62534a))
+* **deps:** lock file maintenance ([#344](https://github.com/pelotech/smolbento/issues/344)) ([7eebc74](https://github.com/pelotech/smolbento/commit/7eebc74ce4416230870de82d3a9d01d8e3158927))
+* **deps:** pin smolvm 1.40.2 ([#340](https://github.com/pelotech/smolbento/issues/340)) ([547cd8b](https://github.com/pelotech/smolbento/commit/547cd8b2e31adbf1610f5bc4debe3be83c9d0774))
+
 ## [0.47.0](https://github.com/pelotech/smolbento/compare/v0.46.0...v0.47.0) (2026-12-03)
 
 
