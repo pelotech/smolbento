@@ -627,7 +627,11 @@ pub(crate) fn a_failed_clone_create_removes_the_sandbox() {
     let out = e.try_create(&e.name, &head);
     let err = err_text(&out);
     assert!(!out.status.success(), "{err}");
-    assert!(err.contains("in the sandbox: sh: git: not found"), "{err}");
+    // smolvm 1.39 prefixes the shell's message with `line 0: `.
+    assert!(
+        err.contains("in the sandbox: sh: ") && err.contains("git: not found"),
+        "{err}"
+    );
     assert!(err.contains("the sandbox was removed"), "{err}");
     assert!(!e.ok(&["ls", "-q"]).lines().any(|n| n == e.name), "removed");
     assert!(
