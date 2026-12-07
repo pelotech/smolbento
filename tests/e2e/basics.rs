@@ -308,6 +308,16 @@ pub(crate) fn hosted_egress_swaps_a_credential() {
     let seen = e.sh_ok(&e.name, "printf %s \"$TOK\"");
     assert!(seen.starts_with("SMOL_PLACEHOLDER_"), "{seen}");
     assert!(!seen.contains("real-secret"), "{seen}");
+    // A JSON body quoting the placeholder (an agent's history) is data: forwarded, not refused.
+    e.sh_ok(
+        &e.name,
+        "wget -q -T 20 -O /dev/null --header 'Content-Type: application/json' \
+         --post-data \"{\\\"said\\\":\\\"$TOK\\\"}\" https://httpbin.org/anything",
+    );
+    assert!(
+        basic_auth_ok(&e, &e.name, "TOK", "real-secret-xyz"),
+        "still swaps after"
+    );
 
     let unit = unit_files(&e, &e.name)
         .into_iter()
