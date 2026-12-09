@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.47.2](https://github.com/pelotech/smolbento/compare/v0.47.1...v0.47.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **egress:** take smolvm-credentials from 1.40.8, forwarding masked placeholder text ([#347](https://github.com/pelotech/smolbento/issues/347)) ([faec744](https://github.com/pelotech/smolbento/commit/faec74464331d0c41ec291b2fe2b5ca68b58c963))
+
+
+### Chores
+
+* **deps:** pin smolvm 1.40.8 ([#346](https://github.com/pelotech/smolbento/issues/346)) ([77bde64](https://github.com/pelotech/smolbento/commit/77bde64e8a5d8d46fa007d3845919763cd39d4fe))
+* **deps:** update rust crate http to v1.6.0 ([#345](https://github.com/pelotech/smolbento/issues/345)) ([cbaa963](https://github.com/pelotech/smolbento/commit/cbaa963f5a753dea1a4c31a5286e35dfb46a68a3))
+
 ## [0.47.1](https://github.com/pelotech/smolbento/compare/v0.47.0...v0.47.1) (2026-12-07)
 
 
