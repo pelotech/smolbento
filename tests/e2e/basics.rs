@@ -314,6 +314,12 @@ pub(crate) fn hosted_egress_swaps_a_credential() {
         "wget -q -T 20 -O /dev/null --header 'Content-Type: application/json' \
          --post-data \"{\\\"said\\\":\\\"$TOK\\\"}\" https://httpbin.org/anything",
     );
+    // So is a masked print of it (`gh auth status` style) in a header or the query.
+    e.sh_ok(
+        &e.name,
+        "m=\"${TOK%_*}_****\"; wget -q -T 20 -O /dev/null --header \"X-Note: $m\" \
+         \"https://httpbin.org/anything?note=$m\"",
+    );
     assert!(
         basic_auth_ok(&e, &e.name, "TOK", "real-secret-xyz"),
         "still swaps after"
