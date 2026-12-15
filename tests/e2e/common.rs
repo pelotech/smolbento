@@ -452,6 +452,8 @@ fn push(port: u16, repo: &str, image: Image, descriptor: serde_json::Value) -> S
     use oci_client::manifest::OciImageManifest;
     use oci_client::secrets::RegistryAuth;
     let reference = reference(port, repo);
+    // shortcut: rustls 0.23.48 deprecates ring (no post-quantum kx); move to aws-lc-rs with smolvm-credentials.
+    #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     let client = oci_client::Client::new(ClientConfig {
         protocol: ClientProtocol::Http,

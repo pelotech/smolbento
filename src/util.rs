@@ -156,6 +156,8 @@ pub fn find_on_path(path: Option<impl AsRef<OsStr>>, name: impl AsRef<Path>) -> 
 /// need; `what` names the client in the error. Sync: it must not be called from inside a runtime.
 pub fn block_on<T>(what: &str, fut: impl Future<Output = Result<T>>) -> Result<T> {
     // reqwest's no-provider rustls build needs a default. Err means one is already installed.
+    // shortcut: rustls 0.23.48 deprecates ring (no post-quantum kx); move to aws-lc-rs with smolvm-credentials.
+    #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     tokio::runtime::Builder::new_current_thread()
         .enable_all()

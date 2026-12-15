@@ -356,6 +356,8 @@ pub(crate) fn tagged_reference(reference: &str) -> Result<Reference> {
 /// TLS roots come from the OS verifier (rustls-platform-verifier), not a bundled list.
 fn new_client(r: &Reference) -> Client {
     // Built before `block_on` installs it. Err means a provider is already installed.
+    // shortcut: rustls 0.23.48 deprecates ring (no post-quantum kx); move to aws-lc-rs with smolvm-credentials.
+    #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     Client::new(ClientConfig {
         protocol: protocol_for(r),
