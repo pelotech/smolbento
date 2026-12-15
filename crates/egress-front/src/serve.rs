@@ -134,6 +134,8 @@ mod tests {
         }
     }
 
+    // shortcut: rustls 0.23.48 deprecates ring (no post-quantum kx); move to aws-lc-rs with smolvm-credentials.
+    #[allow(deprecated)]
     fn provider() -> Arc<rustls::crypto::CryptoProvider> {
         Arc::new(rustls::crypto::ring::default_provider())
     }
