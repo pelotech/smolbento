@@ -27,8 +27,8 @@ libc = "0.2.191"
 oci-client = { version = "0.18.0", default-features = false, features = ["rustls-tls-no-provider"] }
 rand = "0.10.3"
 regex-lite = "0.1.9"
-# Temporary git pin: russh main pins ssh-key =0.7.0-rc.12 (the 0.65.1 release pins rc.11). Switch to crates.io once released.
-russh = { version = "0.65.1", git = "https://github.com/Eugeny/russh", rev = "b541663a8838", default-features = false, features = ["ring"] }
+# Features keep the algorithm set of the 0.65 git pin: no RSA, DSA or nistp ML-KEM.
+russh = { version = "0.66.1", default-features = false, features = ["ring", "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm", "hash-sha1", "kex-dh", "kex-ecdh", "kex-mlkem", "key-ecdsa", "key-encryption"] }
 # Already in the tree via oci-client; used directly to mint registry pull tokens.
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider"] }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
@@ -39,7 +39,7 @@ sha1 = "0.11.0"
 sha2 = "0.11.1"
 signature = "3.0.0"
 # Pinned exactly while it is a release candidate; Renovate moves it to 0.7.0.
-ssh-key = { version = "=0.7.0-rc.12", default-features = false, features = ["std", "ed25519", "p256", "p384", "p521", "rsa"] }
+ssh-key = { version = "=0.7.0-rc.13", default-features = false, features = ["std", "ed25519", "p256", "p384", "p521", "rsa"] }
 tar = { version = "0.4.46", default-features = false }
 tempfile = "3.27.0"
 thiserror = "2.0.21"
