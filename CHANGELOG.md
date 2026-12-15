@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.47.3](https://github.com/pelotech/smolbento/compare/v0.47.2...v0.47.3) (2026-12-15)
+
+
+### Bug Fixes
+
+* **deps:** update russh to 0.66.1 from crates.io and group it with ssh-key in Renovate ([#357](https://github.com/pelotech/smolbento/issues/357)) ([05cb2ac](https://github.com/pelotech/smolbento/commit/05cb2ac6171cddd1f319b8e4b14f69365a6dd6d4))
+* unbreak pre-commit on main (rustls ring deprecation) and update serde-saphyr to 3.0.0 ([#356](https://github.com/pelotech/smolbento/issues/356)) ([b699fbe](https://github.com/pelotech/smolbento/commit/b699fbeb0133af5fbc95a1284087c4e55adfbd08))
+
+
+### Chores
+
+* **deps:** lock file maintenance ([#354](https://github.com/pelotech/smolbento/issues/354)) ([171dfa8](https://github.com/pelotech/smolbento/commit/171dfa88bb832b420dc699db6971d8ef88292d4c))
+* **deps:** pin smolvm 1.40.12 ([#351](https://github.com/pelotech/smolbento/issues/351)) ([2e04b50](https://github.com/pelotech/smolbento/commit/2e04b509134fe1b91e0289bb1acd4e680ca8b17a))
+* **deps:** pin smolvm 1.41.1 ([#359](https://github.com/pelotech/smolbento/issues/359)) ([576490d](https://github.com/pelotech/smolbento/commit/576490dc6636acbe2373b4bce3e59885067fab1b))
+* **deps:** update rust crate rcgen to v0.14.12 ([#355](https://github.com/pelotech/smolbento/issues/355)) ([c50e183](https://github.com/pelotech/smolbento/commit/c50e183381fc6220a09ba28a4b4b5d8d6dd6bedc))
+* **deps:** update rust crate rustls to v0.23.48 ([#350](https://github.com/pelotech/smolbento/issues/350)) ([59de5c6](https://github.com/pelotech/smolbento/commit/59de5c68a119491c36d37ba1b896f1b2669db202))
+
 ## [0.47.2](https://github.com/pelotech/smolbento/compare/v0.47.1...v0.47.2) (2026-12-09)
 
 
