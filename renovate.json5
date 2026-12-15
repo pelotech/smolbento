@@ -39,5 +39,10 @@
       matchPackageNames: ['*'],
       minimumReleaseAge: '7 days',
     },
+    {
+      // russh pins ssh-key exactly, so neither updates without the other.
+      matchPackageNames: ['russh', 'ssh-key'],
+      groupName: 'russh',
+    },
   ],
 }
