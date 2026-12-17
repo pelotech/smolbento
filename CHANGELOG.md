@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.47.4](https://github.com/pelotech/smolbento/compare/v0.47.3...v0.47.4) (2026-12-17)
+
+
+### Bug Fixes
+
+* **deps:** pin smolvm 1.41.4, fixing workspace file modes on macOS ([#361](https://github.com/pelotech/smolbento/issues/361)) ([ea046aa](https://github.com/pelotech/smolbento/commit/ea046aa1f2736736e35a6f1cd5be5e6a05406be4))
+
+
+### Chores
+
+* **deps:** update googleapis/release-please-action action to v5.0.2 ([#360](https://github.com/pelotech/smolbento/issues/360)) ([36bdcb3](https://github.com/pelotech/smolbento/commit/36bdcb38f5671f6920f6adf0d3ce3ae0ba87435f))
+
 ## [0.47.3](https://github.com/pelotech/smolbento/compare/v0.47.2...v0.47.3) (2026-12-15)
 
 
