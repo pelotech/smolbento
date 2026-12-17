@@ -34,6 +34,34 @@ pub(crate) fn lifecycle_exec_and_same_path_mount() {
     assert_eq!(e.state(), "absent");
 }
 
+/// What a sandbox creates in the workspace has the same permissions on the host.
+#[test]
+#[ignore = "boots real VMs; run with `just e2e`"]
+pub(crate) fn workspace_files_keep_their_mode_on_the_host() {
+    use std::os::unix::fs::PermissionsExt;
+    let e = E2e::new("mode");
+    e.create_alpine_offline();
+    e.sh_ok(
+        &e.name,
+        "(umask 022; echo a > plain; mkdir dir); (umask 077; echo a > private; mkdir private-dir); \
+         echo a > script; chmod 755 script",
+    );
+    let modes = ["plain", "dir", "private", "private-dir", "script"].map(|name| {
+        let meta = std::fs::metadata(e.workspace().join(name)).unwrap();
+        format!("{name} {:o}", meta.permissions().mode() & 0o777)
+    });
+    assert_eq!(
+        modes,
+        [
+            "plain 644",
+            "dir 755",
+            "private 600",
+            "private-dir 700",
+            "script 755"
+        ]
+    );
+}
+
 #[test]
 #[ignore = "boots real VMs; run with `just e2e`"]
 pub(crate) fn run_attaches_then_stops_when_the_last_session_ends() {
