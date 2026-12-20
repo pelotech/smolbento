@@ -125,7 +125,8 @@ not listed here.
 - **Exec output:** a plain `machine exec` prints when the command ends, and fails past 11 MiB of output.
   `--stream` prints as it arrives, with no cap. `-i` streams too.
 - **Published ports** listen on `127.0.0.1` and `[::1]`, up to 4096 per machine. Ports below 1024 work
-  on macOS too.
+  on macOS too. `-p ADDRESS:HOST:GUEST` publishes on another host address, but only at create or on a
+  stopped machine: `machine update` refuses one on a running machine.
 - **Files:** `machine cp` uploads a directory like `cp -r` (following symlinks), but downloads single
   files only. `machine files --name M upload-folder|download|archive|list` (`--name` only, absolute
   guest paths, a running machine) uploads a folder keeping links as links (the destination's parent
