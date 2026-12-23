@@ -162,8 +162,12 @@ pub(crate) fn reachable(e: &E2e, url: &str) -> bool {
 /// Whether `url` gives any HTTP answer, an error status included, from `e`'s sandbox: the connection
 /// was let through. `reachable` needs a 2xx, which a rate-limited API doesn't always give.
 pub(crate) fn http_answers(e: &E2e, url: &str) -> bool {
-    let probe = format!("wget -S -T 8 -O /dev/null {url} 2>&1 | grep -q 'HTTP/'");
-    e.sh(&e.name, &probe).status.success()
+    let out = e.sh(&e.name, &format!("wget -S -T 8 -O /dev/null {url} 2>&1"));
+    let answered = out_text(&out).contains("HTTP/");
+    if !answered {
+        eprintln!("no HTTP answer from {url}: {out:?}");
+    }
+    answered
 }
 
 #[test]
