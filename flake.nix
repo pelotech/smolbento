@@ -64,15 +64,10 @@
             src = ./.;
             cargoLock = {
               lockFile = ./Cargo.lock;
-              # Temporary: russh from git until a release pins ssh-key 0.7.0-rc.12+; then drop this.
               outputHashes = {
-                "russh-0.65.1" = "sha256-4972RiU0ayW6snBUsJ2ju3yR9dwsGBeaKwOWsJrmprA=";
-                "russh-cryptovec-0.62.0" = "sha256-4972RiU0ayW6snBUsJ2ju3yR9dwsGBeaKwOWsJrmprA=";
-                "russh-util-0.52.0" = "sha256-4972RiU0ayW6snBUsJ2ju3yR9dwsGBeaKwOWsJrmprA=";
-                "pageant-0.2.5" = "sha256-4972RiU0ayW6snBUsJ2ju3yR9dwsGBeaKwOWsJrmprA=";
                 # Temporary: smolvm crates from a tag on the smolvm fork until smolvm-credentials is on crates.io.
-                "smolvm-credentials-1.40.8" = "sha256-RNOiYiu7+LUfVvYf34Vjg+d1AGcAK8IhznzYRPuUlF0=";
-                "smolvm-protocol-1.40.8" = "sha256-RNOiYiu7+LUfVvYf34Vjg+d1AGcAK8IhznzYRPuUlF0=";
+                "smolvm-credentials-1.45.0" = "sha256-Y24xeP4dpGCWLfYpeE98PdZcfiLAmIg3oaMYXWAof24=";
+                "smolvm-protocol-1.45.0" = "sha256-Y24xeP4dpGCWLfYpeE98PdZcfiLAmIg3oaMYXWAof24=";
               };
             };
             # Some unit tests read host facts (memory, free ports) the build sandbox hides; CI runs them.
