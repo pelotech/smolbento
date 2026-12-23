@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.47.5](https://github.com/pelotech/smolbento/compare/v0.47.4...v0.47.5) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** pin smolvm 1.43.0 ([#364](https://github.com/pelotech/smolbento/issues/364)) ([f590a94](https://github.com/pelotech/smolbento/commit/f590a9436d362d1e10b7d9623f166968499a9c72))
+* **deps:** pin smolvm 1.45.0 ([#373](https://github.com/pelotech/smolbento/issues/373)) ([be1908f](https://github.com/pelotech/smolbento/commit/be1908f05efdefd54ebbeb9041686aa4c5d3c47d))
+* **deps:** update rust crate oci-client to 0.19.0 ([#374](https://github.com/pelotech/smolbento/issues/374)) ([4435169](https://github.com/pelotech/smolbento/commit/4435169f59a21313be4bfc1cea7439d293ccaf5b))
+* **deps:** update rust crate ssh-key to v0.7.0 ([#358](https://github.com/pelotech/smolbento/issues/358)) ([3f4b4ee](https://github.com/pelotech/smolbento/commit/3f4b4ee62fd31c53a8d79da9c79ba29a8aa9f951))
+* say smolbento, not smolvm, keeps published ports on loopback ([#366](https://github.com/pelotech/smolbento/issues/366)) ([554ae29](https://github.com/pelotech/smolbento/commit/554ae29f7f3c2a1baf0a964f6d2ee621c9ee52c9))
+
+
+### Chores
+
+* **deps:** lock file maintenance ([#368](https://github.com/pelotech/smolbento/issues/368)) ([0b90fcf](https://github.com/pelotech/smolbento/commit/0b90fcfa2768c50eebb57e2c0b4ed7a33bc51259))
+* **deps:** update cachix/install-nix-action action to v32.1.1 ([#369](https://github.com/pelotech/smolbento/issues/369)) ([9fd8df4](https://github.com/pelotech/smolbento/commit/9fd8df4ab6f29af2f55f90ece155a876c39bc3e7))
+* **deps:** update googleapis/release-please-action action to v5.0.3 ([#370](https://github.com/pelotech/smolbento/issues/370)) ([0a2e440](https://github.com/pelotech/smolbento/commit/0a2e440400af65b849143da90e679185218a74a3))
+* **deps:** update rust crate rustls to v0.23.49 ([#363](https://github.com/pelotech/smolbento/issues/363)) ([6f5ac9f](https://github.com/pelotech/smolbento/commit/6f5ac9f14f5e2f501a038b6a9472b56bdee1059a))
+* **deps:** update rust crate serde-saphyr to v3.1.0 ([#367](https://github.com/pelotech/smolbento/issues/367)) ([4900b7a](https://github.com/pelotech/smolbento/commit/4900b7aa4ab6cdeffadcb828e8cb82fba1ec8fd3))
+* **deps:** update rust crate tar to v0.4.47 ([#371](https://github.com/pelotech/smolbento/issues/371)) ([9ccbf35](https://github.com/pelotech/smolbento/commit/9ccbf3544efcd1b3497eb8e4d15200eee3b1ec8f))
+* **deps:** update tokio-tracing monorepo ([#372](https://github.com/pelotech/smolbento/issues/372)) ([07a1395](https://github.com/pelotech/smolbento/commit/07a1395c37a8df9bc96f434d542b59f3a3b2823a))
+
+
+### Tests
+
+* **e2e:** print wget's output when a probe gets no HTTP answer ([#375](https://github.com/pelotech/smolbento/issues/375)) ([af8947f](https://github.com/pelotech/smolbento/commit/af8947fb987319a53bc2c39fc37609ef5156e9bb))
+
 ## [0.47.4](https://github.com/pelotech/smolbento/compare/v0.47.3...v0.47.4) (2026-12-17)
 
 
