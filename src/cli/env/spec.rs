@@ -603,7 +603,7 @@ fn publish_spec(p: &Port) -> Result<String> {
     if let Some(ip) = &p.host_ip
         && !ip.parse().is_ok_and(|a| loopback.contains(&a))
     {
-        bail!("can't bind {ip}: smolvm publishes on 127.0.0.1 and ::1 only");
+        bail!("can't bind {ip}: smolbento publishes on 127.0.0.1 and ::1 only");
     }
     let spec = match p.host {
         Some(h) => format!("{h}:{}/{proto}", p.sandbox),
@@ -879,7 +879,7 @@ mod tests {
         ));
         assert_eq!(
             e,
-            "can't bind 0.0.0.0: smolvm publishes on 127.0.0.1 and ::1 only"
+            "can't bind 0.0.0.0: smolbento publishes on 127.0.0.1 and ::1 only"
         );
     }
 

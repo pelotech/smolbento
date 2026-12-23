@@ -28,7 +28,7 @@ pub fn parse_publish(spec: &str, free_port: &dyn Fn() -> Result<u16>) -> Result<
         && ip != "127.0.0.1"
         && ip != "localhost"
     {
-        bail!("can't bind {ip}: smolvm publishes on 127.0.0.1 and ::1 only");
+        bail!("can't bind {ip}: smolbento publishes on 127.0.0.1 and ::1 only");
     }
     let guest = parse_port(guest, spec)?;
     let host = match host {

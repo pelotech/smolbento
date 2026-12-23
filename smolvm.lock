@@ -1,7 +1,7 @@
 # smolvm release smolbento runs; `just smolvm-pin VERSION` rewrites this file.
-version = "1.43.0"
+version = "1.45.0"
 
 [sha256]
-darwin-arm64 = "8840289474508cdac46e1b4c38e4489a5b8b4097d7b8e8fa084e209862b17b47"
-linux-arm64 = "0fd725a6afb426f613bb9f9bd11421b4af8473334a7fd9957c74b52c18f8511e"
-linux-x86_64 = "fbd414859cc83a9b740114c293dfe9c85d01d9c16bb91eddfaeb813bd3e57b29"
+darwin-arm64 = "7f0328dabfa551dea0193de2dc4a95fbd35019dfa776bb39cc274906d5c1efb8"
+linux-arm64 = "0ead8f9b567c4f066a8b775a79cee39ecafe03d405fbeadcf2224a5f9beef829"
+linux-x86_64 = "60bd4643109cc05b4fd0dac786981dfaac569dbd435dd00103e46164b50ccce4"
