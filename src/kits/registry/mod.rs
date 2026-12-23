@@ -405,7 +405,7 @@ pub(crate) fn is_loopback(registry: &str) -> bool {
 fn is_auth_error(e: &anyhow::Error) -> bool {
     e.chain()
         .any(|c| match c.downcast_ref::<OciDistributionError>() {
-            Some(OciDistributionError::AuthenticationFailure(_))
+            Some(OciDistributionError::AuthenticationFailure { .. })
             | Some(OciDistributionError::UnauthorizedError { .. }) => true,
             Some(OciDistributionError::ServerError { code, .. }) => matches!(code, 401 | 403),
             _ => false,
