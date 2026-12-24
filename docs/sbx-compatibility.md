@@ -174,7 +174,7 @@ environment; and `LC_ALL=C` for startup hooks. Kits that rely on these see them 
 | `ssh.autoCreate`, `ssh.defaultAgent`, `ssh.defaultTemplate`, `ssh.workspaceRoot` settings | Not documented | Not implemented |
 | Sessions | The daemon terminates SSH; an unknown sandbox is an error; a stopped one is started | Same, in the `ProxyCommand` process. The shell is the session user's login shell in the workspace, on a pty from your terminal |
 | Local forwarding (`ssh -L`) | To the sandbox's loopback | Same, `localhost`, `127.0.0.0/8` and `::1` only. Each connection runs `nc` in the sandbox, else bash's `/dev/tcp`; with neither, the forward fails with a message |
-| SFTP, `scp`, agent forwarding, X11, remote forwarding | Not documented | Refused |
+| SFTP, agent forwarding, X11, remote forwarding | Not documented | Refused. `scp` uses SFTP by default; `scp -O` works where the image has `scp` |
 | Signals, exit signals | Not documented | A signal sent over SSH isn't delivered; a command killed by signal `n` exits with `128+n` |
 
 - **Config block:** Added at the top of the file, ending with `Host *` so your own top-level options

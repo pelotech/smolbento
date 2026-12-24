@@ -252,6 +252,7 @@ mod tests {
             state: crate::smolvm::MachineState::Running,
             ports: Vec::new(),
             image: None,
+            open: false,
         };
         let allowed = Allowed {
             browser,

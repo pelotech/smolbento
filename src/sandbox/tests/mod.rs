@@ -79,6 +79,7 @@ pub(super) fn clone_sandbox() -> (Sandbox, StartPlan) {
         state: MachineState::Stopped,
         ports: vec![],
         image: None,
+        open: false,
     };
     let plan = StartPlan {
         clones: vec![step("/w/r")],
