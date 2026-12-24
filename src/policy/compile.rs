@@ -119,6 +119,9 @@ pub fn network_of(policy: &Policy, meta: &crate::sandbox::Meta) -> NetworkSpec {
     )
 }
 
+/// A name that never resolves (RFC 6761), so that a list without hosts still filters DNS.
+const NO_HOST: &str = "none.invalid";
+
 /// `network` for a sandbox, or with `None` for the global policy alone.
 fn network_for(
     policy: &Policy,
@@ -162,6 +165,11 @@ fn network_for(
         .cloned()
         .partition(|h| h.starts_with("*."));
     patterns.extend(wild);
+    // smolvm answers every DNS lookup until the list names a host, and a lookup can carry data out.
+    // An address rule keeps DNS open: it also admits names that resolve to it.
+    if hosts.is_empty() && patterns.is_empty() && cidrs.is_empty() {
+        patterns.insert(NO_HOST.into());
+    }
     if host_access && user_host_services(policy, sandbox) {
         cidrs.insert(format!("{HOST_GATEWAY}/32"));
     }

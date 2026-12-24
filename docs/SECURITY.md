@@ -153,6 +153,10 @@ work with it.
   CIDR allow rule (or `allow-all`). Protocols where the server speaks first (SMTP, FTP) don't work:
   smolvm's interceptor waits up to 10 s for the client's first bytes, then closes the connection.
 
+  A restricted sandbox can look up only the names its rules allow. If it has IP or CIDR allow rules
+  and no host rule, every DNS lookup is answered, and a lookup can carry data out: add a host rule
+  to close that.
+
   With `network.egress=smolvm`, host rules are looser than sbx's: `*.x.com` matches any depth,
   wildcards inside a label widen, and ports aren't enforced, and method, path and query rules
   aren't enforced. See [sbx compatibility](sbx-compatibility.md#network-and-secrets).

@@ -51,12 +51,24 @@ fn deny_all_is_loopback_plus_rules_and_credentials() {
     assert_eq!(l.hosts(), ["api.anthropic.com"]);
     assert_eq!(l.patterns(), ["*.npmjs.org"]);
     assert_eq!(l.cidrs(), ["127.0.0.0/8", "::1/128"]);
-    assert_eq!(
-        list(&network(&p, "other", &[], false, false))
+}
+
+/// smolvm answers every DNS lookup until its list names a host.
+#[test]
+fn a_list_without_hosts_or_addresses_still_filters_dns() {
+    let mut p = policy(Mode::DenyAll);
+    let patterns = |p: &Policy, access| -> Vec<String> {
+        list(&network(p, "s1", &[], access, false))
             .patterns()
-            .len(),
-        0
-    );
+            .to_vec()
+    };
+    assert_eq!(patterns(&p, false), ["none.invalid"]);
+    // Host access opens the gateway only.
+    p.allow(Some("s1"), "localhost:3000");
+    assert_eq!(patterns(&p, true), ["none.invalid"]);
+    // An address rule admits names that resolve to it, so they must resolve.
+    p.allow(Some("s1"), "10.0.0.0/8");
+    assert_eq!(patterns(&p, true), [""; 0]);
 }
 
 #[test]
@@ -95,10 +107,13 @@ fn a_deny_drops_a_wildcard_allow_only_when_it_covers_the_whole_subtree() {
     assert_eq!(patterns("*.x.com", "x.com"), ["*.x.com"]);
     // A one-label deny doesn't cover every depth.
     assert_eq!(patterns("**.x.com", "*.x.com"), ["*.x.com"]);
-    assert!(patterns("**.a.x.com, api.x.com, *.b.x.com", "**.x.com").is_empty());
-    assert!(patterns("**.x.com", "**.X.com").is_empty());
-    assert!(patterns("*.x.com", "*.x.com").is_empty());
-    assert!(patterns("crl*.x.com", "**.x.com").is_empty());
+    assert_eq!(
+        patterns("**.a.x.com, api.x.com, *.b.x.com", "**.x.com"),
+        [NO_HOST]
+    );
+    assert_eq!(patterns("**.x.com", "**.X.com"), [NO_HOST]);
+    assert_eq!(patterns("*.x.com", "*.x.com"), [NO_HOST]);
+    assert_eq!(patterns("crl*.x.com", "**.x.com"), [NO_HOST]);
     assert_eq!(patterns("**.x.com", "**.a.x.com"), ["*.x.com"]);
     assert_eq!(patterns("**.notx.com", "**.x.com"), ["*.notx.com"]);
 }
@@ -110,7 +125,7 @@ fn a_port_scoped_deny_never_removes_a_host_allow() {
     assert_eq!(patterns("api.x.com", "api.x.com:443"), ["api.x.com"]);
     assert_eq!(patterns("**.x.com", "**.x.com:22"), ["*.x.com"]);
     // The same port-scoped entry allowed and denied leaves nothing allowed.
-    assert!(patterns("api.x.com:8080", "api.x.com:8080").is_empty());
+    assert_eq!(patterns("api.x.com:8080", "api.x.com:8080"), [NO_HOST]);
 }
 
 #[test]
@@ -188,8 +203,8 @@ fn everything_rule_opens() {
 
 #[test]
 fn trailing_dot_rules_and_targets_normalize() {
-    assert!(patterns("api.x.com.", "api.x.com").is_empty());
-    assert!(patterns("api.x.com", "api.x.com.").is_empty());
+    assert_eq!(patterns("api.x.com.", "api.x.com"), [NO_HOST]);
+    assert_eq!(patterns("api.x.com", "api.x.com."), [NO_HOST]);
     let mut p = policy(Mode::DenyAll);
     p.allow(None, "localhost.");
     assert!(host_access(&p, "s1"));
@@ -539,11 +554,12 @@ fn localhost_rules_open_the_gateway_with_host_access_only() {
             let spec = network(&p, sb, &[], true, false);
             assert!(has_gateway(&spec), "{rule} {sb}");
             let l = list(&spec);
-            assert!(l.patterns().is_empty() && l.hosts().is_empty(), "{rule}");
+            assert_eq!(l.patterns(), [NO_HOST], "{rule}");
+            assert!(l.hosts().is_empty(), "{rule}");
             // Created without host access: never the gateway.
             let spec = network(&p, sb, &[], false, false);
             assert!(!has_gateway(&spec), "{rule} {sb}");
-            assert!(list(&spec).patterns().is_empty(), "{rule}");
+            assert_eq!(list(&spec).patterns(), [NO_HOST], "{rule}");
             assert!(host_access(&p, sb), "{rule}");
         }
     }
@@ -644,7 +660,7 @@ fn kit_rules_never_grant_host_access() {
     );
     let spec = network(&p, "s1", &[], true, false);
     assert!(!has_gateway(&spec), "{spec:?}");
-    assert!(list(&spec).patterns().is_empty(), "{spec:?}");
+    assert_eq!(list(&spec).patterns(), [NO_HOST], "{spec:?}");
     // A user rule alongside still works.
     p.allow(Some("s1"), "localhost:3000");
     assert!(host_access(&p, "s1"));
@@ -758,9 +774,9 @@ fn a_request_deny_keeps_its_host_in_a_hosted_allow_list_only() {
             .to_vec()
     };
     assert_eq!(patterns(&p, true), ["h.com"]);
-    assert!(patterns(&p, false).is_empty(), "smolvm's egress drops it");
+    assert_eq!(patterns(&p, false), [NO_HOST], "smolvm's egress drops it");
     p.deny(None, "h.com");
-    assert!(patterns(&p, true).is_empty(), "a plain deny drops it");
+    assert_eq!(patterns(&p, true), [NO_HOST], "a plain deny drops it");
 }
 
 /// Adds a request deny on `res` with these qualifiers, as an older version may have stored it.
@@ -794,10 +810,9 @@ fn an_unmapped_request_deny_stays_host_wide() {
     let mut p = policy(Mode::DenyAll);
     p.allow(None, "h.com");
     request_deny(&mut p, "h.com", Some("/admin/"));
-    assert!(
-        list(&network(&p, "s1", &[], false, true))
-            .patterns()
-            .is_empty()
+    assert_eq!(
+        list(&network(&p, "s1", &[], false, true)).patterns(),
+        [NO_HOST]
     );
 }
 

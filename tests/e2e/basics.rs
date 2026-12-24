@@ -178,6 +178,9 @@ pub(crate) fn policy_changes_apply_on_start_and_live() {
     e.ok(&["policy", "init", "deny-all"]);
     e.ok(&["stop", &e.name]); // allow-all -> restricted applies on the next start
     assert!(!reachable(&e, "https://httpbin.org"), "deny-all blocks");
+    // A lookup alone could carry data out.
+    let lookup = e.sh(&e.name, "nslookup httpbin.org");
+    assert!(!lookup.status.success(), "deny-all blocks DNS: {lookup:?}");
     e.ok(&["policy", "allow", "network", "httpbin.org"]);
     assert!(reachable(&e, "https://httpbin.org"), "live allow");
     // The last host leaves a host-less list: closed live (no restart).

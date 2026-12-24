@@ -29,7 +29,8 @@ fn init_saves_and_pushes() {
     let u = updates(&t);
     assert_eq!(u.len(), 1, "{u:?}");
     assert!(u[0].contains("--reset-allow-list"), "{u:?}");
-    assert!(!u[0].contains("--allow-host"), "{u:?}");
+    assert!(u[0].contains("--allow-host-pattern none.invalid "), "{u:?}");
+    assert_eq!(u[0].matches("--allow-host").count(), 1, "{u:?}");
 }
 
 #[test]
