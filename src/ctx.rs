@@ -20,6 +20,8 @@ pub struct Ctx<R: Runner> {
     pub services: crate::host_service::HostServices,
     pub cwd: PathBuf,
     pub env: BTreeMap<String, String>,
+    /// `util::port_in_use`; tests don't look at the host's ports.
+    pub port_in_use: fn(u16) -> bool,
     /// Unix seconds.
     pub now: i64,
     pub stdin_tty: bool,

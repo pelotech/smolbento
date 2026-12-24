@@ -43,6 +43,7 @@ pub(crate) fn create_reported<R: Runner>(
 ) -> Result<Sandbox> {
     resolve_clone(req, opts)?;
     provision::check_free(ctx, &req.name)?;
+    provision::check_ports_free(ctx, req.ports.iter().copied())?;
     // A bad `--static-mcp` fails here, not after the kits were fetched and built.
     // A built-in agent, not a kit named like one, gets its MCP config written.
     let agent = match &workload {

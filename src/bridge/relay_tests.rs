@@ -335,7 +335,7 @@ fn a_port_served_on_every_address_is_taken() {
     let blockers = [
         TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).ok(),
         // Skipped where the host has no IPv6.
-        TcpListener::bind((Ipv6Addr::UNSPECIFIED, 0)).ok(),
+        TcpListener::bind((std::net::Ipv6Addr::UNSPECIFIED, 0)).ok(),
     ];
     assert!(blockers[0].is_some());
     for taken in blockers.iter().flatten() {

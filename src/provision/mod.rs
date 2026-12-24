@@ -25,7 +25,7 @@ use crate::policy::{Decision, Mode, Policy, Rule, compile};
 use crate::sandbox::labels::KitRecord;
 use crate::sandbox::{self, CloneStep, CreateRequest, Meta, Sandbox, StartPlan, name};
 use crate::secrets::{SecretsFile, resolve::start_env};
-use crate::smolvm::{Credential, NetworkSpec, Runner};
+use crate::smolvm::{Credential, NetworkSpec, PortMap, Runner};
 use crate::ssh_agent as agent;
 use crate::workspace::{Workspace, clone};
 
@@ -892,6 +892,23 @@ pub fn create<R: Runner>(
     // Before prepare_create, which may prompt and adds the --deny-network and kit rules.
     check_free(ctx, &req.name)?;
     create_with(ctx, req, deny_network, kits, None, &mut |_| {})
+}
+
+/// Refuses host ports another program answers on: on macOS smolvm would take them over (see
+/// `util::port_in_use`). UDP ones can't be asked.
+pub(crate) fn check_ports_free<R: Runner>(
+    ctx: &Ctx<R>,
+    ports: impl IntoIterator<Item = PortMap>,
+) -> Result<()> {
+    let taken = |p: &PortMap| !p.udp && (ctx.port_in_use)(p.host);
+    match ports.into_iter().find(taken) {
+        Some(p) => bail!(
+            "host port {} is already in use; choose another one, or give only {} to get a free one",
+            p.host,
+            p.guest
+        ),
+        None => Ok(()),
+    }
 }
 
 /// Fails when a sandbox named `name` exists, or one that differs only in case: their files and

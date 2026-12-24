@@ -387,7 +387,7 @@ On a running sandbox, unpublishing a port that isn't published is an error.
 A port published without a host port (`--publish 3000`, `-p 3000` at create, or a port a kit
 declares) gets a new free host port at each start: the one it had may have been taken while the
 sandbox was stopped. `bento port ls` and `bento ls` show the current one. A port given as `HOST:PORT`
-keeps its host port.
+keeps its host port. One that another program already uses is refused.
 
 Ports bind `127.0.0.1` and `[::1]`. UDP ports change only while the sandbox is stopped, so a change
 that includes one doesn't start it.

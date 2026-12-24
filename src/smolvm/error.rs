@@ -71,6 +71,10 @@ impl SmolvmError {
                  -h ~`. To free space: `bento prune` removes stopped sandboxes, `bento rm NAME` one \
                  sandbox, `bento template rm` a saved template",
             ),
+            _ if self.message.contains("cannot publish host") => Some(
+                "another program uses that host port: stop it, or give the sandbox another one \
+                 (`bento port unpublish SANDBOX HOST:PORT`, then `bento port publish`)",
+            ),
             _ => None,
         }
     }
@@ -113,6 +117,11 @@ mod tests {
         assert!(storage.contains("df -h"), "{storage}");
         assert!(storage.contains("bento prune"), "{storage}");
         assert_eq!(with("SMOLVM_ERROR").hint(), None);
+        let port = SmolvmError {
+            code: "SMOLVM_ERROR".into(),
+            message: "start: cannot publish host TCP 127.0.0.1:80 to guest TCP 80".into(),
+        };
+        assert!(port.hint().unwrap().contains("bento port unpublish"));
         assert_eq!(with("NOT_FOUND").hint(), None);
     }
 

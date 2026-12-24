@@ -303,9 +303,9 @@ impl Runner for ProcessRunner {
         let span = self.trace(args);
         let mut command = self.base()?;
         command.args(args);
-        // A hang-up ends the child, not us: we return when it exits. Set before the spawn: an exec
+        // A hang-up or `kill` ends the child, not us: we return when it exits. Set before the spawn: an exec
         // resets a handled signal to its default, but would keep one a caller ignores (`cli::run`).
-        let _hangup = pass_on_hangup();
+        let _ended = pass_on_end();
         let mut child = command.spawn().with_context(|| self.spawn_error())?;
         SESSION.store(child.id() as i32, Ordering::Relaxed);
         // Set after the spawn, so the child keeps the default. From here Ctrl-C belongs to it.
@@ -400,9 +400,10 @@ impl Drop for IgnoreSignals {
 /// The process of the running `interactive` call, 0 without one.
 static SESSION: AtomicI32 = AtomicI32::new(0);
 
-/// Passes a hang-up on to `SESSION` until dropped. macOS sends it only to the terminal's first
-/// process, which is us when a terminal or tmux starts `bento run` without a shell.
-fn pass_on_hangup() -> IgnoreSignals {
+/// Passes a hang-up and a termination on to `SESSION` until dropped: `kill PID` reaches only us.
+/// So does macOS's hang-up, which goes to the terminal's first process, when a terminal or tmux
+/// starts `bento run` without a shell.
+fn pass_on_end() -> IgnoreSignals {
     extern "C" fn pass_on(sig: libc::c_int) {
         let pid = SESSION.load(Ordering::Relaxed);
         if pid > 0 {
@@ -412,22 +413,26 @@ fn pass_on_hangup() -> IgnoreSignals {
     }
     let handler = pass_on as extern "C" fn(libc::c_int) as libc::sighandler_t;
     // SAFETY: the handler only calls async-signal-safe functions; Drop restores the previous one.
-    IgnoreSignals(vec![(libc::SIGHUP, unsafe {
-        libc::signal(libc::SIGHUP, handler)
-    })])
+    let set = |sig| (sig, unsafe { libc::signal(sig, handler) });
+    IgnoreSignals([libc::SIGHUP, libc::SIGTERM].map(set).to_vec())
 }
 
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
-    /// A hang-up only we get ends the session, also when the caller ignores it (`cli::run`).
+    /// One only we get ends the session, also when the caller ignores it (`cli::run`).
     #[test]
-    fn a_hangup_is_passed_on_to_the_session() {
+    fn a_hangup_and_a_kill_are_passed_on_to_the_session() {
         let dir = tempfile::tempdir().unwrap();
         let _ignored = IgnoreSignals::new(&[libc::SIGHUP]);
-        let vm = script(dir.path(), "sleep 0.3; kill -HUP $PPID; exec sleep 20");
-        assert_eq!(vm.interactive(&[]).unwrap(), 128 + libc::SIGHUP);
+        for (name, sig) in [("HUP", libc::SIGHUP), ("TERM", libc::SIGTERM)] {
+            let vm = script(
+                dir.path(),
+                &format!("sleep 0.3; kill -{name} $PPID; exec sleep 20"),
+            );
+            assert_eq!(vm.interactive(&[]).unwrap(), 128 + sig);
+        }
     }
 
     use std::os::unix::fs::PermissionsExt;
