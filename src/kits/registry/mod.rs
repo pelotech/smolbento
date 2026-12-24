@@ -363,7 +363,8 @@ fn new_client(r: &Reference) -> Client {
     let _ = rustls::crypto::ring::default_provider().install_default();
     Client::new(ClientConfig {
         protocol: protocol_for(r),
-        // GitLab.com's token server; oci-client itself only trusts the registry's own host and Docker Hub's.
+        // GitLab.com's token server; oci-client itself only trusts the registry's own host and
+        // Docker Hub's.
         trusted_token_origins: HashMap::from([(
             "registry.gitlab.com".into(),
             vec![Url::parse("https://gitlab.com").expect("a valid URL")],

@@ -4,13 +4,16 @@ use anyhow::{Result, bail};
 
 pub const MACHINE_PREFIX: &str = "sbx-";
 
+/// smolvm allows a container ID 128 characters, and makes it of the machine name and 11 more.
+const MAX_LEN: usize = 113;
+
 /// Checks a sandbox name against sbx's rules and smolvm's machine-name rules.
 pub fn validate(name: &str) -> Result<()> {
     if name.len() < 2 {
         bail!("sandbox name '{name}' is too short (minimum 2 characters)");
     }
-    if name.len() > 124 {
-        bail!("sandbox name '{name}' is too long (maximum 124 characters)");
+    if name.len() > MAX_LEN {
+        bail!("sandbox name '{name}' is too long (maximum {MAX_LEN} characters)");
     }
     if name == "default" {
         bail!("'default' is a reserved sandbox name");
@@ -37,6 +40,11 @@ pub fn validate(name: &str) -> Result<()> {
 /// names can't have. They're hidden from `ls`, not forkable, and get no secrets.
 pub fn is_internal(name: &str) -> bool {
     name.starts_with('_')
+}
+
+/// Whether two sandboxes can't have these names together (see `provision::check_free`).
+pub fn same(a: &str, b: &str) -> bool {
+    a.eq_ignore_ascii_case(b)
 }
 
 /// smolvm allows `_` but not `.`; sbx allows `.` but not `_`, so the mapping is reversible.

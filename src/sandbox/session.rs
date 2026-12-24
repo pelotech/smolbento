@@ -1,5 +1,6 @@
 //! One file per live `run`, `exec` or SSH session (`<sessions>/<sandbox>/<pid>`), so a `run` that
-//! ends stops the sandbox only when no other session uses it. `run -d` leaves a `detached` marker that keeps it running.
+//! ends stops the sandbox only when no other session uses it. `run -d` leaves a `detached` marker
+//! that keeps it running.
 
 use std::fs;
 use std::path::{Path, PathBuf};

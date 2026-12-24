@@ -13,6 +13,7 @@ use regex_lite::Regex;
 use serde::Deserialize;
 use serde::de::{self, DeserializeOwned, Deserializer, Visitor};
 use serde_json::{Map, Value};
+use serde_saphyr::Spanned;
 
 const ESCAPE: &str = "__sbxenv_esc__";
 
@@ -333,8 +334,8 @@ pub struct SandboxOptions {
     pub cloned_workspace_size: Option<String>,
 }
 
-/// A YAML scalar as text: a string as is, a number or bool as written. Null and collections are
-/// errors that never show the value.
+/// A YAML scalar as text: a string as is, a number or bool as written (`parse_yaml`). Null and
+/// collections are errors that never show the value.
 struct Text(String);
 
 impl<'de> Deserialize<'de> for Text {
@@ -355,9 +356,6 @@ impl<'de> Deserialize<'de> for Text {
                 Ok(Text(v.to_string()))
             }
             fn visit_u64<E: de::Error>(self, v: u64) -> Result<Text, E> {
-                Ok(Text(v.to_string()))
-            }
-            fn visit_f64<E: de::Error>(self, v: f64) -> Result<Text, E> {
                 Ok(Text(v.to_string()))
             }
         }
@@ -419,8 +417,90 @@ impl<'de> Deserialize<'de> for Workspace {
 }
 
 /// YAML 1.2 (as sbx's Go parser): only `true` and `false` are booleans; `yes`, `on` are text.
+/// A number that wouldn't print as written (`3.10`, `0755`) is text too: no field takes a fraction.
+/// Errors carry no snippet of the file, which may show a secret.
 fn parse_yaml(text: &str) -> std::result::Result<Value, serde_saphyr::Error> {
-    serde_saphyr::from_str_with_options(text, serde_saphyr::options! { strict_booleans: true })
+    let options = serde_saphyr::options! { strict_booleans: true, with_snippet: false };
+    let root: Option<Spanned<Node>> = serde_saphyr::from_str_with_options(text, options)?;
+    Ok(root.map_or(Value::Null, |n| to_value(n, text)))
+}
+
+/// A YAML value whose numbers can be read back from the file by their position.
+enum Node {
+    Map(Vec<(String, Spanned<Node>)>),
+    List(Vec<Spanned<Node>>),
+    Number,
+    Other(Value),
+}
+
+impl<'de> Deserialize<'de> for Node {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = Node;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a YAML value")
+            }
+            fn visit_unit<E: de::Error>(self) -> Result<Node, E> {
+                Ok(Node::Other(Value::Null))
+            }
+            fn visit_bool<E: de::Error>(self, v: bool) -> Result<Node, E> {
+                Ok(Node::Other(v.into()))
+            }
+            fn visit_str<E: de::Error>(self, v: &str) -> Result<Node, E> {
+                Ok(Node::Other(v.into()))
+            }
+            fn visit_i64<E: de::Error>(self, _: i64) -> Result<Node, E> {
+                Ok(Node::Number)
+            }
+            fn visit_u64<E: de::Error>(self, _: u64) -> Result<Node, E> {
+                Ok(Node::Number)
+            }
+            fn visit_i128<E: de::Error>(self, _: i128) -> Result<Node, E> {
+                Ok(Node::Number)
+            }
+            fn visit_u128<E: de::Error>(self, _: u128) -> Result<Node, E> {
+                Ok(Node::Number)
+            }
+            fn visit_f64<E: de::Error>(self, _: f64) -> Result<Node, E> {
+                Ok(Node::Number)
+            }
+            fn visit_seq<A: de::SeqAccess<'de>>(self, mut a: A) -> Result<Node, A::Error> {
+                let mut list = Vec::new();
+                while let Some(x) = a.next_element()? {
+                    list.push(x);
+                }
+                Ok(Node::List(list))
+            }
+            fn visit_map<A: de::MapAccess<'de>>(self, mut a: A) -> Result<Node, A::Error> {
+                let mut map = Vec::new();
+                while let Some(entry) = a.next_entry()? {
+                    map.push(entry);
+                }
+                Ok(Node::Map(map))
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
+fn to_value(n: Spanned<Node>, text: &str) -> Value {
+    let span = n.defined.span();
+    match n.value {
+        Node::Map(m) => m.into_iter().map(|(k, v)| (k, to_value(v, text))).collect(),
+        Node::List(l) => l.into_iter().map(|v| to_value(v, text)).collect(),
+        Node::Other(v) => v,
+        Node::Number => {
+            // The library gives byte positions for every value parsed from a `&str`.
+            let at = span.byte_offset().expect("a position") as usize;
+            let written = text[at..at + span.byte_len().expect("a length") as usize].trim();
+            // Only a whole number that prints as written stays one.
+            match written.parse::<i64>() {
+                Ok(i) if i.to_string() == written => i.into(),
+                _ => written.into(),
+            }
+        }
+    }
 }
 
 pub fn read(path: &Path) -> Result<RawFile> {
@@ -737,7 +817,9 @@ impl RawFile {
         }
         match path {
             // serde quotes the offending value, which may be a secret.
-            Some(p) if p.starts_with("secrets") => bail!("{}: {p}: invalid value", self.name()),
+            Some(p) if p.starts_with("secrets") || p.starts_with("registries") => {
+                bail!("{}: {p}: invalid value", self.name())
+            }
             Some(p) => bail!("{}: {p}: {msg}", self.name()),
             None => bail!("{}: {msg}", self.name()),
         }
@@ -1055,6 +1137,49 @@ mod tests {
         assert_eq!(env["T"], "true");
         assert_eq!(env["F"], "1.5");
         assert_eq!(f.sandbox_options.unwrap().memory.as_deref(), Some("4096"));
+    }
+
+    #[test]
+    fn numbers_keep_their_digits() {
+        let written = [
+            "3.10",
+            "0755",
+            "0x1F",
+            "1e3",
+            "1_000",
+            "+5",
+            "-7",
+            "12345678901234567890123",
+        ];
+        for n in written {
+            let yaml = format!(
+                "# é\nargs:\n  d: {{default: {n}}}\nenv:\n  A: {n}  # note\n  B: ${{{{ env.args.v }}}}\n  \
+                 C: &x {n}\n  D: *x\n"
+            );
+            let env = typed(&yaml, &[("v", n)]).unwrap().env.unwrap();
+            for k in ["A", "B", "C", "D"] {
+                assert_eq!(env[k], n, "{k}");
+            }
+            let (_d, f) = load(&yaml);
+            assert_eq!(f.args().unwrap()["d"].default.as_deref(), Some(n));
+        }
+    }
+
+    #[test]
+    fn errors_never_show_a_secret() {
+        for yaml in [
+            "registries:\n  ghcr.io:\n    secret: hunter2\n",
+            "secrets:\n  github: hunter2\n",
+            "secrets:\n  github:\n    value: hunter2\n  bad: [\n",
+        ] {
+            let d = tempfile::tempdir().unwrap();
+            let p = d.path().join("sbxenv.yaml");
+            std::fs::write(&p, yaml).unwrap();
+            let e = read(&p).and_then(|f| f.expand(&args(&[]), Path::new("/proj")));
+            let e = format!("{:#}", e.unwrap_err());
+            assert!(!e.contains("hunter2"), "{e}");
+            assert!(e.contains("sbxenv.yaml: "), "{e}");
+        }
     }
 
     #[test]

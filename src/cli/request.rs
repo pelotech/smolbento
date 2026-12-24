@@ -169,7 +169,9 @@ pub(crate) fn settle_default_name<R: Runner>(
         return Ok(None);
     };
     let used_by = owner.meta.workspace().unwrap_or("(none)");
-    let suggested = name::suggest_name(&req.agent, &ws, |n| all.iter().any(|s| s.name() == n));
+    let suggested = name::suggest_name(&req.agent, &ws, |n| {
+        all.iter().any(|s| name::same(s.name(), n))
+    });
     if ctx.settings.bool("sandbox.autoName")? {
         eprintln!(
             "note: {} is used by workspace {used_by}; naming this sandbox {suggested}",

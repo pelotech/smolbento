@@ -644,8 +644,7 @@ fn a_builder_without_the_stored_registries_is_recreated() {
     with_dhi_login(&t);
     let fake = t.runner();
     fake.ok(&["machine", "status"], &dhi_builder_json("created"))
-        // Later registrations answer first: find gets the old builder, create's check none.
-        .once_fail(&["machine", "status"], "NOT_FOUND", "vm not found")
+        // A later registration answers first: find gets the old builder.
         .once_ok(&["machine", "status"], &builder_json("stopped"))
         .download(&kit_tar());
     let kit = dhi_kit_dir();

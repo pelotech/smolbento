@@ -230,16 +230,28 @@ fn create_builds_the_machine_from_the_preset() {
 #[test]
 fn create_on_an_existing_name_fails_before_touching_the_policy() {
     let mut t = test_env(&[]);
-    t.runner().ok(
-        &["machine", "status"],
-        &json("sbx-claude-proj", "stopped", "claude-proj"),
-    );
+    t.sandboxes(&[("claude-proj", "stopped", &[])]);
     let before = std::fs::read_to_string(t.ctx.paths.policy_file()).unwrap();
-    let err = t.sbt_err(&["create", "claude", ".", "--deny-network", "evil.com"]);
-    assert!(
-        err.contains("sandbox 'claude-proj' already exists"),
-        "{err}"
-    );
+    // One that differs only in case would share its files on macOS.
+    for (name, want) in [
+        ("claude-proj", "sandbox 'claude-proj' already exists"),
+        (
+            "Claude-Proj",
+            "differs only in case from the existing sandbox 'claude-proj'",
+        ),
+    ] {
+        let args = [
+            "create",
+            "claude",
+            ".",
+            "--name",
+            name,
+            "--deny-network",
+            "evil.com",
+        ];
+        let err = t.sbt_err(&args);
+        assert!(err.contains(want), "{err}");
+    }
     assert_eq!(
         std::fs::read_to_string(t.ctx.paths.policy_file()).unwrap(),
         before

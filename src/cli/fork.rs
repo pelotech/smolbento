@@ -60,11 +60,12 @@ fn check_forkable(sb: &Sandbox) -> Result<()> {
 
 /// The lowest free `<parent>-fork-<n>` names.
 fn free_names<R: Runner>(ctx: &Ctx<R>, parent: &str, count: u32) -> Result<Vec<String>> {
+    let all = sandbox::list(&ctx.vm)?;
     let mut out = Vec::new();
     let mut n = 1;
     while out.len() < count as usize {
         let candidate = format!("{parent}-fork-{n}");
-        if sandbox::find(&ctx.vm, &candidate)?.is_none() {
+        if !all.iter().any(|sb| name::same(sb.name(), &candidate)) {
             name::validate(&candidate)
                 .map_err(|e| anyhow!("{e}; use --name to choose a shorter one"))?;
             out.push(candidate);
@@ -266,12 +267,11 @@ mod tests {
         );
     }
 
+    /// Fakes `machine ls` with the sandbox NAME.
     fn exists(t: &TestEnv, name: &str) {
-        let machine = format!("sbx-{name}");
-        t.runner().ok(
-            &["machine", "status", "-n", &machine],
-            &machine_json(&machine, "running", &[("sbx.name", name)]),
-        );
+        let json = machine_json(&format!("sbx-{name}"), "running", &[("sbx.name", name)]);
+        t.runner()
+            .ok(&["machine", "ls", "--json"], &format!("[{json}]"));
     }
 
     fn branches(t: &TestEnv) -> Vec<String> {
@@ -563,7 +563,7 @@ mod tests {
     #[test]
     fn a_too_long_default_name_points_at_name() {
         let mut t = test_env(&[]);
-        let long = "a".repeat(120);
+        let long = "a".repeat(110);
         let machine = format!("sbx-{long}");
         let fake = t.runner();
         fake.fail(&["machine", "status"], "NOT_FOUND", "machine not found");
@@ -573,7 +573,7 @@ mod tests {
         );
         let err = t.sbt_err(&["fork", &long]);
         assert!(
-            err.contains("is too long (maximum 124 characters)"),
+            err.contains("is too long (maximum 113 characters)"),
             "{err}"
         );
         assert!(
