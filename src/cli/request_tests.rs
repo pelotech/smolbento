@@ -1316,7 +1316,12 @@ fn a_host_mount_at_a_workspace_path_is_refused() {
     let ws = tempfile::tempdir().unwrap();
     let ws = ws.path().canonicalize().unwrap().display().to_string();
     let mut t = host_mount_env(&ws);
-    t.creatable("ws", &[]);
+    t.runner()
+        .ok(
+            &["machine", "status", "-n", "sbx-ws"],
+            &crate::testutil::sandbox_json("ws", "created", &[]),
+        )
+        .missing_until_created("sbx-ws");
     let e = t
         .sbt(&["create", "shell", &ws, "--kit", "./hm", "--name", "ws"])
         .unwrap_err();

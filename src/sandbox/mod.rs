@@ -127,8 +127,9 @@ impl Sandbox {
         if self.meta.unfinished {
             let name = self.name();
             anyhow::bail!(
-                "sandbox '{name}' isn't ready: its create was interrupted, or is still running\n  \
-                 try: bento rm {name}, then create it again"
+                "sandbox '{name}' isn't ready: another command is still creating it, or its \
+                 create was interrupted\n  \
+                 try: wait for that command; if there is none, bento rm {name} and create it again"
             );
         }
         Ok(())
@@ -403,7 +404,8 @@ pub fn create<R: Runner>(
     }
     let spec = create::spec(&checked);
     create::check_guest_paths(&spec)?;
-    vm.create(&spec)?;
+    vm.create(&spec)
+        .map_err(|e| already_created(vm, &req.name, e))?;
     let mut sb = get(vm, &req.name)?;
     on(Event::Created);
     // A sandbox whose first start failed isn't usable, so it is removed (as sbx does) and the
@@ -438,6 +440,18 @@ pub fn create<R: Runner>(
     sb.state = MachineState::Running;
     sb.meta.unfinished = false;
     Ok(sb)
+}
+
+/// smolvm's refusal of a name that another command took after the caller found it free, told as a
+/// use of that sandbox would be.
+fn already_created<R: Runner>(vm: &Smolvm<R>, name: &str, e: anyhow::Error) -> anyhow::Error {
+    let conflict =
+        (e.downcast_ref::<crate::smolvm::SmolvmError>()).is_some_and(|e| e.code == "CONFLICT");
+    match conflict.then(|| find(vm, name)) {
+        Some(Ok(Some(sb))) => (sb.check_finished().err())
+            .unwrap_or_else(|| anyhow!("another command just created sandbox '{name}'")),
+        _ => e,
+    }
 }
 
 /// The last step of a create: from here on the sandbox can be used.

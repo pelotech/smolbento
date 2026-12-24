@@ -71,4 +71,7 @@ pub struct SkillsRmArgs {
 pub struct SkillsUpdateArgs {
     /// Skills to update (default: all)
     pub skills: Vec<String>,
+    /// Also replace skills that were edited since they were installed
+    #[arg(short, long)]
+    pub force: bool,
 }

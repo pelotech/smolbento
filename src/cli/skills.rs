@@ -241,6 +241,7 @@ fn install<R: Runner>(
                 Source {
                     repository: c.url.clone(),
                     commit: c.commit.clone(),
+                    digest: Some(store.digest(name)?),
                 },
             );
             writeln!(&ctx.out, "{verb} skill {name}")?;
@@ -277,7 +278,7 @@ fn update<R: Runner>(ctx: &Ctx<R>, store: &Store, a: &SkillsUpdateArgs) -> Resul
     let (mut code, mut updated) = (0, 0);
     for (url, skills) in by_repo {
         // One repository failing doesn't stop the others.
-        match update_repo(ctx, store, &sources, url, &skills) {
+        match update_repo(ctx, store, &sources, url, &skills, a.force) {
             Ok((c, n)) => {
                 code = code.max(c);
                 updated += n;
@@ -299,13 +300,15 @@ fn update<R: Runner>(ctx: &Ctx<R>, store: &Store, a: &SkillsUpdateArgs) -> Resul
     Ok(code)
 }
 
-/// Updates `skills` from `url`: the exit code, and how many it updated.
+/// Updates `skills` from `url`: the exit code, and how many it updated. One edited since it was
+/// installed is kept, unless `force`.
 fn update_repo<R: Runner>(
     ctx: &Ctx<R>,
     store: &Store,
     sources: &Sources,
     url: &str,
     skills: &[&String],
+    force: bool,
 ) -> Result<(i32, usize)> {
     let c = repo::clone(url)?;
     let found = repo::discover(c.root(), &repo::repo_name(url))?;
@@ -315,6 +318,14 @@ fn update_repo<R: Runner>(
         if sources.skills[n].commit == c.commit {
             writeln!(&ctx.out, "Skill {n:?} is already up to date")?;
         } else if let Some(dir) = found.get(n) {
+            if !force && store.is_edited(n, &sources.skills[n])? {
+                eprintln!(
+                    "error: skill {n:?} was edited since it was installed; kept as it is\n  try: \
+                     bento skills update --force {n}"
+                );
+                code = 1;
+                continue;
+            }
             picked.insert(n.clone(), dir.clone());
         } else {
             eprintln!("error: skill {n:?} is no longer in {url}");
@@ -487,6 +498,40 @@ mod tests {
             ),
             "{e}"
         );
+    }
+
+    #[test]
+    fn update_keeps_an_edited_skill_unless_forced() {
+        let mut t = test_env(&[]);
+        let r = tempfile::tempdir().unwrap();
+        skills_repo(r.path(), "v1");
+        let store = Store::new(&t.ctx.paths);
+        add_url(&t.ctx, &store, r.path().to_str().unwrap(), &[], false).unwrap();
+        for s in ["alpha", "nested/beta"] {
+            std::fs::write(r.path().join(s).join("SKILL.md"), "v2").unwrap();
+        }
+        commit(r.path(), &["-a"], "v2");
+        let alpha = store.dir.join("alpha");
+        std::fs::write(alpha.join("notes.md"), "mine").unwrap();
+        // Running a skill's scripts isn't an edit.
+        std::fs::create_dir(store.dir.join("beta/__pycache__")).unwrap();
+        t.stdout();
+        assert_eq!(t.sbt(&["skills", "update"]).unwrap(), 1);
+        let s = store.dir.display();
+        assert_eq!(
+            t.stdout(),
+            format!("Updated skill beta\nUpdated 1 skill in {s}\n")
+        );
+        assert_eq!(
+            std::fs::read_to_string(alpha.join("SKILL.md")).unwrap(),
+            "v1"
+        );
+        assert_eq!(t.sbt(&["skills", "update", "-f", "alpha"]).unwrap(), 0);
+        assert_eq!(
+            std::fs::read_to_string(alpha.join("SKILL.md")).unwrap(),
+            "v2"
+        );
+        assert!(!alpha.join("notes.md").exists());
     }
 
     #[test]

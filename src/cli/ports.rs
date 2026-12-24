@@ -116,7 +116,19 @@ fn unpublished(sb: &sandbox::Sandbox, spec: &str) -> Result<Vec<PortMap>> {
         }
         return Ok(maps);
     }
-    Ok(vec![options::parse_publish(spec, &no_free)?])
+    let map = options::parse_publish(spec, &no_free)?;
+    // smolvm says nothing about a port that isn't published. It lists only the TCP ones, and none
+    // of a stopped machine.
+    let published = |p: &PublishedPort| p.host == map.host && p.guest == map.guest;
+    if sb.is_running() && !map.udp && !sb.ports.iter().any(published) {
+        bail!(
+            "127.0.0.1:{} -> {} isn't published on {name}\n  try: bento ports {name}",
+            map.host,
+            map.guest,
+            name = sb.name()
+        );
+    }
+    Ok(vec![map])
 }
 
 /// The published ports: sbx's JSON/YAML rows, or the table.
@@ -163,6 +175,19 @@ mod tests {
         t.sandbox("a1", state, &[]);
     }
 
+    /// Running `a1` with these (host, sandbox) ports published.
+    fn publishing(t: &TestEnv, labels: &[(&str, &str)], ports: &[(u16, u16)]) {
+        let setup = crate::host_service::namespace(&t.ctx.paths);
+        let mut all = vec![("sbx.setup", setup.as_str())];
+        all.extend_from_slice(labels);
+        let mut m: serde_json::Value =
+            serde_json::from_str(&sandbox_json("a1", "running", &all)).unwrap();
+        m["published_ports"] = (ports.iter())
+            .map(|(h, g)| serde_json::json!({"host": h, "guest": g}))
+            .collect();
+        t.runner().ok(&["machine", "status"], &m.to_string());
+    }
+
     #[test]
     fn list_as_json_has_sbxs_keys() {
         let ports = [PublishedPort {
@@ -194,6 +219,7 @@ mod tests {
             v,
             serde_json::json!([{"host_ip": "127.0.0.1", "host_port": 8080, "sandbox_port": 80, "protocol": "tcp"}])
         );
+        publishing(&t, &[], &[(8080, 80)]);
         t.sbt(&["ports", "a1", "--unpublish", "8080:80", "--json"])
             .unwrap();
         assert_eq!(t.stdout(), "[]\n");
@@ -207,6 +233,7 @@ mod tests {
             .unwrap();
         let v: serde_json::Value = serde_json::from_str(&t.stdout()).unwrap();
         assert_eq!(v[0]["host_port"], 8080);
+        publishing(&t, &[], &[(8080, 80), (9090, 90)]);
         t.sbt(&["port", "unpublish", "a1", "8080:80", "9090:90"])
             .unwrap();
         assert_eq!(
@@ -224,13 +251,7 @@ mod tests {
     #[test]
     fn unpublish_a_bare_port_takes_it_from_every_host_port() {
         let mut t = test_env(&[]);
-        let setup = crate::host_service::namespace(&t.ctx.paths);
-        let mut m: serde_json::Value =
-            serde_json::from_str(&sandbox_json("a1", "running", &[("sbx.setup", &setup)])).unwrap();
-        m["published_ports"] = serde_json::json!([
-            {"host": 8080, "guest": 80}, {"host": 9090, "guest": 80}, {"host": 7000, "guest": 81}
-        ]);
-        t.runner().ok(&["machine", "status"], &m.to_string());
+        publishing(&t, &[], &[(8080, 80), (9090, 80), (7000, 81)]);
         t.sbt(&["port", "unpublish", "a1", "80"]).unwrap();
         assert_eq!(
             t.calls().last().unwrap(),
@@ -238,6 +259,9 @@ mod tests {
         );
         let err = t.sbt_err(&["port", "unpublish", "a1", "82"]);
         assert!(err.contains("82"), "{err}");
+        // Nor with the wrong host port.
+        let err = t.sbt_err(&["port", "unpublish", "a1", "8081:80"]);
+        assert!(err.contains("8081 -> 80 isn't published on a1"), "{err}");
     }
 
     #[test]
@@ -253,7 +277,7 @@ mod tests {
     #[test]
     fn unpublish_and_udp_rules() {
         let mut t = test_env(&[]);
-        sandbox(&t, "running");
+        publishing(&t, &[], &[(8080, 80)]);
         t.sbt(&["ports", "a1", "--unpublish", "8080:80"]).unwrap();
         assert_eq!(
             t.calls().last().unwrap(),
@@ -272,7 +296,7 @@ mod tests {
     #[test]
     fn a_picked_port_is_recorded_until_unpublished() {
         let mut t = test_env(&[]);
-        t.sandbox("a1", "running", &[("sbx.auto-ports", "40001:80")]);
+        publishing(&t, &[("sbx.auto-ports", "40001:80")], &[(40001, 80)]);
         t.sbt(&["ports", "a1", "--publish", "81"]).unwrap();
         // Two updates: smolvm refuses ports and labels together on a running machine.
         let calls = t.calls();
@@ -340,6 +364,12 @@ mod tests {
                 "machine update -n sbx-a1 -p 5353:53/udp -p 8080:80",
                 "machine update -n sbx-a1 --remove-port 5353:53/udp"
             ]
+        );
+        // A stopped sandbox lists no ports, so one can't be told from a typo.
+        t.sbt(&["ports", "a1", "--unpublish", "8080:80"]).unwrap();
+        assert_eq!(
+            t.calls().last().unwrap(),
+            "machine update -n sbx-a1 --remove-port 8080:80"
         );
     }
 

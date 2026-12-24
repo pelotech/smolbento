@@ -219,7 +219,7 @@ Where they differ:
 | `policy check network` | `action`, `allowed`, `context`, `governance`, `resource_type`, `resource_value`, `target`, `type`; a denial adds `deny_kind` and `reason` | Same, and `reason` (the rule or default that decided) is there for an allowed target too |
 | `prune --dry-run` | `would_remove` rows with `name`, `agent`, `stopped_at`, `mounts`, `workspaces`; `skipped_unknown_stop` | No `stopped_at` (smolvm doesn't record it); `skipped_unknown_stop` is always empty; adds `host_services`, the leftover units it would remove |
 | `prune` without `--dry-run` | Refused: `--format` describes the dry-run listing | Same error |
-| `ports --publish`, `--unpublish` | Not measured | The ports this call published, as the listing shows them |
+| `ports --publish`, `--unpublish` | Not measured | The ports this call published, as the listing shows them. |
 | `secret ls` | `secrets`, `custom_secrets`, `shadowed_services`, `env_only_count` | Registry logins are `secrets` rows of type `registry`; the other three are always empty |
 
 - `-q` wins over `--json`.
@@ -495,7 +495,7 @@ for an optional entry.
 |---|---|---|
 | Store path | macOS: `~/Library/Application Support/com.docker.sandboxes/sandboxes/agent-skills`. Linux: under `$XDG_STATE_HOME` | `~/.local/share/smolbento/agent-skills` (`$XDG_DATA_HOME` and `$SMOLBENTO_DATA_DIR` respected). A separate store: run `bento skills import` to bring skills over |
 | `add` | Clones the repository itself | Runs your host `git` (shallow, no prompts), so credential helpers and the SSH agent apply |
-| `update` | Per-skill messages; `No repository-installed skills found` | A failing repository prints an error and the others still update. Exit code 1 (not measured in sbx) |
+| `update` | Per-skill messages; `No repository-installed skills found` | A failing repository prints an error and the others still update. Exit code 1 (not measured in sbx). A skill edited since it was installed is kept, also with exit code 1; `--force` (smolbento only) replaces it |
 | Path that is both the agent's and a kit's directory | Can't happen: a v3 mixin can't join a built-in agent | Allowed; the path behaves like the agent's own directory |
 | Who links | Root; links to uid 1000. Fails the create when uid 1000 can't reach the directory | Root; links to the image's `agent` account, else uid 1000. No reachability check. A skills path that goes through a symlink gets no links (the start warns; a required bundled skill fails) |
 | Kit `mode` | A built-in agent's kit omits it and still gets your skills | An omitted `mode` is `off` (spec): a kit's directory gets bundled skills but nothing from the store; the widest mode at a path wins. A built-in agent's own directories follow `--skills` alone, as in sbx (the spec would make them `off`) |
