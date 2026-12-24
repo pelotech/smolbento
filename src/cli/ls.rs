@@ -149,6 +149,7 @@ mod tests {
             state,
             ports,
             image: None,
+            open: false,
         }
     }
 

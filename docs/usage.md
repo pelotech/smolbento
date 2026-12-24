@@ -259,8 +259,8 @@ VS Code Remote-SSH can use `ssh NAME.sbx` as the host. The sandbox needs network
 policy) to download VS Code's server. This is untested.
 
 Limits: port forwarding (`ssh -L`) reaches `localhost`, `127.0.0.0/8` and `::1` inside the sandbox
-only, and needs `nc` or bash there. SFTP and `scp`, agent forwarding, X11 and remote forwarding
-(`-R`) are refused; use `bento cp` for files. The config block: [sbx
+only, and needs `nc` or bash there. SFTP (which `scp` uses by default), agent forwarding, X11 and
+remote forwarding (`-R`) are refused; use `bento cp` or `scp -O` for files. The config block: [sbx
 compatibility](sbx-compatibility.md#ssh).
 
 ## Browser and clipboard

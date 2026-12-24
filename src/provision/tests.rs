@@ -1779,3 +1779,35 @@ fn header_note_names_custom_secrets_with_headers() {
         )
     );
 }
+
+/// smolvm refuses any allow-list change of a running open machine, so an open sandbox that stays
+/// open is never asked to change. A hosted one follows the new rules all the same.
+#[test]
+fn a_push_leaves_an_open_sandbox_that_stays_open_alone() {
+    for (mode, allow_list, updates, says) in [
+        ("allow-all", false, 0, "Updated 1 running sandbox(es)\n"),
+        ("allow-all", true, 1, "Updated 1 running sandbox(es)\n"),
+        ("deny-all", false, 1, "Updated 1 running sandbox(es)\n"),
+    ] {
+        let t = test_env(&[]);
+        set_policy(&t, &format!("mode = \"{mode}\""));
+        let setup = crate::host_service::namespace(&t.ctx.paths);
+        let labels = [
+            ("sbx.name", "s1"),
+            ("sbx.setup", setup.as_str()),
+            ("sbx.egress", r#"{"port":1,"bindings":[]}"#),
+        ];
+        let mut m: serde_json::Value =
+            serde_json::from_str(&machine_json("sbx-s1", "running", &labels)).unwrap();
+        if allow_list {
+            m["allowed_cidrs"] = serde_json::json!(["127.0.0.0/8"]);
+        }
+        t.runner()
+            .ok(&["machine", "ls", "--json"], &format!("[{m}]"));
+        t.runner()
+            .ok(&["machine", "status", "-n", "sbx-s1"], &m.to_string());
+        push_network(&t.ctx, &Policy::load(&t.ctx.paths).unwrap()).unwrap();
+        assert_eq!(t.calls_of("machine update").len(), updates, "{mode}");
+        assert_eq!(t.stdout(), says, "{mode}");
+    }
+}

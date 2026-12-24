@@ -1062,8 +1062,27 @@ pub fn push_network_with<R: Runner>(
     let mut updated = 0;
     for sb in (sandboxes.iter()).filter(|s| s.is_running() && s.in_setup(&ctx.paths)) {
         let network = compile::network_of(policy, &sb.meta);
+        let hosted = sb.meta.egress.is_some();
+        // smolvm has nothing to change; a hosted sandbox's egress process reads the policy itself.
+        if sb.open && network == NetworkSpec::Open {
+            if hosted {
+                updated += 1;
+            } else if (policy.rules_for(Some(sb.name()))).any(|(r, _)| r.decision == Decision::Deny)
+            {
+                crate::warning!(
+                    "{}: under allow-all, smolvm egress doesn't apply new deny rules to it",
+                    sb.name()
+                );
+            }
+            continue;
+        }
         match ctx.vm.update_network(&sb.machine, &network) {
             Ok(()) => updated += 1,
+            Err(e) if hosted && network != NetworkSpec::Open => crate::warning!(
+                "{}: its egress process applies the change now; smolvm's allow list changes on its \
+                 next start ({e:#})",
+                sb.name()
+            ),
             Err(e) => crate::warning!(
                 "{}: the change applies on its next start ({e:#})",
                 sb.name()

@@ -94,6 +94,8 @@ pub struct Sandbox {
     pub ports: Vec<PublishedPort>,
     /// The machine's image, when smolvm reports one.
     pub image: Option<String>,
+    /// The machine has no allow list, which smolvm can't change while it runs.
+    pub open: bool,
 }
 
 impl Sandbox {
@@ -106,6 +108,7 @@ impl Sandbox {
             state: m.state,
             ports: m.published_ports.clone(),
             image: m.image.clone(),
+            open: m.allowed_hosts.is_none() && m.allowed_cidrs.is_none(),
         })
     }
 

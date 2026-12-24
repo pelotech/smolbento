@@ -28,6 +28,11 @@ pub struct Machine {
     /// Credential bindings (never values); none listed counts as none held.
     #[serde(default)]
     pub credentials: Vec<serde_json::Value>,
+    /// The allow list: neither of them when the machine may reach any destination.
+    #[serde(default)]
+    pub allowed_hosts: Option<Vec<String>>,
+    #[serde(default)]
+    pub allowed_cidrs: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]

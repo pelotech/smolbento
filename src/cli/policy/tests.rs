@@ -468,6 +468,7 @@ fn policy_changes_reach_only_this_setups_sandboxes() {
     // Two bento setups can share one smolvm home; each policy is its own setup's.
     let mut t = test_env(&[]);
     let ours = crate::host_service::namespace(&t.ctx.paths);
+    set_policy(&t, "mode = \"deny-all\"");
     t.sandboxes(&[
         ("mine", "running", &[("sbx.setup", ours.as_str())]),
         ("theirs", "running", &[("sbx.setup", "00000000")]),

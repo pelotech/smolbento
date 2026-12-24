@@ -456,13 +456,16 @@ impl Handler for Conn {
         }
     }
 
-    /// SFTP and the rest: refused.
+    /// SFTP and the rest: refused. `ssh` says only that the request failed, so we name the way out.
     async fn subsystem_request(
         &mut self,
         channel: ChannelId,
-        _name: &str,
+        name: &str,
         session: &mut Session,
     ) -> Result<(), Self::Error> {
+        if name == "sftp" {
+            eprintln!("bento: SFTP isn't supported; copy files with `bento cp` or `scp -O`");
+        }
         session.channel_failure(channel)?;
         Ok(())
     }
