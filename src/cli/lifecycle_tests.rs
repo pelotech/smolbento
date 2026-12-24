@@ -1306,6 +1306,33 @@ fn prune_removes_only_old_stopped_sandboxes() {
     assert_eq!(deletes, vec!["machine delete -n sbx-old -f"]);
 }
 
+/// The question can stay open for long, and a scheduled `prune -f` can meet a create or start.
+#[test]
+fn prune_leaves_a_sandbox_that_is_no_longer_stopped() {
+    let mut t = test_env(&[]);
+    let names = ["started", "starting", "old"];
+    t.sandboxes(&names.map(|n| (n, "stopped", CLAUDE_LABELS)));
+    let running = t.sandbox_json_in_setup("started", "running", CLAUDE_LABELS);
+    t.runner()
+        .ok(&["machine", "status", "-n", "sbx-started"], &running);
+    let starts = t.ctx.paths.cache.join("starts");
+    let _starting = crate::config::lock(&starts.join("starting")).unwrap();
+    t.sbt(&["prune", "-f"]).unwrap();
+    assert_eq!(deletes(&t), ["old"]);
+    let out = t.stdout();
+    for n in ["started", "starting"] {
+        assert!(out.contains(&format!("{n} is no longer stopped; skipped")));
+    }
+}
+
+#[test]
+fn rm_removes_a_sandbox_named_twice_once() {
+    let mut t = test_env(&[]);
+    t.sandboxes(&["a1", "b1"].map(|n| (n, "stopped", CLAUDE_LABELS)));
+    t.sbt(&["rm", "-f", "b1", "b1", "a1"]).unwrap();
+    assert_eq!(deletes(&t), ["b1", "a1"]);
+}
+
 /// A duration longer than the clock can count back means "older than ever": nothing is pruned,
 /// rather than the subtraction wrapping into the future and pruning everything.
 #[test]

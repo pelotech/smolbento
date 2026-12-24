@@ -314,7 +314,7 @@ fn env_rm<R: Runner>(ctx: &mut Ctx<R>, a: EnvRmArgs) -> Result<i32> {
         write!(&ctx.out, "{}{summary}", header(&loaded, &name))?;
         confirm_or(
             ctx,
-            "Remove?",
+            &format!("Remove?{}", super::lifecycle::clone_note(sb.as_slice())),
             a.force,
             "stdin is not a terminal; use --force to skip confirmation",
         )?;

@@ -1,5 +1,6 @@
 //! create, start, stop, rm, prune and reset.
 
+use std::collections::HashSet;
 use std::io::Write;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
@@ -292,7 +293,7 @@ pub(crate) fn remove<R: Runner>(ctx: &Ctx<R>, sb: &Sandbox, forget_secrets: bool
 
 /// What a removal question adds for clones: their commits, and the fetched `sandbox-<name>/`
 /// branches, go with them.
-fn clone_note(targets: &[&Sandbox]) -> &'static str {
+pub(super) fn clone_note(targets: &[&Sandbox]) -> &'static str {
     if (targets.iter()).all(|sb| sb.meta.cloned_repos().is_empty()) {
         return "";
     }
@@ -340,8 +341,10 @@ pub fn rm<R: Runner>(ctx: &mut Ctx<R>, a: &RmArgs) -> Result<i32> {
         if a.sandboxes.is_empty() {
             bail!("specify sandboxes to remove, or --all");
         }
-        a.sandboxes
-            .iter()
+        // Each once, however often it's named.
+        let mut seen = HashSet::new();
+        (a.sandboxes.iter())
+            .filter(|n| seen.insert(*n))
             .map(|n| sandbox::pick(&all, n))
             .collect::<Result<_>>()?
     };
@@ -452,6 +455,11 @@ pub fn prune<R: Runner>(ctx: &mut Ctx<R>, a: &PruneArgs) -> Result<i32> {
             a.force,
         )?;
         for sb in &targets {
+            // Checked again: the question may have been open for a while.
+            let Some(_lock) = provision::lock_stopped(ctx, sb.name())? else {
+                writeln!(&ctx.out, "{} is no longer stopped; skipped", sb.name())?;
+                continue;
+            };
             remove(ctx, sb, true)?;
         }
     }
@@ -476,7 +484,8 @@ pub fn reset<R: Runner>(ctx: &mut Ctx<R>, a: &ResetArgs) -> Result<i32> {
     confirm(
         ctx,
         &format!(
-            "Reset smolbento to a freshly installed state? This removes every sandbox, {} \
+            "Reset smolbento to a freshly installed state? This removes every sandbox \
+             (with any commits made in a clone), {} \
              (smolvm's state and the downloaded smolvm), settings and network policy, templates, kits and skills, the SSH config \
              block, background services, and stored secrets (unless --preserve-secrets)",
             home.display()

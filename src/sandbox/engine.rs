@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail};
 use super::Sandbox;
 use crate::kits::guest::startup_script;
 use crate::kits::model::{Hook, HookCmd};
-use crate::smolvm::{ExecSpec, Runner, Smolvm};
+use crate::smolvm::{ExecSpec, MachineState, Runner, Smolvm};
 use crate::util::sh_quote;
 
 /// How long the engine has to answer before a start fails.
@@ -48,7 +48,7 @@ pub fn start_engine<R: Runner>(vm: &Smolvm<R>, machine: &str, user: &str) -> Res
         startup_script("dockerd", &[&hook]),
     ))
     .context("starting dockerd")?;
-    if !answers(vm, machine) {
+    if !answers(vm, machine)? {
         bail!(
             "dockerd didn't answer within {}s; see /var/log/dockerd.log in the sandbox",
             ENGINE_BOUND.as_secs()
@@ -70,7 +70,7 @@ pub fn start_engine<R: Runner>(vm: &Smolvm<R>, machine: &str, user: &str) -> Res
 }
 
 /// Probes every `ENGINE_POLL` until the engine answers or `ENGINE_BOUND` passes.
-fn answers<R: Runner>(vm: &Smolvm<R>, machine: &str) -> bool {
+fn answers<R: Runner>(vm: &Smolvm<R>, machine: &str) -> Result<bool> {
     let deadline = Instant::now() + ENGINE_BOUND;
     // At most one probe a second of the bound, so a zero `ENGINE_POLL` (tests) ends too.
     for i in 0..ENGINE_BOUND.as_secs() {
@@ -86,10 +86,16 @@ fn answers<R: Runner>(vm: &Smolvm<R>, machine: &str) -> bool {
             ..ExecSpec::sh(machine, "root", PROBE)
         };
         if vm.exec_captured(&probe).is_ok() {
-            return true;
+            return Ok(true);
+        }
+        // Another command can stop or remove the sandbox meanwhile: nothing will answer then.
+        if let Ok(m) = vm.status(machine)
+            && m.is_none_or(|m| m.state == MachineState::Stopped)
+        {
+            bail!("the sandbox was stopped or removed while it was starting");
         }
     }
-    false
+    Ok(false)
 }
 
 /// `start_engine` for a sandbox whose `dockerd@1` grant starts it on its own.
