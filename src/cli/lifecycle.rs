@@ -118,6 +118,7 @@ pub fn start<R: Runner>(ctx: &mut Ctx<R>, names: &[String]) -> Result<i32> {
     provision::sweep_orphans(ctx);
     for n in names {
         let sb = sandbox::get(&ctx.vm, n)?;
+        sb.check_finished()?;
         provision::refresh_services(ctx, &sb);
         if sb.is_running() {
             writeln!(&ctx.out, "{n} is already running")?;

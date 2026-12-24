@@ -92,6 +92,16 @@ pub(crate) fn cp_round_trip() {
     ]);
     assert_eq!(std::fs::read_to_string(Path::new(&back)).unwrap(), "copied");
 
+    // A file copied to a directory goes inside it, both ways.
+    let (dir, guest) = (e.dir.path().join("dir"), format!("{}:/tmp", e.name));
+    std::fs::create_dir(&dir).unwrap();
+    e.ok(&["cp", src.to_str().unwrap(), &guest]);
+    e.ok(&["cp", &format!("{guest}/src.txt"), dir.to_str().unwrap()]);
+    assert_eq!(
+        std::fs::read_to_string(dir.join("src.txt")).unwrap(),
+        "copied"
+    );
+
     // A directory copies in like `cp -r`.
     let tree = e.dir.path().join("tree");
     std::fs::create_dir_all(tree.join("sub")).unwrap();

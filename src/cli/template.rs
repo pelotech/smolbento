@@ -245,6 +245,7 @@ fn save<R: Runner>(ctx: &Ctx<R>, a: &TemplateSaveArgs) -> Result<()> {
     cloud_only(a.capture_mode.as_deref())?;
     let r = TemplateRef::parse(&a.tag)?;
     let sb = sandbox::get(&ctx.vm, &a.sandbox)?;
+    sb.check_finished()?;
     if let Some(t) = &sb.meta.rec.template {
         bail!(
             "cannot save {}: it was created from template {t}, and smolvm can't save a sandbox \

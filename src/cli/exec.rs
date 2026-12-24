@@ -78,13 +78,18 @@ pub fn cp<R: Runner>(ctx: &mut Ctx<R>, a: &CpArgs) -> Result<i32> {
     }
     let mut sb = sandbox::get(&ctx.vm, sandbox_name)?;
     provision::ensure_running(ctx, &mut sb)?;
-    let guest = format!("{}:{guest_path}", name::machine_name(sandbox_name));
+    let guest = |path: &str| format!("{}:{path}", name::machine_name(sandbox_name));
     if sandbox_is_src {
         // smolvm's cp downloads single files only: a directory comes out as an archive.
         if ctx.vm.is_dir(&sb.machine, guest_path) {
             copy_dir_out(ctx, &sb.machine, guest_path, &ctx.cwd.join(&a.dst))?;
         } else {
-            ctx.vm.cp(&guest, &a.dst)?;
+            let dst = if ctx.cwd.join(&a.dst).is_dir() {
+                inside(&a.dst, guest_path)?
+            } else {
+                a.dst.clone()
+            };
+            ctx.vm.cp(&guest(guest_path), &dst)?;
         }
     } else {
         let src = if a.follow_link {
@@ -96,9 +101,25 @@ pub fn cp<R: Runner>(ctx: &mut Ctx<R>, a: &CpArgs) -> Result<i32> {
         } else {
             a.src.clone()
         };
-        ctx.vm.cp(&src, &guest)?;
+        // smolvm puts a directory into an existing one itself, but not a file.
+        let into = ctx.cwd.join(&src).is_file() && ctx.vm.is_dir(&sb.machine, guest_path);
+        let dst = if into {
+            inside(guest_path, &a.src)?
+        } else {
+            guest_path.to_string()
+        };
+        ctx.vm.cp(&src, &guest(&dst))?;
     }
     Ok(0)
+}
+
+/// Where the file `src` goes in the existing directory `dir`: under its own name, as `docker cp`.
+fn inside(dir: &str, src: &str) -> Result<String> {
+    let name = Path::new(src)
+        .file_name()
+        .with_context(|| format!("can't copy {src} into a directory: it has no name"))?;
+    let dir = dir.trim_end_matches('/');
+    Ok(format!("{dir}/{}", name.to_string_lossy()))
 }
 
 /// Copies the sandbox's directory `src` to the host as `docker cp` does: as `dst` when that
@@ -352,6 +373,52 @@ mod tests {
             vec![
                 "machine cp ./file sbx-claude-proj:/tmp/file",
                 "machine cp sbx-claude-proj:/etc/hosts ./hosts"
+            ]
+        );
+    }
+
+    /// Every way in refuses a sandbox whose create was interrupted; `rm` still removes it.
+    #[test]
+    fn an_unfinished_sandbox_is_refused_until_removed() {
+        for state in ["running", "stopped"] {
+            let mut t = test_env(&[]);
+            t.sandboxes(&[("half", state, &[("sbx.unfinished", "true")])]);
+            for cmd in [
+                &["exec", "half", "true"][..],
+                &["cp", "half:/etc/hosts", "h"],
+                &["start", "half"],
+                &["run", "--name", "half"],
+                &["create", "shell", ".", "--name", "half"],
+                &["template", "save", "half", "t:v1"],
+            ] {
+                let err = t.sbt_err(cmd);
+                assert!(err.contains("bento rm half"), "{state} {cmd:?}: {err}");
+            }
+            t.sbt(&["rm", "-f", "half"]).unwrap();
+        }
+    }
+
+    #[test]
+    fn cp_puts_a_file_into_an_existing_directory() {
+        let mut t = test_env(&[]);
+        t.running_proj();
+        std::fs::write(t.ctx.cwd.join("file"), "x").unwrap();
+        for dst in ["/tmp", "/tmp/", "/"] {
+            t.sbt(&["cp", "./file", &format!("claude-proj:{dst}")])
+                .unwrap();
+        }
+        not_a_dir(&t);
+        t.sbt(&["cp", "claude-proj:/etc/hosts", "."]).unwrap();
+        let cps: Vec<String> = (t.calls().into_iter())
+            .filter(|l| l.contains(" cp "))
+            .collect();
+        assert_eq!(
+            cps,
+            [
+                "machine cp ./file sbx-claude-proj:/tmp/file",
+                "machine cp ./file sbx-claude-proj:/tmp/file",
+                "machine cp ./file sbx-claude-proj:/file",
+                "machine cp sbx-claude-proj:/etc/hosts ./hosts",
             ]
         );
     }

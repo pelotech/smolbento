@@ -122,6 +122,18 @@ impl Sandbox {
         self.meta.setup.as_deref() == Some(crate::host_service::namespace(paths).as_str())
     }
 
+    /// Refuses a sandbox whose create hasn't finished.
+    pub fn check_finished(&self) -> Result<()> {
+        if self.meta.unfinished {
+            let name = self.name();
+            anyhow::bail!(
+                "sandbox '{name}' isn't ready: its create was interrupted, or is still running\n  \
+                 try: bento rm {name}, then create it again"
+            );
+        }
+        Ok(())
+    }
+
     /// The primary workspace, else the workload image's WORKDIR, else sbx's mountless directory.
     pub fn workdir(&self) -> String {
         (self.meta.workspace())
@@ -375,7 +387,9 @@ pub fn create<R: Runner>(
     if let Some(warning) = create::drop_unsafe_bridge(&mut checked, bridge::ensure_private_dir) {
         eprintln!("{warning}");
     }
-    vm.create(&create::spec(&checked))?;
+    let spec = create::spec(&checked);
+    create::check_guest_paths(&spec)?;
+    vm.create(&spec)?;
     let mut sb = get(vm, &req.name)?;
     on(Event::Created);
     // A sandbox whose first start failed isn't usable, so it is removed (as sbx does) and the
@@ -390,9 +404,12 @@ pub fn create<R: Runner>(
         ),
     };
     let Some(kit) = &plan.kit else {
-        start(vm, &sb, plan, on).map_err(removed)?;
+        start(vm, &sb, plan, on)
+            .and_then(|()| mark_finished(vm, &sb))
+            .map_err(removed)?;
         on(Event::Booted);
         sb.state = MachineState::Running;
+        sb.meta.unfinished = false;
         return Ok(sb);
     };
     start(vm, &sb, plan, on)
@@ -400,11 +417,22 @@ pub fn create<R: Runner>(
         .and_then(|()| engine::start_granted(vm, &sb))
         .map_err(removed)?;
     on(Event::Booted);
-    sb.state = MachineState::Running;
     if let Err(e) = run_startup(vm, &sb, None) {
         eprintln!("{}", startup_failure_warning(vm, &sb, &e));
     }
+    mark_finished(vm, &sb).map_err(removed)?;
+    sb.state = MachineState::Running;
+    sb.meta.unfinished = false;
     Ok(sb)
+}
+
+/// The last step of a create: from here on the sandbox can be used.
+fn mark_finished<R: Runner>(vm: &Smolvm<R>, sb: &Sandbox) -> Result<()> {
+    if !sb.meta.unfinished {
+        return Ok(());
+    }
+    vm.set_label(&sb.machine, labels::UNFINISHED, "false")
+        .context("recording that the setup is done")
 }
 
 /// Steps 3–8 of the first start (spec "Data flow" 7); the caller removes the sandbox on error.

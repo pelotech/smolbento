@@ -78,6 +78,13 @@ sandbox. Each extra path can take an absolute `:TARGET`, where it's mounted insi
 and `:ro` makes it read-only. In an environment file, that's `target:` on an
 `additionalWorkspaces` entry.
 
+A path inside the sandbox can only have plain ASCII characters, without `"`. So a folder such as
+`~/projets/été` can't be the main workspace: rename it, or add it as an extra path with a
+`:TARGET`, after another folder (`bento create claude ~/empty ~/projets/été:/data`).
+
+If a `create` is interrupted (Ctrl-C, a closed terminal), its setup steps never finish. Other
+commands then refuse the sandbox: `bento rm` it and create it again.
+
 `run` and `create` print their steps (SANDBOX, KITS when a kit was pulled or built, IMAGE, SETUP),
 then `Created sandbox NAME`; `create` adds `try: bento run --name NAME`. On a terminal each step
 redraws with a spinner and a pull percentage. Without one, each step prints a line when it starts
@@ -391,7 +398,8 @@ bento cp claude-myrepo:/home/agent/.bash_history ./history
 bento cp -L ./linked-file claude-myrepo:/tmp/f
 ```
 
-One side must be `SANDBOX:/absolute/path`; sandbox-to-sandbox copies aren't supported. A directory
+One side must be `SANDBOX:/absolute/path`; sandbox-to-sandbox copies aren't supported. A file
+copied to an existing directory goes inside it, under its own name. A directory
 copies in like `cp -r`, with symlinks copied as the files they point to. A directory copies out as
 `docker cp` places it: as the destination when that doesn't exist, else into it under its own name,
 with symlinks kept as links. It never merges into a directory that's already there.
