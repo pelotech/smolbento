@@ -1260,3 +1260,15 @@ pub(crate) fn nix_kit_works_for_an_agent_and_a_workload_image_user() {
     );
     e.sh_ok(&wl, NIX_BUILD);
 }
+
+/// GitLab.com's token server is on another host than its registry. The image isn't a kit, so
+/// that refusal shows its manifest was pulled.
+#[test]
+#[ignore = "reaches registry.gitlab.com; run with `just e2e`"]
+pub(crate) fn a_gitlab_registry_pull_gets_a_token() {
+    let e = E2e::new("gitlab");
+    e.ok(&["settings", "set", "kit.allowedSources", r#"["*"]"#]);
+    let image = "registry.gitlab.com/gitlab-org/gitlab-runner:alpine";
+    let err = err_text(&e.sbt(&["kit", "pull", image]));
+    assert!(err.contains("is not a v2 kit artifact"), "{err}");
+}

@@ -4,6 +4,7 @@
 //! hex>/` holding `oci-layout`, `index.json` and `blobs/sha256/<hex>` hard-linked into the store,
 //! so smolvm can load the directory as it is. `oci-client` is async; the runtime stays in here.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Write};
 use std::net::{Ipv4Addr, Ipv6Addr};
@@ -21,6 +22,7 @@ use oci_client::manifest::{
     OCI_IMAGE_MEDIA_TYPE,
 };
 use oci_client::secrets::RegistryAuth;
+use reqwest::Url;
 use reqwest::header::HeaderValue;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -361,6 +363,11 @@ fn new_client(r: &Reference) -> Client {
     let _ = rustls::crypto::ring::default_provider().install_default();
     Client::new(ClientConfig {
         protocol: protocol_for(r),
+        // GitLab.com's token server; oci-client itself only trusts the registry's own host and Docker Hub's.
+        trusted_token_origins: HashMap::from([(
+            "registry.gitlab.com".into(),
+            vec![Url::parse("https://gitlab.com").expect("a valid URL")],
+        )]),
         ..ClientConfig::default()
     })
 }
