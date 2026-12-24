@@ -48,7 +48,7 @@ bento env rm
 - `${{ env.projectDir }}` is the first `PATH`'s directory (the current directory with no `PATH`, even
   when `~/.sbxenv.yaml` is read). `${{ env.fileDir }}` is the declaring file's directory.
 - Only `true` and `false` are booleans. Text fields take numbers and booleans as written: `PORT:
-  8080` and `DEBUG: on` are the strings `8080` and `on`.
+  8080`, `PYTHON: 3.10` and `DEBUG: on` are the strings `8080`, `3.10` and `on`.
 - `~/.sbxenv.yaml` applies to every environment and can be enough alone. `bento env run` then works in
   a directory with no `sbxenv.yaml`. It can't set `name`, and its `workspace` must be `${{
   env.projectDir }}` or below, as in `workspace: {path: ${{ env.projectDir }}, clone: true}`.
