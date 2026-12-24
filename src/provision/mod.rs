@@ -162,10 +162,23 @@ pub(crate) fn start_if_stopped<R: Runner>(
     if sb.is_running() {
         return Ok(());
     }
+    let _lock = lock_start(ctx, sb)?;
+    if sb.is_running() {
+        return Ok(());
+    }
     before_start(ctx, sb);
     sandbox::ensure_running(&ctx.vm, sb, plan)?;
     print_egress_warnings(ctx, sb.name(), sb.meta.egress.is_some());
     Ok(())
+}
+
+/// Lets one command at a time start `sb`, until the lock is dropped: a second one would run its
+/// setup and startup hooks again beside the first. Reads `sb` again, as another command may have
+/// started it by now.
+pub(crate) fn lock_start<R: Runner>(ctx: &Ctx<R>, sb: &mut Sandbox) -> Result<std::fs::File> {
+    let lock = crate::config::lock(&ctx.paths.cache.join("starts").join(sb.name()))?;
+    *sb = sandbox::get(&ctx.vm, sb.name())?;
+    Ok(lock)
 }
 
 /// What a stopped sandbox needs before its start: the stale unresolved-secrets list removed

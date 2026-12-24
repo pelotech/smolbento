@@ -37,6 +37,10 @@ impl Default for Sources {
 pub struct Source {
     pub repository: String,
     pub commit: String,
+    /// `tree_digest` of the skill as it was installed (ours, not sbx's): tells whether it was
+    /// edited since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digest: Option<String>,
 }
 
 impl Store {
@@ -90,6 +94,22 @@ impl Store {
         // Moved into place: nothing is left for the temporary directory to clean up.
         let _ = tmp.keep();
         Ok(())
+    }
+
+    /// Whether `name` changed since `source` was recorded. A skill recorded without a digest (by
+    /// an older version) counts as unchanged.
+    pub fn is_edited(&self, name: &str, source: &Source) -> Result<bool> {
+        match &source.digest {
+            Some(d) if self.has(name) => Ok(*d != self.digest(name)?),
+            _ => Ok(false),
+        }
+    }
+
+    pub fn digest(&self, name: &str) -> Result<String> {
+        let mut entries = Vec::new();
+        list_tree(&self.dir.join(name), "", &mut entries)?;
+        entries.sort();
+        Ok(crate::util::sha256_digest(entries.join("\n").as_bytes()))
     }
 
     pub fn remove(&self, name: &str) -> Result<()> {
@@ -176,6 +196,31 @@ pub fn copy_tree(src: &Path, dst: &Path) -> Result<()> {
             fs::copy(&from, &to).with_context(|| format!("copying {}", from.display()))?;
             let mode = fs::metadata(&from)?.permissions().mode() & 0o777;
             fs::set_permissions(&to, fs::Permissions::from_mode(mode))?;
+        }
+    }
+    Ok(())
+}
+
+/// A line per file and symlink under `dir`: its path, whether it's executable, its contents' hash.
+/// Leaves out what using or opening a skill creates: `__pycache__` and `.DS_Store`.
+fn list_tree(dir: &Path, prefix: &str, out: &mut Vec<String>) -> Result<()> {
+    for e in fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
+        let e = e?;
+        let (path, name) = (e.path(), e.file_name());
+        if name == "__pycache__" || name == ".DS_Store" {
+            continue;
+        }
+        let rel = format!("{prefix}/{name:?}");
+        let t = e.file_type()?;
+        if t.is_dir() {
+            list_tree(&path, &rel, out)?;
+        } else if t.is_file() {
+            let hash = crate::util::sha256_file(&path)
+                .with_context(|| format!("reading {}", path.display()))?;
+            let exec = e.metadata()?.permissions().mode() & 0o100 != 0;
+            out.push(format!("{rel} {exec} {hash}"));
+        } else {
+            out.push(format!("{rel} other"));
         }
     }
     Ok(())
@@ -324,6 +369,7 @@ mod tests {
                         let source = Source {
                             repository: "r".into(),
                             commit: "c".into(),
+                            digest: None,
                         };
                         now.skills.insert(format!("s{n}"), source);
                         Ok(())
@@ -345,6 +391,7 @@ mod tests {
             Source {
                 repository: "https://github.com/anthropics/skills".into(),
                 commit: "ca45".into(),
+                digest: None,
             },
         );
         s.update_sources(|now| {

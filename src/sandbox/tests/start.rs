@@ -554,3 +554,35 @@ fn a_later_start_closes_an_install_only_agent_socket() {
         );
     }
 }
+
+/// A name another command took since it was found free: told as using that sandbox would be, not
+/// as smolvm's own error.
+#[test]
+fn a_name_taken_meanwhile_says_what_to_do() {
+    for (unfinished, want) in [
+        ("true", "another command is still creating it"),
+        ("false", "another command just created sandbox"),
+    ] {
+        let fake = FakeRunner::new();
+        fake.fail(
+            &["machine", "create"],
+            "CONFLICT",
+            "machine already exists or is being created",
+        );
+        let label = format!("\"sbx.unfinished\": \"{unfinished}\",\n    \"sbx.docker\"");
+        fake.ok(
+            &["machine", "status"],
+            &stopped().replace("\"sbx.docker\"", &label),
+        );
+        let vm = Smolvm::new(fake);
+        let e = create(&vm, &request(), &plan(), |_| unreachable!(), &mut |_| {}).unwrap_err();
+        assert!(format!("{e:#}").contains(want), "{e:#}");
+        assert!(
+            !vm.runner()
+                .call_lines()
+                .iter()
+                .any(|l| l.starts_with("machine delete")),
+            "it isn't ours"
+        );
+    }
+}

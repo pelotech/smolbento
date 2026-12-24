@@ -517,7 +517,10 @@ fn a_template_with_a_manual_engine_gets_no_shipped_docker_kit() {
     let kit = t.ctx.cwd.join("own-dockerd");
     template_with(&t, vec![record(&kit.display().to_string())]);
     let fake = t.runner();
-    fake.ok(&["machine", "status"], &json("sbx-bb", "created", "bb"));
+    fake.ok(
+        &["machine", "status", "-n", "sbx-bb"],
+        &json("sbx-bb", "created", "bb"),
+    );
     fake.missing_until_created("sbx-bb");
     t.sbt(&["create", "shell", "-t", "x:v1", "--name", "bb"])
         .unwrap();

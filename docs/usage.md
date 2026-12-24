@@ -380,6 +380,7 @@ bento port unpublish claude-myrepo 80
 ```
 
 `bento ports SANDBOX --publish/--unpublish` still works; sbx 0.55 deprecated it for `port`.
+On a running sandbox, unpublishing a port that isn't published is an error.
 
 A port published without a host port (`--publish 3000`, `-p 3000` at create, or a port a kit
 declares) gets a new free host port at each start: the one it had may have been taken while the

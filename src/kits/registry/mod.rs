@@ -166,7 +166,7 @@ pub fn cached(
         return Ok(None);
     };
     let dir = cache.join("oci").join(hex_of(d)?);
-    if !dir.join("index.json").is_file() {
+    if !mark_used(&dir.join("index.json")) {
         return Ok(None);
     }
     read_layout(&dir, Source::Registry(reference.to_string())).map(Some)
@@ -630,6 +630,16 @@ pub(crate) fn persist(tmp: tempfile::NamedTempFile, path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Whether `path` is in the cache; if so, keeps it from being trimmed for a while. Sets only the
+/// access time: smolvm takes an archive with another modification time for a new one.
+pub(crate) fn mark_used(path: &Path) -> bool {
+    let Ok(f) = fs::File::open(path) else {
+        return false;
+    };
+    let _ = f.set_times(fs::FileTimes::new().set_accessed(std::time::SystemTime::now()));
+    true
+}
+
 /// The `blobs/sha256` directory of the cache's store or of a layout.
 pub(crate) fn store_dir(cache: &Path) -> PathBuf {
     cache.join("blobs").join("sha256")
@@ -643,7 +653,7 @@ fn blob_path(cache: &Path, digest: &str) -> Result<PathBuf> {
 /// Stores a blob whose digest the caller computed (the manifest).
 pub(crate) fn put_bytes(cache: &Path, digest: &str, data: &[u8]) -> Result<()> {
     let path = blob_path(cache, digest)?;
-    if path.exists() {
+    if mark_used(&path) {
         return Ok(());
     }
     let mut tmp = tempfile::NamedTempFile::new_in(store_dir(cache))?;
@@ -687,7 +697,7 @@ impl AsyncWrite for HashingFile {
 /// store and is renamed only once its sha256 matches.
 async fn fetch_blob(client: &Client, r: &Reference, digest: &str, cache: &Path) -> Result<()> {
     let path = blob_path(cache, digest)?;
-    if path.exists() {
+    if mark_used(&path) {
         return Ok(());
     }
     let tmp = tempfile::NamedTempFile::new_in(store_dir(cache))?;

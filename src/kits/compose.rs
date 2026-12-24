@@ -3,7 +3,9 @@
 
 use std::fs;
 use std::io::{Read, Write};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
@@ -27,7 +29,7 @@ pub fn image_for(plan: &Plan, cache: &Path, logins: Logins) -> Result<String> {
                 let tar = cache
                     .join("images")
                     .join(format!("{}.tar", hex_of(&l.digest)?));
-                ensure_tar(&tar, |out| archive(&l, out))?;
+                ensure_tar(&tar, cache, |out| archive(&l, out))?;
                 Ok(tar.display().to_string())
             }
             _ => bail!("kit '{}' has no image", w.name),
@@ -45,7 +47,7 @@ pub fn image_for(plan: &Plan, cache: &Path, logins: Logins) -> Result<String> {
     let tar = cache
         .join("composed")
         .join(format!("{}.tar", hex_of(&key)?));
-    ensure_tar(&tar, |out| compose(&base, &layered, cache, out))?;
+    ensure_tar(&tar, cache, |out| compose(&base, &layered, cache, out))?;
     Ok(tar.display().to_string())
 }
 
@@ -271,9 +273,14 @@ fn add<W: Write>(b: &mut tar::Builder<W>, name: &str, data: &[u8]) -> Result<()>
         .with_context(|| format!("adding {name} to the image archive"))
 }
 
-/// Writes the archive atomically unless it is already there.
-fn ensure_tar(path: &Path, build: impl FnOnce(&mut fs::File) -> Result<()>) -> Result<()> {
-    if path.exists() {
+/// Writes the archive atomically unless it is already there. After writing one, drops what the
+/// cache no longer uses.
+fn ensure_tar(
+    path: &Path,
+    cache: &Path,
+    build: impl FnOnce(&mut fs::File) -> Result<()>,
+) -> Result<()> {
+    if registry::mark_used(path) {
         return Ok(());
     }
     let dir = path.parent().ok_or_else(|| anyhow!("bad archive path"))?;
@@ -282,7 +289,44 @@ fn ensure_tar(path: &Path, build: impl FnOnce(&mut fs::File) -> Result<()>) -> R
     build(tmp.as_file_mut())?;
     crate::util::sync(tmp.as_file())?;
     persist(tmp, path)?;
+    trim(cache, SystemTime::now());
     Ok(())
+}
+
+/// How long something in the kit cache stays after its last use.
+const UNUSED: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
+/// Removes the image archives, layouts and blobs not used for `UNUSED` before `now`. Best effort:
+/// whatever is missing is downloaded or built again.
+fn trim(cache: &Path, now: SystemTime) {
+    let unused = |p: &Path| {
+        fs::metadata(p)
+            .and_then(|m| Ok(m.accessed()?.max(m.modified()?)))
+            .is_ok_and(|t| now.duration_since(t).is_ok_and(|age| age > UNUSED))
+    };
+    let entries = |dir: PathBuf| {
+        let read = fs::read_dir(dir).into_iter().flatten();
+        read.flatten().map(|e| e.path())
+    };
+    for tar in entries(cache.join("images")).chain(entries(cache.join("composed"))) {
+        if unused(&tar) {
+            let _ = fs::remove_file(tar);
+        }
+    }
+    for layout in entries(cache.join("oci")) {
+        let index = layout.join("index.json");
+        // The index goes first: a layout without one is pulled again.
+        if unused(&index) && fs::remove_file(&index).is_ok() {
+            let _ = fs::remove_dir_all(layout);
+        }
+    }
+    for blob in entries(store_dir(cache)) {
+        // A layout's blobs are links to these.
+        let linked = fs::metadata(&blob).is_ok_and(|m| m.nlink() > 1);
+        if !linked && unused(&blob) {
+            let _ = fs::remove_file(blob);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -292,6 +336,60 @@ mod tests {
     use super::*;
     use crate::kits::model::{Kit, Source};
     use crate::kits::registry::fixtures::oci_layout;
+
+    #[test]
+    fn trim_drops_only_what_is_unused() {
+        let t = tempfile::tempdir().unwrap();
+        let c = t.path();
+        let old = SystemTime::now() - UNUSED - Duration::from_secs(60);
+        let put = |p: &str, at: SystemTime| {
+            let p = c.join(p);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            let f = fs::File::create(p).unwrap();
+            f.set_times(fs::FileTimes::new().set_accessed(at).set_modified(at))
+                .unwrap();
+        };
+        let new = SystemTime::now();
+        for (name, at) in [("old", old), ("new", new), ("used", old)] {
+            put(&format!("images/{name}"), at);
+            put(&format!("composed/{name}"), at);
+            put(&format!("blobs/sha256/{name}"), at);
+            put(&format!("oci/{name}/index.json"), at);
+            // The layout's blob, shared with the store.
+            put(&format!("blobs/sha256/{name}-layer"), at);
+            let (from, to) = (
+                format!("blobs/sha256/{name}-layer"),
+                format!("oci/{name}/layer"),
+            );
+            fs::hard_link(c.join(from), c.join(to)).unwrap();
+            if name == "used" {
+                for p in [
+                    "images/used",
+                    "composed/used",
+                    "blobs/sha256/used",
+                    "oci/used/index.json",
+                ] {
+                    let modified = fs::metadata(c.join(p)).unwrap().modified().unwrap();
+                    assert!(registry::mark_used(&c.join(p)));
+                    // smolvm takes an archive with another modification time for a new one.
+                    assert_eq!(
+                        fs::metadata(c.join(p)).unwrap().modified().unwrap(),
+                        modified
+                    );
+                }
+            }
+        }
+        assert!(!registry::mark_used(&c.join("images/none")));
+        trim(c, new);
+        for dir in ["images", "composed", "oci", "blobs/sha256"] {
+            assert!(!c.join(dir).join("old").exists(), "{dir}");
+            assert!(c.join(dir).join("new").exists(), "{dir}");
+            assert!(c.join(dir).join("used").exists(), "{dir}");
+        }
+        assert!(!c.join("blobs/sha256/old-layer").exists());
+        assert!(c.join("blobs/sha256/used-layer").exists());
+        assert!(c.join("oci/used/layer").exists());
+    }
 
     const DESC: &str = r#"{"schemaVersion":"3","kind":"mixin","provides":["x"]}"#;
 

@@ -318,6 +318,8 @@ skills over, and `import --dry-run` previews them.
 - The name is the `SKILL.md` `name:`, else the directory's (the repository's, for a root skill):
   anthropics/skills' `template/` becomes `template-skill`. An invalid name is skipped with a
   warning; two skills with one name is an error.
+- `update` keeps a skill that was edited since it was installed (by you, or an agent with
+  `--skills readwrite`), says so and exits 1. `update --force` replaces it.
 - `--skill` (repeatable, or comma-separated) picks skills by name. An existing skill asks before
   it's replaced. `-f` skips the question, and without a terminal replacing needs `-f`.
 - `import` reads `~/.agents/skills`, `~/.claude/skills`, `~/.config/opencode/skills`,

@@ -115,7 +115,7 @@ Sign a kit with `bento kit sign --help`.
 | `~/.config/smolbento/secrets.toml` | Where each secret comes from (never the value) |
 | `~/.config/smolbento/secret-values.toml` | Secret values, mode 0600, only where no OS keychain is usable (headless Linux, CI) |
 | `~/.cache/smolbento/sessions/` | One file per live `run`, `exec` or SSH session, so a `run` that ends leaves a sandbox others use running |
-| `~/.cache/smolbento/kits/` | Downloaded and built kits, and images with kit layers added. Safe to delete. |
+| `~/.cache/smolbento/kits/` | Downloaded and built kits, and images with kit layers added. Building a new image drops what wasn't used for 30 days. Safe to delete. |
 | `~/.local/share/smolbento/agent-skills/` | The shared [skills](kits.md#skills) store, one directory per skill. `bento reset` deletes it. |
 | `~/.local/share/smolbento/agent-skills-metadata/` | Where each skill added from a repository came from (`sources.json`) |
 | `~/.local/share/smolbento/env/` | Your approval record for each environment file (`<name>.toml`) |
