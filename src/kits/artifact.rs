@@ -295,6 +295,8 @@ pub fn unpack_files(tar_gz: &[u8], into: &Path) -> Result<()> {
         files.push((rel, mode, data));
     }
     let home = into.join("files/home");
+    // Made even for a layer of directories only: the caller moves `files` into place.
+    fs::create_dir_all(&home)?;
     for (rel, mode, data) in files {
         let path = home.join(rel);
         fs::create_dir_all(path.parent().expect("a joined path has a parent"))?;
@@ -544,6 +546,13 @@ mod tests {
             .read_to_string(&mut s)
             .unwrap();
         assert_eq!(s, "hi");
+    }
+
+    #[test]
+    fn unpack_of_a_layer_without_files_still_makes_files_home() {
+        let into = tempfile::tempdir().unwrap();
+        unpack_files(&tar_gz(&[]), into.path()).unwrap();
+        assert!(into.path().join("files/home").is_dir());
     }
 
     #[test]
