@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::Write;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -18,7 +18,7 @@ use anyhow::Result;
 use super::http::{self, Request, Response};
 use super::listener::{DEADLINE, POLL, Stream};
 use crate::smolvm::{ExecSpec, Output};
-use crate::util::sh_quote;
+use crate::util::{port_in_use, sh_quote};
 
 /// Runs `smolvm ARGS`. Its own, not the session's runner, which can't move to another thread.
 /// The guest is untrusted: it must be bounded by `REPLAY_TIMEOUT` and `MAX_REPLAY`.
@@ -32,9 +32,6 @@ pub(super) const MAX_REPLAY: usize = 1 << 20;
 const MAX_RELAYS: usize = 4;
 /// How long a relay listens: a login's callback comes within minutes.
 const LIFETIME: Duration = Duration::from_secs(10 * 60);
-/// How long the check for a host service already on the port waits for it to answer.
-const PROBE: Duration = Duration::from_millis(200);
-
 /// Where replays run: the sandbox's machine, as the session's user.
 struct Guest {
     machine: String,
@@ -144,24 +141,12 @@ impl Drop for Relays {
 
 /// Loopback only: the browser is on this host.
 fn listen(port: u16) -> std::io::Result<TcpListener> {
-    if in_use(port) {
+    if port_in_use(port) {
         return Err(std::io::ErrorKind::AddrInUse.into());
     }
     let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
     l.set_nonblocking(true)?;
     Ok(l)
-}
-
-/// Whether something on the host answers on `localhost:PORT`. On macOS our bind to
-/// `127.0.0.1:PORT` succeeds while a service listens on `0.0.0.0:PORT` or `[::]:PORT`
-/// (`SO_REUSEADDR`), and then takes that service's loopback connections.
-fn in_use(port: u16) -> bool {
-    [
-        IpAddr::V4(Ipv4Addr::LOCALHOST),
-        IpAddr::V6(Ipv6Addr::LOCALHOST),
-    ]
-    .into_iter()
-    .any(|ip| TcpStream::connect_timeout(&SocketAddr::new(ip, port), PROBE).is_ok())
 }
 
 /// One request at a time, like the bridge, until a stop or `until`.

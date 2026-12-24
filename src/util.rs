@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::io::{Read, Write};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::mpsc;
@@ -10,6 +11,20 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
+
+/// Whether something on the host answers on `localhost:PORT`. On macOS a bind to `127.0.0.1:PORT`
+/// succeeds while a service listens on `0.0.0.0:PORT` or `[::]:PORT` (`SO_REUSEADDR`), and then
+/// takes that service's loopback connections.
+pub fn port_in_use(port: u16) -> bool {
+    [
+        IpAddr::V4(Ipv4Addr::LOCALHOST),
+        IpAddr::V6(Ipv6Addr::LOCALHOST),
+    ]
+    .into_iter()
+    .any(|ip| {
+        TcpStream::connect_timeout(&SocketAddr::new(ip, port), Duration::from_millis(200)).is_ok()
+    })
+}
 
 /// Creates `dir` (and its parents) and makes it the owner's only (0700).
 pub fn create_private_dir(dir: &Path) -> Result<()> {

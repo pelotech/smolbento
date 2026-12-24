@@ -244,6 +244,10 @@ impl Store {
         self.ensure()?;
         let digest = crate::util::sha256_file(pack)
             .with_context(|| format!("reading {}", pack.display()))?;
+        // An `import`ed one says what it was when it was saved.
+        if !meta.digest.is_empty() && meta.digest != digest {
+            bail!("the template is damaged: its checksum doesn't match; copy or save it again");
+        }
         let size = std::fs::metadata(pack)?.len();
         let entry = Entry {
             id: digest[..12].to_string(),
@@ -617,6 +621,20 @@ mod tests {
         }
         b.into_inner().unwrap();
         f
+    }
+
+    #[test]
+    fn a_damaged_archive_leaves_the_template_it_would_replace() {
+        let (dir, s) = store();
+        let good = s.add(meta("t:v1"), &pack(dir.path(), "good")).unwrap();
+        let damaged = Entry {
+            digest: "0".repeat(64),
+            ..meta("t:v1")
+        };
+        let err = s.import(&archive(dir.path(), &damaged)).unwrap_err();
+        assert!(err.to_string().contains("damaged"), "{err:#}");
+        assert_eq!(s.list().unwrap()[0].digest, good.digest);
+        assert!(s.pack(&good).exists());
     }
 
     #[test]

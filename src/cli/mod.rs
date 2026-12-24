@@ -102,6 +102,7 @@ pub fn main(args: impl IntoIterator<Item = OsString>) -> Result<i32> {
         paths,
         cwd: std::env::current_dir()?,
         env,
+        port_in_use: crate::util::port_in_use,
         now: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as i64,
         stdin_tty: std::io::stdin().is_terminal(),
         no_input: false,

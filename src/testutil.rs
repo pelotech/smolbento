@@ -76,6 +76,7 @@ pub fn test_env(extra_env: &[(&str, &str)]) -> TestEnv {
             paths,
             cwd,
             env,
+            port_in_use: |_| false,
             now: 1_000_000,
             stdin_tty: false,
             no_input: false,

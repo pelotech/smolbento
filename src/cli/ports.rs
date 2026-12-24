@@ -38,6 +38,9 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, a: &PortsArgs) -> Result<i32> {
         write!(&ctx.out, "{}", list(&sb.ports, &a.output)?)?;
         return Ok(0);
     }
+    // One change at a time: smolvm keeps only one of two made at once, and so would our label.
+    let _lock = crate::config::lock(&ctx.paths.cache.join("ports").join(sb.name()))?;
+    sb = sandbox::get(&ctx.vm, &a.sandbox)?;
     let publish = a
         .publish
         .iter()
@@ -63,6 +66,9 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, a: &PortsArgs) -> Result<i32> {
             sb = sandbox::get(&ctx.vm, &a.sandbox)?;
         }
     }
+    // Not its own: publishing one again is fine, and it can change to another sandbox port.
+    let own = |p: &&PortMap| sb.ports.iter().any(|q| q.host == p.host);
+    provision::check_ports_free(ctx, publish.iter().filter(|p| !own(p)).copied())?;
     // The picked ones are picked again at each start, as sbx: recorded until unpublished.
     let gone: Vec<String> = unpublish.iter().map(PortMap::arg).collect();
     let mut auto: Vec<String> = (sb.meta.rec.auto_ports.iter())
@@ -206,6 +212,29 @@ mod tests {
         // Without a format it's the table.
         let table = list(&ports, &Default::default()).unwrap();
         assert!(table.starts_with("HOST"), "{table}");
+    }
+
+    /// smolvm takes over a port that a program on the Mac listens on for every address.
+    #[test]
+    fn a_host_port_in_use_is_refused_unless_its_the_sandboxs_own() {
+        let mut t = test_env(&[]);
+        t.ctx.port_in_use = |p| p == 8080;
+        publishing(&t, &[], &[(8080, 80)]);
+        t.sbt(&["port", "publish", "a1", "8080:80"]).unwrap();
+        publishing(&t, &[], &[]);
+        for cmd in [
+            &["port", "publish", "a1", "8080:80"][..],
+            &["create", "shell", ".", "--name", "b1", "-p", "8080:80"],
+        ] {
+            if cmd[0] == "create" {
+                t.runner()
+                    .fail(&["machine", "status"], "NOT_FOUND", "vm not found");
+            }
+            let err = t.sbt_err(cmd);
+            assert!(err.contains("8080 is already in use"), "{cmd:?}: {err}");
+        }
+        let updates = t.calls().into_iter().filter(|l| l.contains("8080:80"));
+        assert_eq!(updates.count(), 1, "{:?}", t.calls());
     }
 
     #[test]
