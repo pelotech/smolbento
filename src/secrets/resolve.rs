@@ -1,6 +1,9 @@
 //! Turns a secret's source into its value, at sandbox start.
 
-use std::process::Command;
+use std::io::Read;
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 
@@ -9,23 +12,52 @@ use super::store::SecretStore;
 use super::{SecretEntry, SecretsFile, Source};
 use crate::sandbox::Meta;
 
-/// Runs `program` from a fresh temporary directory (as sbx does), removed when it finishes.
-fn output(program: &str, args: &[&str]) -> Result<String> {
+/// How long a secret's command may take, a prompt to unlock a password manager included.
+const LIMIT: Duration = Duration::from_secs(60);
+
+/// Runs `program` from a fresh temporary directory (as sbx does), removed when it finishes. One
+/// still running after `limit` is killed: a start would otherwise wait for it forever.
+fn output(program: &str, args: &[&str], limit: Duration) -> Result<String> {
     let dir = tempfile::tempdir().context("creating a working directory for the secret")?;
-    let out = Command::new(program)
+    let until = Instant::now() + limit;
+    // Not in its own process group: a command that asks on the terminal would be stopped.
+    let mut child = Command::new(program)
         .args(args)
         .current_dir(dir.path())
-        .output()
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .with_context(|| format!("running {program}"))?;
-    if !out.status.success() {
-        bail!(
-            "{program} failed: {}",
-            first_line(&String::from_utf8_lossy(&out.stderr))
-        );
+    let stdout = read_all(child.stdout.take().expect("piped stdout"));
+    let stderr = read_all(child.stderr.take().expect("piped stderr"));
+    let late = || format!("{program} didn't finish in {} seconds", limit.as_secs());
+    let Some(status) = crate::util::wait_until(&mut child, until)? else {
+        let _ = child.kill();
+        let _ = child.wait();
+        bail!(late());
+    };
+    // A process it left behind can hold its output open.
+    let text = |rx: mpsc::Receiver<Vec<u8>>| {
+        rx.recv_timeout(until.saturating_duration_since(Instant::now()))
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .with_context(late)
+    };
+    if !status.success() {
+        bail!("{program} failed: {}", first_line(&text(stderr)?));
     }
-    Ok(String::from_utf8_lossy(&out.stdout)
-        .trim_end_matches(['\n', '\r'])
-        .to_string())
+    Ok(text(stdout)?.trim_end_matches(['\n', '\r']).to_string())
+}
+
+/// Reads `r` to its end on a thread, so a full pipe never blocks the command.
+fn read_all(mut r: impl Read + Send + 'static) -> mpsc::Receiver<Vec<u8>> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = r.read_to_end(&mut bytes);
+        let _ = tx.send(bytes);
+    });
+    rx
 }
 
 /// The first non-empty line of a command's stderr, at most 200 characters: enough to say what
@@ -87,9 +119,10 @@ pub fn resolve(entry: &SecretEntry, store: &dyn SecretStore) -> Result<String> {
             output(
                 program,
                 &args.iter().map(String::as_str).collect::<Vec<_>>(),
+                LIMIT,
             )?
         }
-        Source::Command { command } => output("sh", &["-c", command])?,
+        Source::Command { command } => output("sh", &["-c", command], LIMIT)?,
     };
     if value.is_empty() {
         bail!("the {} secret resolved to an empty value", entry.service);
@@ -237,6 +270,20 @@ mod tests {
     use crate::sandbox::Recorded;
     use crate::secrets::store::MemoryStore;
     use crate::secrets::{SecretEntry, Source};
+
+    #[test]
+    fn a_command_that_never_finishes_fails_at_its_limit() {
+        // The second leaves a process behind that holds the output open.
+        for script in ["exec sleep 30", "sleep 30 & echo x"] {
+            let begun = Instant::now();
+            let e = output("sh", &["-c", script], Duration::from_secs(1)).unwrap_err();
+            assert_eq!(e.to_string(), "sh didn't finish in 1 seconds", "{script}");
+            assert!(begun.elapsed() < Duration::from_secs(10), "{script}");
+        }
+        // More than a pipe holds.
+        let big = output("sh", &["-c", "head -c 300000 /dev/zero"], LIMIT).unwrap();
+        assert_eq!(big.len(), 300_000);
+    }
 
     #[test]
     fn start_env_passes_bound_values_and_removes_the_rest() {

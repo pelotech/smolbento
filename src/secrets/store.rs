@@ -17,7 +17,7 @@ use std::process::{Command, Stdio};
 use anyhow::{Context, Result, bail};
 
 use crate::config::Paths;
-use crate::util::hex;
+use crate::util::{hex, unhex};
 
 const SERVICE: &str = "smolbento";
 
@@ -107,19 +107,7 @@ fn keychain_add_line(account: &str, value: &str) -> Result<String> {
 fn decode_keychain_value(stored: &str) -> Result<String> {
     let bad = || anyhow::anyhow!("the keychain item isn't a valid smolbento value");
     let payload = stored.strip_prefix(KEYCHAIN_PREFIX).ok_or_else(bad)?;
-    if payload.len() % 2 != 0 {
-        return Err(bad());
-    }
-    let bytes = (0..payload.len())
-        .step_by(2)
-        .map(|i| {
-            payload
-                .get(i..i + 2)
-                .and_then(|h| u8::from_str_radix(h, 16).ok())
-                .ok_or_else(bad)
-        })
-        .collect::<Result<Vec<u8>>>()?;
-    String::from_utf8(bytes).map_err(|_| bad())
+    String::from_utf8(unhex(payload).ok_or_else(bad)?).map_err(|_| bad())
 }
 
 impl SecretStore for MacKeychain {
@@ -367,7 +355,13 @@ mod tests {
             "pässwörd-ключ"
         );
         assert_eq!(decode_keychain_value(&enc("")).unwrap(), "");
-        for bad in ["plain-secret", "sbx1:zz-secret", "sbx1:abc", "sbx1:ff"] {
+        for bad in [
+            "plain-secret",
+            "sbx1:zz-secret",
+            "sbx1:abc",
+            "sbx1:+f",
+            "sbx1:ff",
+        ] {
             let err = decode_keychain_value(bad).unwrap_err().to_string();
             assert!(!err.contains(bad) && !err.contains("secret"), "{err}");
         }

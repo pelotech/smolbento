@@ -76,14 +76,14 @@ fn rm<R: Runner>(ctx: &Ctx<R>, store: &Store, a: &SkillsRmArgs) -> Result<()> {
         a.force,
         "stdin is not a terminal; use --force to skip confirmation\n  try: bento skills rm --help",
     )?;
-    let mut sources = store.sources()?;
-    for n in &a.skills {
-        store.remove(n)?;
-        sources.skills.remove(n);
-        writeln!(&ctx.out, "Removed skill {n}")?;
-    }
-    store.save_sources(&sources)?;
-    Ok(())
+    store.update_sources(|sources| {
+        for n in &a.skills {
+            store.remove(n)?;
+            sources.skills.remove(n);
+            writeln!(&ctx.out, "Removed skill {n}")?;
+        }
+        Ok(())
+    })
 }
 
 fn add<R: Runner>(ctx: &Ctx<R>, store: &Store, a: &SkillsAddArgs) -> Result<()> {
@@ -187,12 +187,13 @@ fn import<R: Runner>(ctx: &Ctx<R>, store: &Store, a: &SkillsImportArgs) -> Resul
         return Ok(());
     }
     confirm_replace(ctx, store, picks.iter().map(|(n, _)| *n), a.force, "import")?;
-    let mut sources = store.sources()?;
-    for (name, from) in &picks {
-        store.install(name, from)?;
-        sources.skills.remove(*name);
-    }
-    store.save_sources(&sources)?;
+    store.update_sources(|sources| {
+        for (name, from) in &picks {
+            store.install(name, from)?;
+            sources.skills.remove(*name);
+        }
+        Ok(())
+    })?;
     writeln!(
         &ctx.out,
         "Imported {n} skill{s} into {}",
@@ -228,19 +229,20 @@ fn install<R: Runner>(
     picked: &BTreeMap<String, PathBuf>,
     verb: &str,
 ) -> Result<()> {
-    let mut sources = store.sources()?;
-    for (name, dir) in picked {
-        store.install(name, dir)?;
-        sources.skills.insert(
-            name.clone(),
-            Source {
-                repository: c.url.clone(),
-                commit: c.commit.clone(),
-            },
-        );
-        writeln!(&ctx.out, "{verb} skill {name}")?;
-    }
-    store.save_sources(&sources)
+    store.update_sources(|sources| {
+        for (name, dir) in picked {
+            store.install(name, dir)?;
+            sources.skills.insert(
+                name.clone(),
+                Source {
+                    repository: c.url.clone(),
+                    commit: c.commit.clone(),
+                },
+            );
+            writeln!(&ctx.out, "{verb} skill {name}")?;
+        }
+        Ok(())
+    })
 }
 
 fn update<R: Runner>(ctx: &Ctx<R>, store: &Store, a: &SkillsUpdateArgs) -> Result<i32> {

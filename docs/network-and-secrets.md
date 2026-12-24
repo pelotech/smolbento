@@ -162,6 +162,7 @@ bento secret rm github
   headers; in any other one a hosted sandbox's egress process refuses the request (403). Set again
   without `--header`, a custom secret keeps the headers it has. With `network.egress=smolvm` it
   isn't enforced, and a create warns.
+- A `--ref` or `--command` source has 60 seconds to answer; after that it counts as unresolved.
 - A `--command` source runs in a fresh temporary directory, so use an absolute path or a command on
   `PATH` for helper scripts.
 - Built-in services: `anthropic`, `claude` (Claude Code's `claude setup-token` token), `cursor`,
@@ -250,7 +251,8 @@ until the install hooks are done, or until the next start removes ones an interr
 
 The egress process logs to `<data>/egress/<name>/egress.log`: startup errors, a secret that failed
 to resolve (by name, never value), and each denied connection with its reason (`deny
-gist.github.com:443: …`). `bento rm` removes the log with the sandbox.
+gist.github.com:443: …`). It is emptied when it passes 10 MiB. `bento rm` removes the log with the
+sandbox.
 
 A fork of a hosted sandbox gets its own egress process on its own port, with a copy of its parent's
 CA and token: the copied guest already trusts that CA and holds those placeholders. It keeps the

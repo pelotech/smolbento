@@ -88,6 +88,18 @@ pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// The bytes `hex` came from; `None` when it isn't pairs of hex digits.
+pub fn unhex(hex: &str) -> Option<Vec<u8>> {
+    let digit = |b: u8| char::from(b).to_digit(16);
+    hex.as_bytes()
+        .chunks(2)
+        .map(|p| match p {
+            [hi, lo] => Some((digit(*hi)? << 4 | digit(*lo)?) as u8),
+            _ => None,
+        })
+        .collect()
+}
+
 /// `sha256:<hex>`, the form OCI digests take.
 pub fn sha256_digest(data: &[u8]) -> String {
     format!("sha256:{}", hex(&Sha256::digest(data)))
