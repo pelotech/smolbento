@@ -503,9 +503,9 @@ pub(crate) fn hosted_host_deny_inside_wildcard() {
     e.ok(&["policy", "allow", "network", "**.github.com"]);
     e.ok(&["policy", "deny", "network", "gist.github.com"]);
     e.create_alpine_offline();
-    // Any answer counts: shared CI addresses often get api.github.com's 403 rate limit.
-    let api = http_answers(&e, "https://api.github.com");
-    assert!(api, "the wildcard allows api.github.com");
+    // Not api.github.com: CI runners sometimes resolve it to 127.0.0.2.
+    let docs = http_answers(&e, "https://docs.github.com");
+    assert!(docs, "the wildcard allows docs.github.com");
     assert!(
         !http_answers(&e, "https://gist.github.com"),
         "gist is denied"
