@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.47.7](https://github.com/pelotech/smolbento/compare/v0.47.6...v0.47.7) (2026-12-24)
+
+
+### Bug Fixes
+
+* create without a folder, DNS under deny-all, and two smaller audit findings ([#382](https://github.com/pelotech/smolbento/issues/382)) ([d8d44eb](https://github.com/pelotech/smolbento/commit/d8d44eb50adf1c9cf8148f6ec81fb7b736bbf90b))
+* docker logins that block or hang kit pulls, and silent skips in skills import ([#384](https://github.com/pelotech/smolbento/issues/384)) ([479727e](https://github.com/pelotech/smolbento/commit/479727ea6c529a92fa8b8e7839c7b3bcd0d1610c))
+* keep a sandbox while exec or SSH uses it, and three smaller audit findings ([#380](https://github.com/pelotech/smolbento/issues/380)) ([bdf1b4e](https://github.com/pelotech/smolbento/commit/bdf1b4e96275c16d53211950400c59745779f38f))
+* refuse clashing sandbox names, and keep env file numbers and secrets intact ([#383](https://github.com/pelotech/smolbento/issues/383)) ([993e8c5](https://github.com/pelotech/smolbento/commit/993e8c5d5e147c62862d276a930965d063a19175))
+* refuse half-created sandboxes and unusable folder names, and cp files into folders ([#386](https://github.com/pelotech/smolbento/issues/386)) ([21a916d](https://github.com/pelotech/smolbento/commit/21a916d3a257812c60d8d22156b3ce792db75c35))
+* report misspelled settings and policy names, and four smaller audit findings ([#385](https://github.com/pelotech/smolbento/issues/385)) ([f40f6e6](https://github.com/pelotech/smolbento/commit/f40f6e6b49efd3634686b6b7bdecbb51b0cb37d8))
+* template save, fork on large hosts, and three smaller audit findings ([#387](https://github.com/pelotech/smolbento/issues/387)) ([c8d1a9e](https://github.com/pelotech/smolbento/commit/c8d1a9e3003d9036b6e9e9fa5c7945c17358f0bb))
+
 ## [0.47.6](https://github.com/pelotech/smolbento/compare/v0.47.5...v0.47.6) (2026-12-24)
 
 
