@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.47.6](https://github.com/pelotech/smolbento/compare/v0.47.5...v0.47.6) (2026-12-24)
+
+
+### Bug Fixes
+
+* **kits:** pull kits from registry.gitlab.com again ([#376](https://github.com/pelotech/smolbento/issues/376)) ([fb04f92](https://github.com/pelotech/smolbento/commit/fb04f927d267872d40562a2f8d556fdd82cec081))
+* large SSH uploads, unbounded egress.log and four smaller audit findings ([#378](https://github.com/pelotech/smolbento/issues/378)) ([15a6f52](https://github.com/pelotech/smolbento/commit/15a6f526036fdddc6bf5f54470a690531166d2fa))
+
+
+### Tests
+
+* **e2e:** stop probing api.github.com in the wildcard deny test ([#377](https://github.com/pelotech/smolbento/issues/377)) ([eb46d42](https://github.com/pelotech/smolbento/commit/eb46d426fe4a085a4a7944a9407701c1ad666ad8))
+
 ## [0.47.5](https://github.com/pelotech/smolbento/compare/v0.47.4...v0.47.5) (2026-12-23)
 
 
