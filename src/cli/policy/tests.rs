@@ -1682,6 +1682,22 @@ fn loose_policy(p: &mut Policy) -> String {
     .unwrap()
 }
 
+/// Hosted egress blocks a denied host inside a broader allow; smolvm's own list can't.
+#[test]
+fn check_answers_for_the_egress_mode() {
+    let mut t = test_env(&[]);
+    let mut p = policy(Mode::DenyAll);
+    add(&mut p, None, Decision::Allow, "*.x.com", "added");
+    add(&mut p, None, Decision::Deny, "bad.x.com", "added");
+    p.save(&t.ctx.paths).unwrap();
+    let check = ["policy", "check", "network", "bad.x.com"];
+    assert_eq!(t.sbt(&check).unwrap(), 1);
+    assert!(!t.stdout().contains("isn't enforced"), "{}", t.stdout());
+    t.ctx.settings.set("network.egress", "smolvm").unwrap();
+    assert_eq!(t.sbt(&check).unwrap(), 0);
+    assert!(t.stdout().contains("isn't enforced"), "{}", t.stdout());
+}
+
 #[test]
 fn ls_note_counts_the_listed_rules_that_arent_fully_enforced() {
     let mut p = policy(Mode::Balanced);
@@ -1733,15 +1749,17 @@ POLICY       SOURCE   APPLIES TO   SUMMARY
 sandbox:s1   local    sandbox:s1   http: 1 allow
 "
     );
-    let head = "SOURCE   CREATED VIA   APPLIES TO   POLICY   POLICY_ID    RULE   RULE_ID      TYPE   METHOD   PATH     DECISION   PROTOCOLS   STATUS                       RESOURCES";
+    let head = "SOURCE   CREATED VIA   APPLIES TO   POLICY   POLICY_ID    RULE   RULE_ID      TYPE   METHOD   PATH     DECISION   PROTOCOLS   STATUS                      RESOURCES";
     let status = |text| under(head, &[("STATUS", text), ("RESOURCES", "")]);
     assert_eq!(
         ls(&mut t, &["--type", "http", "--wide"]),
         format!(
             "{head}\n\
-local    added         sandbox:s1   -        sandbox:s1   -      {http}   http   GET      /v1/**   allow      tcp         active — crl*.x.com:         crl*.x.com\n\
-{}\n{}\n{}\n",
-            status("widened to *.x.com; method"),
+local    added         sandbox:s1   -        sandbox:s1   -      {http}   http   GET      /v1/**   allow      tcp         active — crl*.x.com:        crl*.x.com\n\
+{}\n{}\n{}\n{}\n{}\n",
+            status("widened to *.x.com by"),
+            status("smolvm (enforced for"),
+            status("hosted sandboxes); method"),
             status("GET, path /v1/** enforced"),
             status("for hosted sandboxes"),
         )

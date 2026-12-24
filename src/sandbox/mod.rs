@@ -11,7 +11,7 @@ pub mod name;
 pub mod options;
 pub mod session;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow};
 
@@ -21,7 +21,7 @@ use crate::smolvm::{
     ExecSpec, Machine, MachineState, NetworkSpec, PortMap, PublishedPort, PullProgress, Runner,
     Smolvm,
 };
-use crate::workspace::MOUNTLESS_WORKDIR;
+use crate::workspace::{MOUNTLESS_WORKDIR, Workspace};
 
 pub use clone_step::*;
 pub use create::CreateRequest;
@@ -229,7 +229,8 @@ fn start_checked<R: Runner>(
         &plan.remove,
         plan.egress,
         &mut |p| on(Event::Pull(p)),
-    )?;
+    )
+    .map_err(|e| name_missing_folder(sb, e))?;
     on(Event::Setup);
     if let Err(e) = setup(vm, sb, plan, private) {
         if let Err(stop) = vm.stop(&sb.machine) {
@@ -238,6 +239,20 @@ fn start_checked<R: Runner>(
         return Err(e);
     }
     Ok(())
+}
+
+/// smolvm's error for a mounted host folder that is gone doesn't name it.
+fn name_missing_folder(sb: &Sandbox, e: anyhow::Error) -> anyhow::Error {
+    let workspaces = (sb.meta.workspaces.iter()).map(|w| Workspace::from_label(w).path);
+    let mounts = sb.meta.host_mounts.values().map(PathBuf::from);
+    match workspaces.chain(mounts).find(|p| !p.exists()) {
+        Some(p) => e.context(format!(
+            "the folder {} is gone, and {} needs it to start; put it back, or remove the sandbox",
+            p.display(),
+            sb.name()
+        )),
+        None => e,
+    }
 }
 
 /// What follows `machine start`: the guest's hosts file, the clone, then the kits' startup

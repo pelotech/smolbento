@@ -104,6 +104,8 @@ pub(crate) fn fork_round_trip() {
 #[ignore = "boots real VMs; run with `just e2e`"]
 pub(crate) fn template_round_trip() {
     let e = E2e::new("tpl");
+    // An allow list, as every mode but allow-all has: smolvm checks it when it packs.
+    e.ok(&["policy", "init", "deny-all"]);
     e.create_alpine_offline();
     guest_root(&e.name, "echo kept > /etc/marker && rm /etc/motd");
     // Running: refused without a terminal.

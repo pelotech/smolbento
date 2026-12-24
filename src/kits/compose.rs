@@ -59,10 +59,34 @@ pub fn image_env(plan: &Plan, cache: &Path, logins: Logins) -> Result<Option<Vec
     })
 }
 
+/// Whether a layer holds nothing but the kit's own `kit.yaml`, which every local v3 build adds and
+/// nothing in the sandbox reads. One that can't be read as a gzipped tar has more.
+fn only_describes(l: &Layout, layer: &Value) -> bool {
+    let read = || -> Result<bool> {
+        let blob = l.blob(layer["digest"].as_str().context("a layer has no digest")?)?;
+        let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(fs::File::open(blob)?));
+        for entry in tar.entries()? {
+            let entry = entry?;
+            let path = entry.path()?;
+            let own = path
+                .strip_prefix("usr/share/sandbox/kit")
+                .is_ok_and(|p| p.components().count() == 2 && p.ends_with("kit.yaml"));
+            if !own && !entry.header().entry_type().is_dir() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    };
+    read().unwrap_or(false)
+}
+
 /// Whether this kit brings image layers of its own (`kit add` can't apply them live).
 pub fn has_layers(kit: &Kit) -> Result<bool> {
     Ok(match &kit.content {
-        Content::Oci(dir) => !Layout::read(dir)?.layers().is_empty(),
+        Content::Oci(dir) => {
+            let l = Layout::read(dir)?;
+            !l.layers().iter().all(|layer| only_describes(&l, layer))
+        }
         _ => false,
     })
 }
@@ -332,6 +356,35 @@ mod tests {
                 (name, v)
             })
             .collect()
+    }
+
+    #[test]
+    fn a_layer_with_only_the_kits_description_is_no_image_change() {
+        let layer = |files: &[&str]| {
+            let gz = flate2::write::GzEncoder::new(Vec::new(), Default::default());
+            let mut b = tar::Builder::new(gz);
+            for f in files {
+                let mut h = tar::Header::new_gnu();
+                h.set_size(1);
+                b.append_data(&mut h, f, &b"x"[..]).unwrap();
+            }
+            b.into_inner().unwrap().finish().unwrap()
+        };
+        let own = "usr/share/sandbox/kit/x/kit.yaml";
+        for (data, changes) in [
+            (layer(&[own]), false),
+            (layer(&[own, "usr/bin/tool"]), true),
+            (layer(&["usr/share/sandbox/kit/x/context.md"]), true),
+            (b"not a tar".to_vec(), true),
+        ] {
+            let t = tempfile::tempdir().unwrap();
+            let d = t.path().join("k");
+            let dg = oci_layout(&d, Some(DESC), &[&data], &config(&["sha256:aa"]));
+            assert_eq!(
+                has_layers(&kit("x", Content::Oci(d), &dg)).unwrap(),
+                changes
+            );
+        }
     }
 
     #[test]

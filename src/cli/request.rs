@@ -48,7 +48,7 @@ fn base_request<R: Runner>(
     name::validate(&name)?;
 
     let cpus = match opts.cpus {
-        Some(c) if c > 0 => c,
+        Some(c) if c > 0 => options::cap_cpus(c),
         _ => options::host_cpus(),
     };
     let memory_mib = match &opts.memory {

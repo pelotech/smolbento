@@ -186,8 +186,12 @@ impl Resource {
             None => {}
         }
         match &self.pattern {
-            Pattern::Glob { parent, .. } => notes.push(format!("widened to *.{parent}")),
-            Pattern::OneLabel(_) if !deny => notes.push("matches any depth".into()),
+            Pattern::Glob { parent, .. } => notes.push(format!(
+                "widened to *.{parent} by smolvm (enforced for hosted sandboxes)"
+            )),
+            Pattern::OneLabel(_) if !deny => {
+                notes.push("matches any depth with smolvm (one level for hosted sandboxes)".into())
+            }
             _ => {}
         }
         (!notes.is_empty()).then(|| notes.join("; "))
@@ -598,11 +602,14 @@ mod tests {
                 .unwrap()
                 .contains("*.digicert.com")
         );
-        assert_eq!(r("*.x.com").note(false).unwrap(), "matches any depth");
+        assert_eq!(
+            r("*.x.com").note(false).unwrap(),
+            "matches any depth with smolvm (one level for hosted sandboxes)"
+        );
         assert_eq!(
             r("*.x.com:8443").note(false).unwrap(),
             "port 8443 not enforced by smolvm (all ports allowed; enforced for hosted sandboxes); \
-             matches any depth"
+             matches any depth with smolvm (one level for hosted sandboxes)"
         );
         assert_eq!(r("**.x.com").note(false), None);
     }

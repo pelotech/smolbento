@@ -785,7 +785,7 @@ fn check<R: Runner>(ctx: &Ctx<R>, policy: &Policy, a: &CheckArgs) -> Result<i32>
         }
     };
     let target = check_target(&a.target)?;
-    let v = network_verdict(ctx, policy, a.sandbox.as_deref(), udp, &target);
+    let v = network_verdict(ctx, policy, a.sandbox.as_deref(), udp, &target)?;
     let c = Checked {
         scope: a.sandbox.as_deref(),
         udp,
@@ -811,7 +811,7 @@ fn check_http<R: Runner>(ctx: &Ctx<R>, policy: &Policy, a: &CheckHttpArgs) -> Re
         None => url.path().to_string(),
     };
     let scope = a.sandbox.as_deref();
-    let mut v = network_verdict(ctx, policy, scope, false, &target);
+    let mut v = network_verdict(ctx, policy, scope, false, &target)?;
     if v.allowed {
         let rules = crate::egress::request_rules::request_policy(policy, scope.unwrap_or(""));
         let host = url.host_str().unwrap_or_default();
@@ -837,14 +837,14 @@ fn check_http<R: Runner>(ctx: &Ctx<R>, policy: &Policy, a: &CheckHttpArgs) -> Re
 }
 
 /// The network rules' verdict on `target` (`host:port`) for `sandbox`, with its bound secrets'
-/// hosts and host access.
+/// hosts and host access, as its egress mode enforces them.
 fn network_verdict<R: Runner>(
     ctx: &Ctx<R>,
     policy: &Policy,
     sandbox: Option<&str>,
     udp: bool,
     target: &str,
-) -> compile::Verdict {
+) -> Result<compile::Verdict> {
     let found = sandbox.and_then(|n| sandbox::find(&ctx.vm, n).ok().flatten());
     let bound = found
         .as_ref()
@@ -852,9 +852,30 @@ fn network_verdict<R: Runner>(
         .unwrap_or_default();
     let host_access = found.as_ref().map(|s| s.meta.rec.host_access);
     if udp {
-        compile::check_udp(policy, sandbox, &bound, host_access, target)
-    } else {
-        compile::check(policy, sandbox, &bound, host_access, target)
+        return Ok(compile::check_udp(
+            policy,
+            sandbox,
+            &bound,
+            host_access,
+            target,
+        ));
+    }
+    let hosted = hosted(ctx, found.as_ref())?;
+    Ok(compile::verdict_for(
+        policy,
+        sandbox,
+        &bound,
+        host_access,
+        target,
+        !hosted,
+    ))
+}
+
+/// Whether `sandbox` has hosted egress; without one, whether a sandbox created now would.
+fn hosted<R: Runner>(ctx: &Ctx<R>, sandbox: Option<&sandbox::Sandbox>) -> Result<bool> {
+    match sandbox {
+        Some(sb) => Ok(sb.meta.egress.is_some()),
+        None => crate::egress::hosted(&ctx.settings, ""),
     }
 }
 

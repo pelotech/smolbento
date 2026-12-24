@@ -518,7 +518,7 @@ fn add<R: Runner>(
 ) -> Result<i32> {
     let values = args.values()?;
     let mut sb = sandbox::get(&ctx.vm, name)?;
-    let kit = load::load_with(ctx, reference, false)?;
+    let mut kit = load::load_with(ctx, reference, false)?;
     if kit.kind != Kind::Mixin {
         bail!("{reference} is a workload kit, not a mixin; only mixins can be added to a sandbox");
     }
@@ -527,6 +527,8 @@ fn add<R: Runner>(
     if !recreate.is_empty() {
         bail!("recreate required: {}", recreate.join(", "));
     }
+    // What is left holds no layer to apply (`compose::has_layers`).
+    kit.content = Content::None;
     let started = !sb.is_running();
     provision::ensure_running(ctx, &mut sb)?;
     add_running(ctx, &sb, kit, &values, yes, started).map_err(|e| {

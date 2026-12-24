@@ -252,7 +252,7 @@ fn apply_resources(req: &mut CreateRequest, m: &Merged) -> Result<()> {
             .trim()
             .parse()
             .with_context(|| format!("kit resources: invalid cpus '{c}'"))?;
-        req.cpus = (n.ceil() as u32).max(1);
+        req.cpus = crate::sandbox::options::cap_cpus((n.ceil() as u32).max(1));
     }
     if let Some(mem) = m.memory.as_deref().filter(|_| !req.memory_set) {
         req.memory_mib = parse_memory(mem).context("kit resources")?;

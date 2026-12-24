@@ -94,7 +94,9 @@ pub(super) fn created_vm() -> Smolvm<FakeRunner> {
     let fake = FakeRunner::new();
     let created = STATUS
         .replace("\"state\": \"running\"", "\"state\": \"created\"")
-        .replace("\"sbx.docker\": \"true\"", "\"sbx.docker\": \"false\"");
+        .replace("\"sbx.docker\": \"true\"", "\"sbx.docker\": \"false\"")
+        // A folder that exists, as at every create.
+        .replace("/Users/dev/myrepo", "/");
     fake.ok(&["machine", "status"], &created);
     Smolvm::new(fake)
 }
