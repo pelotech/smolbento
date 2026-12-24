@@ -145,8 +145,9 @@ set github`. A remote the agent changed is reset to your URL. The agent can stil
 `.git`, so keep credentials out of it ([Security](SECURITY.md#workspaces-clones-and-forks)).
 
 - `run` fetches `sandbox-<name>` on exit and prints git's summary. Turn it off with `bento settings
-  set clone.fetch-on-exit false`. A failed fetch only warns. The automatic fetch checks objects
-  (`fetch.fsckObjects`) and doesn't recurse into submodules.
+  set clone.fetch-on-exit false`. A failed fetch only warns, and `--rm` then keeps the sandbox, as it
+  has the only copy of the commits. The automatic fetch checks objects (`fetch.fsckObjects`) and
+  doesn't recurse into submodules.
 - Any fetch from a stopped clone sandbox starts it, fetches, and stops it again. That includes `git
   fetch --all`, `git remote update` and an IDE's background fetch. If a fetch overlaps a `run` exit
   and leaves the sandbox running, `bento stop <name>` stops it.
@@ -158,6 +159,7 @@ set github`. A remote the agent changed is reset to your URL. The agent can stil
   remote remove sandbox-<name>` when done.
 
 Limits: `--clone` needs a workspace in a git repository and git 2.31 or newer on your machine. The
+repository can't borrow objects from another one (`git clone --shared` or `--reference`). The
 image needs git too; the built-in images have it, and with `-t` pick one that does. `git fetch`
 runs `smolbento _upload-pack <name>`, so `smolbento` must be on your `PATH`.
 

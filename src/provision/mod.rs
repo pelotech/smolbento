@@ -157,12 +157,18 @@ pub(crate) fn start_if_stopped<R: Runner>(
     plan: impl FnOnce() -> Result<StartPlan>,
 ) -> Result<()> {
     sb.check_finished()?;
-    sweep_orphans(ctx);
-    refresh_services(ctx, sb);
-    if sb.is_running() {
-        return Ok(());
+    // Being stopped: what it read as running won't be for long.
+    if sb.is_running() && crate::config::try_lock(&stop_lock(ctx, sb))?.is_none() {
+        wait_for_stop(ctx, sb)?;
     }
-    let _lock = lock_start(ctx, sb)?;
+    sweep_orphans(ctx);
+    let _lock = if sb.is_running() {
+        None
+    } else {
+        Some(lock_start(ctx, sb)?)
+    };
+    // Under the lock: launchd fails one of two registrations of a unit at the same time.
+    refresh_services(ctx, sb);
     if sb.is_running() {
         return Ok(());
     }
@@ -176,9 +182,51 @@ pub(crate) fn start_if_stopped<R: Runner>(
 /// setup and startup hooks again beside the first. Reads `sb` again, as another command may have
 /// started it by now.
 pub(crate) fn lock_start<R: Runner>(ctx: &Ctx<R>, sb: &mut Sandbox) -> Result<std::fs::File> {
-    let lock = crate::config::lock(&ctx.paths.cache.join("starts").join(sb.name()))?;
-    *sb = sandbox::get(&ctx.vm, sb.name())?;
+    let lock = crate::config::lock(&start_lock(ctx, sb))?;
+    // smolvm refuses a start until the stop is done.
+    wait_for_stop(ctx, sb)?;
     Ok(lock)
+}
+
+/// Waits for a stop going on, then reads `sb` again.
+fn wait_for_stop<R: Runner>(ctx: &Ctx<R>, sb: &mut Sandbox) -> Result<()> {
+    drop(crate::config::lock(&stop_lock(ctx, sb))?);
+    *sb = sandbox::get(&ctx.vm, sb.name())?;
+    Ok(())
+}
+
+fn start_lock<R: Runner>(ctx: &Ctx<R>, sb: &Sandbox) -> std::path::PathBuf {
+    ctx.paths.cache.join("starts").join(sb.name())
+}
+
+fn stop_lock<R: Runner>(ctx: &Ctx<R>, sb: &Sandbox) -> std::path::PathBuf {
+    ctx.paths.cache.join("stops").join(sb.name())
+}
+
+/// Stops `sb`; a command that wants it running waits for this. It doesn't wait for a start going
+/// on, whose hooks may hang.
+pub(crate) fn stop<R: Runner>(ctx: &Ctx<R>, sb: &Sandbox) -> Result<()> {
+    let _lock = crate::config::lock(&stop_lock(ctx, sb))?;
+    ctx.vm.stop(&sb.machine)
+}
+
+/// Stops `sb` when a command is done with it, unless another one needs it: a live session, a
+/// `run -d`, or a start going on.
+pub(crate) fn stop_idle<R: Runner>(ctx: &Ctx<R>, sb: &Sandbox) {
+    let stop = || -> Result<()> {
+        let Some(_no_start) = crate::config::try_lock(&start_lock(ctx, sb))? else {
+            return Ok(());
+        };
+        // Checked under it: a command registers its session, then waits for this lock.
+        let _lock = crate::config::lock(&stop_lock(ctx, sb))?;
+        if sandbox::session::idle(&ctx.paths.sessions(), sb.name()) {
+            ctx.vm.stop(&sb.machine)?;
+        }
+        Ok(())
+    };
+    if let Err(e) = stop() {
+        crate::warning!("stopping sandbox {}: {e:#}", sb.name());
+    }
 }
 
 /// What a stopped sandbox needs before its start: the stale unresolved-secrets list removed

@@ -500,6 +500,43 @@ fn a_failed_fetch_warns_and_keeps_the_agent_status_and_the_stop() {
     assert_eq!(t.sbt(&["run", "--name", "claude-proj"]).unwrap(), 5);
     assert!(marker.exists(), "the fetch was never attempted");
     assert_eq!(t.calls().last().unwrap(), "machine stop -n sbx-claude-proj");
+    // `--rm` keeps the sandbox: it has the only copy of the commits.
+    let args = ["run", "--rm", "--name", "claude-proj"];
+    assert_eq!(t.sbt(&args).unwrap(), 5);
+    assert!(!t.made("machine delete"));
+    assert_eq!(t.calls().last().unwrap(), "machine stop -n sbx-claude-proj");
+}
+
+#[test]
+fn a_command_waits_for_a_stop_and_starts_the_sandbox_again() {
+    let mut t = test_env(&[]);
+    t.project("running");
+    let stops = t.ctx.paths.cache.join("stops").join("claude-proj");
+    let stopping = crate::config::lock(&stops).unwrap();
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            drop(stopping);
+        });
+        t.sbt(&["exec", "claude-proj", "true"]).unwrap();
+    });
+    // Read again once the stop was done.
+    let calls = t.calls();
+    let reads = calls.iter().filter(|c| c.starts_with("machine status"));
+    assert_eq!(reads.count(), 2, "{calls:?}");
+}
+
+#[test]
+fn a_finished_run_leaves_a_sandbox_another_command_is_starting() {
+    let mut t = test_env(&[]);
+    t.project("running");
+    let lock = t.ctx.paths.cache.join("starts").join("claude-proj");
+    let starting = crate::config::lock(&lock).unwrap();
+    t.sbt(&["run", "--name", "claude-proj"]).unwrap();
+    assert!(!t.made("machine stop"));
+    drop(starting);
+    t.sbt(&["run", "--name", "claude-proj"]).unwrap();
+    assert!(t.made("machine stop"));
 }
 
 #[test]
@@ -548,16 +585,17 @@ fn run_fetches_every_clone_on_exit() {
 }
 
 #[test]
-fn fetch_on_exit_needs_a_clone_and_the_setting() {
+fn fetch_on_exit_fails_only_when_a_wanted_fetch_did() {
+    // The repo has no `sandbox-claude-proj` remote, so a fetch fails.
     let (_keep, repo) = temp_repo();
     for (env, clone, want) in [
-        (&[][..], true, true),
+        (&[][..], true, false),
         (
             &[("SMOLBENTO_CLONE_FETCH_ON_EXIT", "false")][..],
             true,
-            false,
+            true,
         ),
-        (&[][..], false, false),
+        (&[][..], false, true),
     ] {
         let t = test_env(env);
         if clone {
@@ -901,16 +939,13 @@ fn a_long_running_sandbox_keeps_running_after_the_last_session() {
 }
 
 #[test]
-fn a_bad_fetch_setting_skips_the_fetch_but_not_the_rm() {
+fn a_bad_fetch_setting_skips_the_fetch_and_the_rm() {
     let mut t = test_env(&[("SMOLBENTO_CLONE_FETCH_ON_EXIT", "yes")]);
     let (_keep, repo) = temp_repo();
     clone_sandbox(&t, &repo);
     t.runner().interactive_exit(3);
     assert_eq!(t.sbt(&["run", "--rm", "--name", "claude-proj"]).unwrap(), 3);
-    assert_eq!(
-        t.calls().last().unwrap(),
-        "machine delete -n sbx-claude-proj -f"
-    );
+    assert!(!t.made("machine delete"), "its commits weren't fetched");
 }
 
 #[test]
