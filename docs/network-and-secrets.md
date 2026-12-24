@@ -346,6 +346,9 @@ for token-only registries such as ghcr.io. Docker Hub, `dhi.io` and Quay robots 
 https://…` with the exact URL. The login goes only over HTTPS (or plain HTTP to a localhost
 registry), and only to the registry, `auth.docker.io` for Docker Hub, or that URL.
 
+A kit pull without a stored login accepts a token server on another host only for Docker Hub and
+`registry.gitlab.com`. For any other such registry, including a self-hosted GitLab, store a login.
+
 Used for:
 
 - Pulling published kits from that registry. A stored login replaces anonymous pulls, so an expired
