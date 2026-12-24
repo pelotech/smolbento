@@ -138,13 +138,9 @@ impl Resource {
                 .and_then(|p| p.strip_suffix('.'))
                 .is_some_and(|label| !label.is_empty() && !label.contains('.')),
             // Only the first label has wildcards (`parse`).
-            Pattern::Glob { pattern, .. } => {
-                match (pattern.split_once('.'), host.split_once('.')) {
-                    (Some((p, parent)), Some((label, rest))) => {
-                        rest == parent && glob(p.as_bytes(), label.as_bytes())
-                    }
-                    _ => false,
-                }
+            Pattern::Glob { pattern, parent } => {
+                host.split_once('.').is_some_and(|(_, rest)| rest == parent)
+                    && glob(pattern.as_bytes(), host.as_bytes())
             }
             Pattern::Cidr { addr, prefix } => host
                 .parse::<IpAddr>()

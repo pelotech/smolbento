@@ -334,8 +334,8 @@ pub struct SandboxOptions {
     pub cloned_workspace_size: Option<String>,
 }
 
-/// A YAML scalar as text: a string as is, a number or bool as written (`parse_yaml`). Null and collections are
-/// errors that never show the value.
+/// A YAML scalar as text: a string as is, a number or bool as written (`parse_yaml`). Null and
+/// collections are errors that never show the value.
 struct Text(String);
 
 impl<'de> Deserialize<'de> for Text {
@@ -356,9 +356,6 @@ impl<'de> Deserialize<'de> for Text {
                 Ok(Text(v.to_string()))
             }
             fn visit_u64<E: de::Error>(self, v: u64) -> Result<Text, E> {
-                Ok(Text(v.to_string()))
-            }
-            fn visit_f64<E: de::Error>(self, v: f64) -> Result<Text, E> {
                 Ok(Text(v.to_string()))
             }
         }
@@ -432,7 +429,7 @@ fn parse_yaml(text: &str) -> std::result::Result<Value, serde_saphyr::Error> {
 enum Node {
     Map(Vec<(String, Spanned<Node>)>),
     List(Vec<Spanned<Node>>),
-    Number(String),
+    Number,
     Other(Value),
 }
 
@@ -447,32 +444,26 @@ impl<'de> Deserialize<'de> for Node {
             fn visit_unit<E: de::Error>(self) -> Result<Node, E> {
                 Ok(Node::Other(Value::Null))
             }
-            fn visit_none<E: de::Error>(self) -> Result<Node, E> {
-                Ok(Node::Other(Value::Null))
-            }
-            fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<Node, D::Error> {
-                Node::deserialize(d)
-            }
             fn visit_bool<E: de::Error>(self, v: bool) -> Result<Node, E> {
                 Ok(Node::Other(v.into()))
             }
             fn visit_str<E: de::Error>(self, v: &str) -> Result<Node, E> {
                 Ok(Node::Other(v.into()))
             }
-            fn visit_i64<E: de::Error>(self, v: i64) -> Result<Node, E> {
-                Ok(Node::Number(v.to_string()))
+            fn visit_i64<E: de::Error>(self, _: i64) -> Result<Node, E> {
+                Ok(Node::Number)
             }
-            fn visit_u64<E: de::Error>(self, v: u64) -> Result<Node, E> {
-                Ok(Node::Number(v.to_string()))
+            fn visit_u64<E: de::Error>(self, _: u64) -> Result<Node, E> {
+                Ok(Node::Number)
             }
-            fn visit_i128<E: de::Error>(self, v: i128) -> Result<Node, E> {
-                Ok(Node::Number(v.to_string()))
+            fn visit_i128<E: de::Error>(self, _: i128) -> Result<Node, E> {
+                Ok(Node::Number)
             }
-            fn visit_u128<E: de::Error>(self, v: u128) -> Result<Node, E> {
-                Ok(Node::Number(v.to_string()))
+            fn visit_u128<E: de::Error>(self, _: u128) -> Result<Node, E> {
+                Ok(Node::Number)
             }
-            fn visit_f64<E: de::Error>(self, v: f64) -> Result<Node, E> {
-                Ok(Node::Number(v.to_string()))
+            fn visit_f64<E: de::Error>(self, _: f64) -> Result<Node, E> {
+                Ok(Node::Number)
             }
             fn visit_seq<A: de::SeqAccess<'de>>(self, mut a: A) -> Result<Node, A::Error> {
                 let mut list = Vec::new();
@@ -499,10 +490,10 @@ fn to_value(n: Spanned<Node>, text: &str) -> Value {
         Node::Map(m) => m.into_iter().map(|(k, v)| (k, to_value(v, text))).collect(),
         Node::List(l) => l.into_iter().map(|v| to_value(v, text)).collect(),
         Node::Other(v) => v,
-        Node::Number(shown) => {
-            let written = (span.byte_offset().zip(span.byte_len()))
-                .and_then(|(at, len)| text.get(at as usize..(at + len) as usize))
-                .map_or(shown.as_str(), str::trim);
+        Node::Number => {
+            // The library gives byte positions for every value parsed from a `&str`.
+            let at = span.byte_offset().expect("a position") as usize;
+            let written = text[at..at + span.byte_len().expect("a length") as usize].trim();
             // Only a whole number that prints as written stays one.
             match written.parse::<i64>() {
                 Ok(i) if i.to_string() == written => i.into(),
