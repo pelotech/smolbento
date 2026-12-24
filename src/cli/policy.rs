@@ -13,7 +13,7 @@ use super::{
 use crate::egress::request_rules;
 use crate::policy::log;
 use crate::policy::notes::{bound_conflict, deny_notes};
-use crate::policy::rules::{Resource, parse_list};
+use crate::policy::rules::{Resource, parse_list, split_port};
 use crate::policy::{Decision, Policy, compile, normalise_methods, normalise_query};
 use crate::provision;
 use crate::provision::builder::BUILDER;
@@ -485,8 +485,8 @@ const OPTIONS: [ApprovalOption; 2] = [
     },
 ];
 
-/// sbx's approval (`policy approval ls --json`), keys in its order. smolvm's log has the host
-/// only: no port for the title, and no protocol for the detail.
+/// sbx's approval (`policy approval ls --json`), keys in its order. smolvm's log has a
+/// blocked name without its port, and no protocol for the detail.
 #[derive(Serialize)]
 struct Approval<'a> {
     created_at: &'a str,
@@ -499,7 +499,8 @@ struct Approval<'a> {
 
 impl<'a> Approval<'a> {
     fn of(row: &'a log::LogRow) -> Self {
-        let kind = if row.host.parse::<std::net::IpAddr>().is_ok() {
+        let host = split_port(&row.host).map_or(row.host.as_str(), |(h, _)| h);
+        let kind = if host.parse::<std::net::IpAddr>().is_ok() {
             "ip"
         } else {
             "domain"
@@ -750,7 +751,7 @@ fn check_target(raw: &str) -> Result<String> {
     let (host, port) = if authority.matches(':').count() > 1 && !authority.starts_with('[') {
         (authority, None)
     } else {
-        crate::policy::rules::split_port(authority).map_err(|_| anyhow!("{SHAPE}"))?
+        split_port(authority).map_err(|_| anyhow!("{SHAPE}"))?
     };
     let port = match (port, default) {
         (Some(p), _) | (None, Ok(p)) => p,

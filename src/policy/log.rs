@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 use super::Policy;
+use super::rules::split_port;
 use crate::smolvm::EgressEvent;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -47,8 +48,9 @@ pub fn rows(events: &[(String, Vec<EgressEvent>)]) -> Vec<LogRow> {
     out
 }
 
-/// Blocked hosts no rule mentions yet (in that sandbox's scope): sbx's approval queue. Log hosts
-/// carry no port, so a rule's port is ignored: a rule naming the host on any port handles it.
+/// Blocked hosts no rule mentions yet (in that sandbox's scope): sbx's approval queue. A
+/// blocked name is logged without a port, so any rule naming it handles it, whatever the rule's
+/// port; an address is logged with one (`1.1.1.1:443`), which the rule must match.
 /// A dismissed host stays out until it is blocked again.
 pub fn pending<'a>(policy: &Policy, rows: &'a [LogRow]) -> Vec<&'a LogRow> {
     rows.iter()
@@ -58,10 +60,13 @@ pub fn pending<'a>(policy: &Policy, rows: &'a [LogRow]) -> Vec<&'a LogRow> {
                 .get(&row.sandbox)
                 .and_then(|hosts| hosts.get(&row.host))
                 .is_some_and(|at| row.last_seen <= *at);
+            let has_port = split_port(&row.host).is_ok_and(|(_, port)| port.is_some());
             !dismissed
                 && !policy.rules_for(Some(&row.sandbox)).any(|(r, _)| {
                     r.parsed().any(|mut res| {
-                        res.port = None;
+                        if !has_port {
+                            res.port = None;
+                        }
                         res.matches(&row.host)
                     })
                 })
@@ -142,12 +147,26 @@ mod tests {
 
     #[test]
     fn a_rule_with_a_port_still_handles_its_host() {
-        // Egress log hosts carry no port.
+        // A blocked name is logged without a port.
         let mut p = Policy::default();
         p.allow(None, "a.com:80");
         let events = vec![("s1".to_string(), vec![ev("t1", "a.com"), ev("t2", "b.com")])];
         let rows = rows(&events);
         let pending: Vec<&str> = pending(&p, &rows).iter().map(|r| r.host.as_str()).collect();
         assert_eq!(pending, vec!["b.com"]);
+    }
+
+    #[test]
+    fn a_rule_for_another_port_of_an_address_leaves_it_pending() {
+        let mut p = Policy::default();
+        p.allow(None, "1.1.1.1:80");
+        let events = [ev("t1", "1.1.1.1:80"), ev("t2", "1.1.1.1:443")];
+        let rows = rows(&[("s1".to_string(), events.to_vec())]);
+        let hosts = |p: &Policy| -> Vec<String> {
+            pending(p, &rows).iter().map(|r| r.host.clone()).collect()
+        };
+        assert_eq!(hosts(&p), ["1.1.1.1:443"]);
+        p.allow(None, "1.1.1.1");
+        assert_eq!(hosts(&p), [""; 0]);
     }
 }

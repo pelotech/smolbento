@@ -137,7 +137,15 @@ impl Resource {
                 .strip_suffix(d.as_str())
                 .and_then(|p| p.strip_suffix('.'))
                 .is_some_and(|label| !label.is_empty() && !label.contains('.')),
-            Pattern::Glob { pattern, .. } => glob(pattern.as_bytes(), host.as_bytes()),
+            // Only the first label has wildcards (`parse`).
+            Pattern::Glob { pattern, .. } => {
+                match (pattern.split_once('.'), host.split_once('.')) {
+                    (Some((p, parent)), Some((label, rest))) => {
+                        rest == parent && glob(p.as_bytes(), label.as_bytes())
+                    }
+                    _ => false,
+                }
+            }
             Pattern::Cidr { addr, prefix } => host
                 .parse::<IpAddr>()
                 .is_ok_and(|ip| in_cidr(ip, *addr, *prefix)),
@@ -332,29 +340,40 @@ fn in_cidr(ip: IpAddr, net: IpAddr, prefix: u8) -> bool {
     }
 }
 
-/// `*` and `?` stay within one label (they never match '.'); `[abc]`, `[!abc]` and `[a-z]` classes.
+/// Matches one host label: `*`, `?`, and `[abc]`, `[!abc]` and `[a-z]` classes. It only ever goes
+/// back to the last `*`, so a rule with many of them stays cheap on a guest-chosen name.
 fn glob(p: &[u8], s: &[u8]) -> bool {
-    match p.first() {
-        None => s.is_empty(),
-        Some(b'*') => (0..=s.len())
-            .take_while(|&i| i == 0 || s[i - 1] != b'.')
-            .any(|i| glob(&p[1..], &s[i..])),
-        Some(b'?') => s.first().is_some_and(|&c| c != b'.') && glob(&p[1..], &s[1..]),
-        Some(b'[') => {
-            let Some(end) = p.iter().position(|&c| c == b']') else {
-                return false;
-            };
-            let (class, rest) = (&p[1..end], &p[end + 1..]);
-            let (negate, class) = match class.first() {
-                Some(b'!') => (true, &class[1..]),
-                _ => (false, class),
-            };
-            let Some(&c) = s.first() else {
-                return false;
-            };
-            c != b'.' && class_matches(class, c) != negate && glob(rest, &s[1..])
+    let (mut i, mut j, mut star) = (0, 0, None);
+    while j < s.len() {
+        if p.get(i) == Some(&b'*') {
+            i += 1;
+            star = Some((i, j));
+        } else if let Some(width) = match_one(&p[i..], s[j]) {
+            i += width;
+            j += 1;
+        } else if let Some((after, from)) = star {
+            star = Some((after, from + 1));
+            (i, j) = (after, from + 1);
+        } else {
+            return false;
         }
-        Some(&c) => s.first() == Some(&c) && glob(&p[1..], &s[1..]),
+    }
+    p[i..].iter().all(|&c| c == b'*')
+}
+
+/// The width of `p`'s first element (a character, `?` or a class) when it matches `c`.
+fn match_one(p: &[u8], c: u8) -> Option<usize> {
+    match *p.first()? {
+        b'?' => Some(1),
+        b'[' => {
+            let end = p.iter().position(|&c| c == b']')?;
+            let (negate, class) = match &p[1..end] {
+                [b'!', class @ ..] => (true, class),
+                class => (false, class),
+            };
+            (class_matches(class, c) != negate).then_some(end + 1)
+        }
+        x => (x == c).then_some(1),
     }
 }
 
@@ -379,6 +398,27 @@ fn class_matches(class: &[u8], c: u8) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wildcard_label_matches_within_itself_and_stays_cheap() {
+        for (rule, host, want) in [
+            ("crl*.x.com", "crl.x.com", true),
+            ("crl*.x.com", "crl3.x.com", true),
+            ("crl*.x.com", "crl3.a.x.com", false),
+            ("crl*.x.com", "crl3.y.com", false),
+            ("*a*b.x.com", "aab.x.com", true),
+            ("*a*b.x.com", "aabc.x.com", false),
+            ("a?[0-9].x.com", "ab7.x.com", true),
+            ("a?[0-9].x.com", "a7.x.com", false),
+            ("*[!a].x.com", "aab.x.com", true),
+            ("*[!a].x.com", "aba.x.com", false),
+        ] {
+            assert_eq!(r(rule).matches(host), want, "{rule} {host}");
+        }
+        // Trying every split would take hours.
+        let rule = r(&format!("{}b.x.com", "*a".repeat(25)));
+        assert!(!rule.matches(&format!("{}.x.com", "a".repeat(60))));
+    }
 
     fn r(s: &str) -> Resource {
         Resource::parse(s).unwrap()
