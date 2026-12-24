@@ -140,8 +140,9 @@ block ([SSH](sbx-compatibility.md#ssh)). smolbento keeps no SSH host key or know
 "docker.enabled" = "false"
 ```
 
-If the file can't be parsed, every command except `diagnose` and `settings` stops with the parse
-error, so you can still inspect and fix the file.
+If the file can't be parsed, or has more than `[settings]`, every command except `diagnose` and `settings` stops with the parse
+error, so you can still inspect and fix the file. A setting name that doesn't exist is ignored with a
+warning. `policy.toml` is stricter: an unknown name in it stops every command that reads it.
 
 ## Where sandboxes live
 

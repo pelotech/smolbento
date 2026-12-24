@@ -276,7 +276,7 @@ impl Settings {
         let path = paths.config_file();
         let (file, error) = match fs::read_to_string(&path) {
             Ok(text) => match toml::from_str(&text) {
-                Ok(file) => (file, None),
+                Ok(file) => (file, unknown_section(&text)),
                 Err(e) => (File::default(), Some(e.to_string().trim_end().to_string())),
             },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (File::default(), None),
@@ -290,6 +290,12 @@ impl Settings {
             .iter()
             .find(|d| d.key == key)
             .with_context(|| format!("unknown setting '{key}'\n  try: bento settings ls"))
+    }
+
+    /// The file's setting names that don't exist: typos, or settings of another version.
+    pub fn unknown(&self) -> Vec<&str> {
+        let keys = self.file.settings.keys().map(String::as_str);
+        keys.filter(|k| Self::def(k).is_err()).collect()
     }
 
     /// Env var, then config file, then default.
@@ -332,6 +338,9 @@ impl Settings {
         if key == "smolvm.image-cache-size" {
             parse_cache_size(value)?;
         }
+        if key == "sandbox.disk.dockerVolume" && !value.is_empty() {
+            crate::util::size_gib(value, key)?;
+        }
         if key == "network.egress" {
             crate::egress::parse(value)?;
         }
@@ -361,6 +370,17 @@ impl Settings {
         self.file = file;
         Ok(())
     }
+}
+
+/// What is wrong with a config.toml that has more than `[settings]`, such as a setting under
+/// `[kit]`: it would be ignored, a safety setting too.
+fn unknown_section(text: &str) -> Option<String> {
+    let table: toml::Table = toml::from_str(text).ok()?;
+    let name = table.keys().find(|k| *k != "settings")?;
+    Some(format!(
+        "unknown section or name '{name}': settings go under [settings], as \
+         \"docker.enabled\" = \"false\""
+    ))
 }
 
 fn parse_cache_size(value: &str) -> Result<u64> {
@@ -960,6 +980,52 @@ mod tests {
         assert!(err.unwrap().contains("TOML parse error"));
         assert_eq!(s.get("docker.enabled").unwrap().1, Source::Default);
         assert_eq!(s.get("smolvm.path").unwrap().1, Source::Env);
+    }
+
+    #[test]
+    fn misplaced_and_misspelled_settings_are_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = env(&[
+            ("SMOLBENTO_CONFIG_DIR", dir.path().to_str().unwrap()),
+            ("SMOLBENTO_CACHE_DIR", "/k"),
+            ("SMOLBENTO_DATA_DIR", "/d"),
+        ]);
+        let paths = Paths::from_env(&e).unwrap();
+        let load = |text: &str| {
+            fs::write(paths.config_file(), text).unwrap();
+            Settings::load(&paths, e.clone())
+        };
+        let good = "[settings]\n\"docker.enabled\" = \"false\"\n";
+        for bad in [
+            "[kit]\nrequireSignature = true\n",
+            "kit.requireSignature = true\n",
+        ] {
+            let err = load(bad).1.unwrap();
+            assert!(err.contains("unknown section or name 'kit'"), "{err}");
+        }
+        // The settings that are right survive a `settings set`, which drops the rest.
+        let (mut s, err) = load(&format!("{good}[kit]\nx = 1\n"));
+        assert!(err.is_some());
+        s.set("kit.requireSignature", "true").unwrap();
+        let (s, err) = Settings::load(&paths, e.clone());
+        assert_eq!((err, s.bool("docker.enabled").unwrap()), (None, false));
+        // Another version's setting mustn't stop every command.
+        let (s, err) = load(&format!("{good}\"kit.requireSignatures\" = \"true\"\n"));
+        assert_eq!((err, s.unknown()), (None, vec!["kit.requireSignatures"]));
+    }
+
+    #[test]
+    fn a_disk_size_is_checked_when_set() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = env(&[
+            ("SMOLBENTO_CONFIG_DIR", dir.path().to_str().unwrap()),
+            ("SMOLBENTO_CACHE_DIR", "/k"),
+            ("SMOLBENTO_DATA_DIR", "/d"),
+        ]);
+        let mut s = Settings::load(&Paths::from_env(&e).unwrap(), e).0;
+        assert!(s.set("sandbox.disk.dockerVolume", "lots").is_err());
+        s.set("sandbox.disk.dockerVolume", "30g").unwrap();
+        s.set("sandbox.disk.dockerVolume", "").unwrap();
     }
 
     /// Two `settings set` runs at once, each with the settings it loaded: neither change is lost.

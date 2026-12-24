@@ -260,7 +260,13 @@ fn config_check<R: Runner>(ctx: &Ctx<R>) -> (bool, String) {
     let path = ctx.paths.config_file();
     match &ctx.config_error {
         Some(err) => (false, format!("config {}: {err}", path.display())),
-        None => (true, format!("config {}", path.display())),
+        None => match ctx.settings.unknown() {
+            keys if keys.is_empty() => (true, format!("config {}", path.display())),
+            keys => {
+                let (path, keys) = (path.display(), keys.join(", "));
+                (false, format!("config {path}: unknown settings: {keys}"))
+            }
+        },
     }
 }
 
