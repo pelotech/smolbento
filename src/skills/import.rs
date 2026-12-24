@@ -27,6 +27,8 @@ pub enum Event {
         dir: PathBuf,
     },
     Loose(String),
+    /// A directory whose name can't be a skill's.
+    BadName(String),
     /// A source directory that exists, before its entries.
     Found(PathBuf),
     Missing(PathBuf),
@@ -50,7 +52,7 @@ pub fn scan(home: &Path) -> Vec<Event> {
             if !e.path().is_dir() {
                 events.push(Event::Loose(name));
             } else if !valid_name(&name) {
-                continue;
+                events.push(Event::BadName(name));
             } else if !seen.insert(name.clone()) {
                 events.push(Event::Duplicate {
                     name,

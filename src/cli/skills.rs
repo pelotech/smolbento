@@ -162,6 +162,10 @@ fn import<R: Runner>(ctx: &Ctx<R>, store: &Store, a: &SkillsImportArgs) -> Resul
                 dir.display()
             ),
             Event::Loose(n) => crate::warning!("skipping {n:?}: not a directory"),
+            Event::BadName(n) => crate::warning!(
+                "skipping {n:?}: a skill's name is letters, digits, '.', '_' and '-', and starts \
+                 with a letter or digit"
+            ),
             Event::Found(d) => writeln!(&ctx.out, "Skills directory found at {}:", d.display())?,
             // As sbx: only with -v, on stdout, where the directory comes in the scan.
             Event::Missing(d) if a.verbose => writeln!(
@@ -734,11 +738,13 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(home.path().join(".claude/skills/a")).unwrap();
         std::fs::write(home.path().join(".claude/skills/x.txt"), "").unwrap();
+        std::fs::create_dir(home.path().join(".claude/skills/y z")).unwrap();
         let ev = scan(home.path());
         assert!(matches!(&ev[0], Event::Missing(p) if p.ends_with(".agents/skills")));
         assert!(matches!(&ev[1], Event::Found(p) if p.ends_with(".claude/skills")));
         assert!(matches!(&ev[2], Event::Pick { name, .. } if name == "a"));
         assert!(matches!(&ev[3], Event::Loose(n) if n == "x.txt"));
-        assert_eq!(ev.len(), 8); // 5 missing sources + found + pick + loose
+        assert!(matches!(&ev[4], Event::BadName(n) if n == "y z"));
+        assert_eq!(ev.len(), 9); // 5 missing sources + found + pick + loose + bad name
     }
 }
