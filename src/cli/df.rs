@@ -7,7 +7,7 @@ use std::io::Write;
 
 use super::args::DfArgs;
 use super::{Ctx, table};
-use crate::sandbox;
+use crate::sandbox::{self, Sandbox, name};
 use crate::smolvm::Runner;
 use crate::templates::Store;
 use crate::util::{disk_usage, human_bytes};
@@ -41,22 +41,26 @@ pub fn run<R: Runner>(ctx: &Ctx<R>, a: &DfArgs) -> Result<i32> {
             .map(|e| e.size)
             .sum(),
     };
-    let mut size = 0;
-    let mut reclaimable = 0;
-    for s in &sandboxes {
-        let used = disk_usage(&ctx.vm.data_dir(&s.machine)?);
-        size += used;
-        if !s.is_running() {
-            reclaimable += used;
+    let row = |kind, machines: &[&Sandbox]| -> Result<Summary> {
+        let mut row = Summary {
+            kind,
+            total_count: Some(machines.len()),
+            active: Some(machines.iter().filter(|s| s.is_running()).count()),
+            size: 0,
+            reclaimable: 0,
+        };
+        for s in machines {
+            let used = disk_usage(&ctx.vm.data_dir(&s.machine)?);
+            row.size += used;
+            if !s.is_running() {
+                row.reclaimable += used;
+            }
         }
-    }
-    let containers = Summary {
-        kind: "Containers",
-        total_count: Some(sandboxes.len()),
-        active: Some(sandboxes.iter().filter(|s| s.is_running()).count()),
-        size,
-        reclaimable,
+        Ok(row)
     };
+    let (builders, users): (Vec<&Sandbox>, Vec<_>) =
+        (sandboxes.iter()).partition(|s| name::is_internal(s.name()));
+    let containers = row("Containers", &users)?;
     let kits = Summary {
         kind: "Kit Registry Cache",
         total_count: None,
@@ -64,7 +68,11 @@ pub fn run<R: Runner>(ctx: &Ctx<R>, a: &DfArgs) -> Result<i32> {
         size: disk_usage(&ctx.paths.kit_cache()),
         reclaimable: 0,
     };
-    let summaries = [images, containers, kits];
+    let mut summaries = vec![images, containers, kits];
+    // sbx has no such row, so it shows only when there is one.
+    if !builders.is_empty() {
+        summaries.push(row("Kit Builder", &builders)?);
+    }
     let mut out = &ctx.out;
     if let Some(text) = a
         .output
@@ -108,7 +116,12 @@ mod tests {
             d
         };
         let (up, down) = (disks("up", 8192), disks("down", 16384));
-        t.sandboxes(&[("a1", "running", &[]), ("a2", "stopped", &[])]);
+        let builder = disks("builder", 4096);
+        t.sandboxes(&[
+            ("a1", "running", &[]),
+            ("a2", "stopped", &[]),
+            ("_builder", "stopped", &[]),
+        ]);
         let fake = t.runner();
         fake.ok(
             &["machine", "data-dir", "--name", "sbx-a1"],
@@ -117,6 +130,10 @@ mod tests {
         fake.ok(
             &["machine", "data-dir", "--name", "sbx-a2"],
             &format!("{}\n", down.display()),
+        );
+        fake.ok(
+            &["machine", "data-dir", "--name", "sbx-_builder"],
+            &format!("{}\n", builder.display()),
         );
         t.sbt(&["df", "--json"]).unwrap();
         let v: serde_json::Value = serde_json::from_str(&t.stdout()).unwrap();
@@ -139,6 +156,10 @@ mod tests {
         );
         assert_eq!(rows[2]["type"], "Kit Registry Cache");
         assert!(rows[2]["total_count"].is_null());
+        assert_eq!(
+            (&rows[3]["type"], &rows[3]["total_count"]),
+            (&"Kit Builder".into(), &1.into())
+        );
         t.sbt(&["df"]).unwrap();
         let out = t.stdout();
         assert!(out.starts_with("TYPE"), "{out}");
