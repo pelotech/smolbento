@@ -519,6 +519,7 @@ fn source_fields(prefix: &str, s: &SecretDecl) -> Vec<(String, String)> {
 /// The environment's files that a writable mounted workspace holds: sbx mounts them read-only
 /// unless `writableEnvFiles`, and smolvm can't mount a single file, so starts make them read-only
 /// in the guest instead. A cloned workspace is a copy, and a read-only one is read-only already.
+/// Compares real paths, as the guest has them: either may be given through a symlink.
 fn files_in_mounted_workspaces(loaded: &Loaded, clone: bool) -> Vec<String> {
     let f = &loaded.file;
     let primary = workspace(f).filter(|_| !clone).map(|(p, _)| (p, None));
@@ -532,12 +533,14 @@ fn files_in_mounted_workspaces(loaded: &Loaded, clone: bool) -> Vec<String> {
                 .map(|w| (w.path.as_str(), w.target.as_deref())),
         )
         .collect();
+    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
     loaded
         .files
         .iter()
+        .map(|file| real(file))
         .filter_map(|file| {
             writable.iter().find_map(|(host, target)| {
-                let rel = file.strip_prefix(host).ok()?;
+                let rel = file.strip_prefix(real(Path::new(host))).ok()?;
                 Some(match target {
                     Some(t) => Path::new(t).join(rel).display().to_string(),
                     None => file.display().to_string(),
@@ -1015,15 +1018,26 @@ mod tests {
     #[test]
     fn env_files_in_a_writable_workspace_are_kept_read_only() {
         let t = T::new();
-        let file = t.dir.path().join("proj/sbxenv.yaml").display().to_string();
+        let real = t.dir.path().canonicalize().unwrap();
+        let file = real.join("proj/sbxenv.yaml").display().to_string();
         let spec = |extra: &str| {
             t.spec(&format!("{HEAD}agent: claude\nworkspace: .\n{extra}"))
                 .unwrap()
                 .opts
         };
         let o = spec("");
-        assert_eq!(o.read_only_files, [file]);
+        assert_eq!(o.read_only_files, [file.as_str()]);
         assert!(!o.no_fuse);
+        // The workspace given through a symlink holds the same file.
+        let link = t.dir.path().join("link");
+        std::os::unix::fs::symlink(t.dir.path().join("proj"), &link).unwrap();
+        let linked = t
+            .spec(&format!(
+                "{HEAD}agent: claude\nworkspace: {}\n",
+                link.display()
+            ))
+            .unwrap();
+        assert_eq!(linked.opts.read_only_files, [file]);
         assert!(
             spec("sandboxOptions:\n  writableEnvFiles: true\n")
                 .read_only_files
@@ -1068,7 +1082,10 @@ mod tests {
         // Without clone it's a live mount, so its env file is kept read-only.
         assert_eq!(
             t.spec(&text(false)).unwrap().opts.read_only_files,
-            [t.p("proj/sbxenv.yaml")]
+            [std::fs::canonicalize(t.p("proj/sbxenv.yaml"))
+                .unwrap()
+                .display()
+                .to_string()]
         );
     }
 

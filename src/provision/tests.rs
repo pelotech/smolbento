@@ -539,7 +539,14 @@ fn leftover_install_rule(t: &TestEnv) {
 fn a_start_removes_leftover_install_rules() {
     let t = deny_all_env();
     leftover_install_rule(&t);
-    let m = meta("s1", &[], &[]);
+    let mut m = meta("s1", &[], &[]);
+    m.rec.kits = vec![KitRecord {
+        name: "k".into(),
+        reference: "k".into(),
+        provides: Vec::new(),
+        format: None,
+        args: Default::default(),
+    }];
     let later = format!("{:?}", start_plan(&t.ctx, &m).unwrap().network);
     assert!(
         later.contains("api.example.com") && !later.contains("registry.npmjs.org"),
@@ -547,6 +554,30 @@ fn a_start_removes_leftover_install_rules() {
     );
     let p = Policy::load(&t.ctx.paths).unwrap();
     assert!(p.all_rules().all(|(r, _)| !r.is_kit_install()), "{p:?}");
+}
+
+/// An interrupted `kit add` recorded no kit: the hosts it allowed close, what it denied stays.
+#[test]
+fn a_start_closes_the_hosts_of_a_kit_the_sandbox_lacks() {
+    let t = deny_all_env();
+    leftover_install_rule(&t);
+    let mut policy = Policy::load(&t.ctx.paths).unwrap();
+    for (decision, host, via) in [
+        (Decision::Deny, "bad.example.com", "kit:k"),
+        (Decision::Allow, "mine.example.com", "local"),
+    ] {
+        policy
+            .add_rule(Some("s1"), decision, host, via, None, None)
+            .unwrap();
+    }
+    policy.save(&t.ctx.paths).unwrap();
+    start_plan(&t.ctx, &meta("s1", &[], &[])).unwrap();
+    let p = Policy::load(&t.ctx.paths).unwrap();
+    let left: Vec<_> = (p.rules_for(Some("s1")))
+        .filter(|(_, s)| s.is_some())
+        .flat_map(|(r, _)| r.resources.clone())
+        .collect();
+    assert_eq!(left, ["bad.example.com", "mine.example.com"]);
 }
 
 #[test]

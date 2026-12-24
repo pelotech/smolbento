@@ -101,6 +101,11 @@ impl Rule {
         self.source() == "kit"
     }
 
+    /// The kit whose runtime rule this is.
+    pub fn runtime_kit(&self) -> Option<&str> {
+        self.created_via.strip_prefix(KIT_VIA)
+    }
+
     /// An install-phase kit rule.
     pub fn is_kit_install(&self) -> bool {
         self.created_via.starts_with(KIT_INSTALL_VIA)

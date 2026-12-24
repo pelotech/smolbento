@@ -1072,6 +1072,22 @@ fn a_set_refreshes_the_sandboxes_that_use_that_entry() {
     );
 }
 
+/// Sandboxes of another setup share the smolvm home, and have their own secrets.
+#[test]
+fn a_secret_stays_out_of_another_setups_sandboxes() {
+    let mut t = test_env(&[]);
+    let theirs: &[(&str, &str)] = &[
+        ("sbx.secrets", "github"),
+        ("sbx.credential-env", "GH_TOKEN"),
+        ("sbx.setup", "other"),
+    ];
+    running(&t, &[("theirs", theirs)]);
+    t.sbt(&["secret", "set", "github", "-t", "tok"]).unwrap();
+    t.sbt(&["secret", "rm", "github", "-f"]).unwrap();
+    assert!(!t.stdout().contains("theirs"), "{}", t.stdout());
+    assert!(t.calls_of("machine credentials").is_empty());
+}
+
 /// A --command (or --ref) source may prompt or be slow: one set reads it once, however many
 /// running sandboxes get it.
 #[test]

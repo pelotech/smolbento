@@ -144,7 +144,8 @@ bindings:
   Vulkan over virtio-gpu; on Linux the host needs a `/dev/dri` render node), as `create --gpu` does. Secret service names must be ones `bento
   secret set` knows.
 - Environment files inside a writable mounted workspace are made read-only at each start, unless
-  `writableEnvFiles: true`.
+  `writableEnvFiles: true`. If that fails (the image has neither `mount` nor Perl), the sandbox
+  doesn't start.
 
 Limits: fields smolbento doesn't support yet exit 2 and name the field. Which fields, and how the
 others differ from sbx: [sbx compatibility](sbx-compatibility.md#environment-files).

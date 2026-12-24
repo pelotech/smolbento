@@ -443,6 +443,13 @@ fn restore<R: Runner>(ctx: &Ctx<R>, account: &str, previous: Option<&str>) {
     };
 }
 
+/// This setup's sandboxes: another one sharing the smolvm home has its own secrets.
+fn setup_sandboxes<R: Runner>(ctx: &Ctx<R>) -> Result<Vec<sandbox::Sandbox>> {
+    let mut all = sandbox::list(&ctx.vm)?;
+    all.retain(|s| s.in_setup(&ctx.paths));
+    Ok(all)
+}
+
 /// Which sandboxes have the new value now and which get it on their next start. A running sandbox
 /// bound to the service is handed the value at once; one in scope without it gets it bound.
 fn explain_impact<R: Runner>(
@@ -451,7 +458,7 @@ fn explain_impact<R: Runner>(
     service: &str,
     scope: Option<&str>,
 ) -> Result<()> {
-    let Ok(sandboxes) = sandbox::list(&ctx.vm) else {
+    let Ok(sandboxes) = setup_sandboxes(ctx) else {
         return Ok(());
     };
     let svc = file.service(service);
@@ -938,7 +945,7 @@ fn revoke<R: Runner>(
     after: &SecretsFile,
     services: &[String],
 ) -> Vec<String> {
-    let Ok(sandboxes) = sandbox::list(&ctx.vm) else {
+    let Ok(sandboxes) = setup_sandboxes(ctx) else {
         return Vec::new();
     };
     let services: Vec<(&String, Service)> = services
@@ -1043,7 +1050,7 @@ fn restart_for_logins<'a, R: Runner>(
             None => r.all_sandboxes,
         })
     };
-    let Ok(sandboxes) = sandbox::list(&ctx.vm) else {
+    let Ok(sandboxes) = setup_sandboxes(ctx) else {
         return;
     };
     for sb in sandboxes

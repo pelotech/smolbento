@@ -117,7 +117,7 @@ pub(crate) fn env_files_create_exec_and_remove() {
     let dir = e.dir.path().join("envs");
     std::fs::create_dir_all(dir.join("ws")).unwrap();
     let base = dir.join("base.yaml");
-    let local = dir.join("local.yaml");
+    let local = dir.join("ws/local.yaml");
     std::fs::write(
         &base,
         format!(
@@ -179,6 +179,9 @@ pub(crate) fn env_files_create_exec_and_remove() {
     ]);
     let ws = dir.join("ws").canonicalize().unwrap();
     assert_eq!(out, format!("hi 1\n{}\n", ws.display()));
+    // It can hold commands for the host, so the agent can't edit the one in its workspace.
+    let write = e.sbt(&["exec", &e.name, "sh", "-c", "echo '#' >> local.yaml"]);
+    assert!(!write.status.success(), "{write:?}");
 
     let secrets = e.ok(&["secret", "ls"]);
     assert!(

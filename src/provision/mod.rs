@@ -21,7 +21,8 @@ use crate::host_service::Kind;
 use crate::kits::apply::apply;
 use crate::kits::host_mount;
 use crate::kits::resolve::Plan;
-use crate::policy::{Mode, Policy, compile};
+use crate::policy::{Decision, Mode, Policy, Rule, compile};
+use crate::sandbox::labels::KitRecord;
 use crate::sandbox::{self, CloneStep, CreateRequest, Meta, Sandbox, StartPlan, name};
 use crate::secrets::{SecretsFile, resolve::start_env};
 use crate::smolvm::{Credential, NetworkSpec, Runner};
@@ -82,7 +83,7 @@ fn plan_for<R: Runner>(ctx: &Ctx<R>, meta: &Meta, install: bool) -> Result<Start
     // Before the network is compiled, and before the guest runs: the egress process reads the
     // policy on its next connection.
     if !install {
-        drop_stale_install_rules(ctx, sandbox)?;
+        drop_stale_kit_rules(ctx, sandbox, &meta.rec.kits)?;
     }
     // Like create (and sbx after `policy reset`), a start needs a chosen policy.
     let policy = ensure_policy(ctx)?;
@@ -864,10 +865,10 @@ pub fn create_with<R: Runner>(
             );
         }
     }
-    // The name has no machine, so install-phase rules under it are an interrupted create's:
+    // The name has no machine, so kit rules under it are an interrupted create's:
     // `rm` can't reach them, so they go before this create adds its own.
     if prepared.is_none() {
-        drop_stale_install_rules(ctx, &req.name)?;
+        drop_stale_kit_rules(ctx, &req.name, &[])?;
     }
     let mut added: Vec<String> = prepared
         .as_ref()
@@ -982,13 +983,17 @@ pub fn create_with<R: Runner>(
     result
 }
 
-/// Removes the install-phase kit rules of `name` that an interrupted create or `kit add` left in
-/// the policy.
-fn drop_stale_install_rules<R: Runner>(ctx: &Ctx<R>, name: &str) -> Result<()> {
+/// Removes the kit rules of `name` that an interrupted create or `kit add` left in the policy:
+/// install-phase ones, and those allowing hosts for a kit that isn't in `kits`, its recorded ones.
+fn drop_stale_kit_rules<R: Runner>(ctx: &Ctx<R>, name: &str, kits: &[KitRecord]) -> Result<()> {
+    let unrecorded = |r: &Rule| {
+        r.decision == Decision::Allow
+            && (r.runtime_kit()).is_some_and(|kit| !kits.iter().any(|k| k.name == kit))
+    };
     Policy::update(&ctx.paths, |policy| {
         let stale: Vec<String> = policy
             .rules_for(Some(name))
-            .filter(|(r, s)| s.is_some() && r.is_kit_install())
+            .filter(|(r, s)| s.is_some() && (r.is_kit_install() || unrecorded(r)))
             .map(|(r, _)| r.id.clone())
             .collect();
         policy.remove_rules_by_ids(name, &stale);

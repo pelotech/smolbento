@@ -186,9 +186,10 @@ kits you trust.
   lists them. Deny rules always win, so a sandbox deny rule blocks a host a kit allows.
 - Install-only rules apply while they're in the policy: from create (or `kit add`) through the
   install steps, then go, before the workload's entrypoint starts. `policy ls` lists them only then.
-  A start removes any an interrupted create or `kit add` left, and `bento rm` or the next create of
-  that name removes an interrupted create's. A CIDR deny made during install stays for the sandbox's
-  life, because smolvm takes CIDR denies only at create.
+  A start removes any an interrupted create or `kit add` left, with the allow rules of a kit the
+  sandbox doesn't have, and `bento rm` or the next create of that name removes an interrupted
+  create's. A CIDR deny made during install stays for the sandbox's life, because smolvm takes CIDR
+  denies only at create.
 - `kit add` asks before opening new network access on an existing sandbox
   ([Adding a kit](kits.md#adding-a-kit-to-a-sandbox)).
 - Kit credentials are your secrets as placeholders. A value goes only to the hosts the kit names,
