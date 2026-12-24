@@ -9,7 +9,10 @@ use crate::secrets::{SecretsFile, resolve::start_env};
 use crate::smolvm::{Credential, Runner};
 use anyhow::{Context, Result, bail};
 use egress_front::{Decision, Flow, InterceptorConfig, StaticResolver, activated_listener, serve};
+use std::io::Write;
+use std::os::fd::AsFd;
 use std::sync::Arc;
+use std::time::Duration;
 
 /// macOS's per-process cap (`OPEN_MAX`); setrlimit refuses a soft limit above it.
 const FD_CAP: u64 = 10240;
@@ -48,12 +51,37 @@ fn raise_fd_limit() {
     }
 }
 
+/// The size past which the log is emptied: a guest causes most lines, and never has to stop.
+const LOG_MAX: u64 = 10 * 1024 * 1024;
+
+/// Empties `log`, open for appending, when it's over `LOG_MAX`.
+fn cap_log(log: &std::fs::File) -> std::io::Result<()> {
+    let m = log.metadata()?;
+    if m.is_file() && m.len() > LOG_MAX {
+        log.set_len(0)?;
+        writeln!(&*log, "egress: emptied this log, it was over 10 MiB")?;
+    }
+    Ok(())
+}
+
+/// Keeps the unit's log, this process's stderr, near `LOG_MAX` while it runs.
+fn keep_log_small() -> Result<()> {
+    let log = std::fs::File::from(std::io::stderr().as_fd().try_clone_to_owned()?);
+    std::thread::spawn(move || {
+        while cap_log(&log).is_ok() {
+            std::thread::sleep(Duration::from_secs(5));
+        }
+    });
+    Ok(())
+}
+
 /// Serves the unit's activated listener until the process is stopped.
 pub fn run<R: Runner>(ctx: &Ctx<R>, name: &str) -> Result<()> {
     raise_fd_limit();
     let Some(listener) = activated_listener()? else {
         bail!("_serve egress runs only under its unit");
     };
+    keep_log_small()?;
     let sb = sandbox::get(&ctx.vm, name)?;
     let Some(label) = sb.meta.egress.as_ref() else {
         bail!("sandbox '{name}' has no sbx.egress label");
@@ -177,6 +205,27 @@ fn decode_token(hex: &str) -> Result<[u8; 32]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_log_over_the_limit_is_emptied_and_appended_to() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("egress.log");
+        let open = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .clone();
+        let log = open.open(&path).unwrap();
+        writeln!(&log, "deny a:1").unwrap();
+        cap_log(&log).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "deny a:1\n");
+        log.set_len(LOG_MAX + 1).unwrap();
+        cap_log(&log).unwrap();
+        writeln!(&log, "deny b:1").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "egress: emptied this log, it was over 10 MiB\ndeny b:1\n"
+        );
+    }
 
     #[test]
     fn the_soft_fd_limit_rises_to_the_hard_limit_or_the_cap() {

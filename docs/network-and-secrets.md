@@ -251,7 +251,8 @@ until the install hooks are done, or until the next start removes ones an interr
 
 The egress process logs to `<data>/egress/<name>/egress.log`: startup errors, a secret that failed
 to resolve (by name, never value), and each denied connection with its reason (`deny
-gist.github.com:443: …`). `bento rm` removes the log with the sandbox.
+gist.github.com:443: …`). It is emptied when it passes 10 MiB. `bento rm` removes the log with the
+sandbox.
 
 A fork of a hosted sandbox gets its own egress process on its own port, with a copy of its parent's
 CA and token: the copied guest already trusts that CA and holds those placeholders. It keeps the
