@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail};
 use super::{CpArgs, Ctx, ExecArgs};
 use crate::bridge;
 use crate::provision;
-use crate::sandbox::{self, name, options};
+use crate::sandbox::{self, name, options, session};
 use crate::smolvm::{ExecSpec, Runner};
 
 #[tracing::instrument(name = "bento_exec", skip_all)]
@@ -19,6 +19,8 @@ pub fn exec<R: Runner>(ctx: &mut Ctx<R>, a: &ExecArgs) -> Result<i32> {
         "is not supported",
     )?;
     let mut sb = sandbox::get(&ctx.vm, &a.sandbox)?;
+    // So a `run` that ends meanwhile doesn't stop or remove the sandbox under this command.
+    let _session = session::Session::register(&ctx.paths.sessions(), sb.name())?;
     provision::ensure_running(ctx, &mut sb)?;
     let user = if f.privileged {
         "root".to_string()
@@ -475,6 +477,25 @@ mod tests {
         t.sbt(&["exec", &name, "true"]).unwrap();
         assert_eq!(*seen.borrow(), vec![true, false, false]);
         assert!(!crate::bridge::host_socket(&name).exists());
+    }
+
+    #[test]
+    fn every_exec_counts_as_a_session_until_it_ends() {
+        let mut t = test_env(&[]);
+        let sessions = t.ctx.paths.sessions();
+        let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let (s, dir) = (seen.clone(), sessions.clone());
+        t.running_proj().during_interactive(move || {
+            s.borrow_mut()
+                .push(crate::sandbox::session::live_sessions(&dir, "claude-proj"))
+        });
+        t.sbt(&["exec", "-it", "claude-proj", "sh"]).unwrap();
+        t.sbt(&["exec", "claude-proj", "true"]).unwrap();
+        assert_eq!(*seen.borrow(), vec![1, 1]);
+        assert_eq!(
+            crate::sandbox::session::live_sessions(&sessions, "claude-proj"),
+            0
+        );
     }
 
     #[test]

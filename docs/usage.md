@@ -15,7 +15,8 @@ bento run claude
 `<agent>-<directory name>` (here `claude-myrepo`), so the same agent in the same directory
 reattaches. It exits with the agent's exit status.
 
-When the last attached session exits, the sandbox stops. Its disk is kept, so the next `run`
+When `run` exits, the sandbox stops, unless another `run`, an `exec` or an SSH connection still uses
+it; it then runs until a later `run` exits or you stop it. Its disk is kept, so the next `run`
 resumes where the agent left off. `create` makes a sandbox that runs until you stop it.
 
 | Form | Effect |
@@ -25,7 +26,7 @@ resumes where the agent left off. `create` makes a sandbox that runs until you s
 | `bento run --name claude-myrepo` | Reattach by name |
 | `bento run --name review claude .` | A second sandbox on the same directory |
 | `bento run -d claude` | Start and leave running; prints the name |
-| `bento run --rm claude` | Delete on exit (kept, with a warning, while another session is attached) |
+| `bento run --rm claude` | Delete on exit (kept, with a warning, while another `run`, an `exec` or an SSH connection uses it) |
 | `bento run claude -- -c` | Pass arguments to the agent |
 
 Two directories with the same name (`work/infrastructure` and `oss/infrastructure`) would
