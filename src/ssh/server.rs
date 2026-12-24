@@ -132,9 +132,11 @@ struct Running {
 }
 
 /// How many chunks of a channel's input may wait for its process to read them (SSH packets are
-/// at most 32 KiB, so up to 8 MiB). Past it the process isn't reading, and waiting for it would
-/// hold every channel of the connection.
-const STDIN_BACKLOG: usize = 256;
+/// at most 32 KiB, so up to 1 GiB). Past it the process is ended: waiting for it would hold every
+/// channel of the connection.
+/// shortcut: an upload over 1 GiB ahead of its reader is cut off, until russh lets a server hold
+/// back a channel's window (it refills it before `data` is called).
+const STDIN_BACKLOG: usize = 32 * 1024;
 
 /// A writer thread feeding `w` from the returned channel, which holds up to `STDIN_BACKLOG`
 /// chunks.
@@ -490,6 +492,7 @@ impl Handler for Conn {
             && let Some(stdin) = &r.stdin
             && stdin.try_send(data.to_vec()).is_err()
         {
+            eprintln!("bento: ended the command in the sandbox: it isn't reading its input");
             r.stdin = None;
             r.ctl.kill();
         }
@@ -552,7 +555,7 @@ mod tests {
     fn stdin_refuses_instead_of_waiting_once_its_backlog_is_full() {
         let (reader, writer) = std::io::pipe().unwrap();
         let tx = stdin_writer(Box::new(writer));
-        let chunk = vec![b'x'; 16 * 1024];
+        let chunk = vec![b'x'; 64];
         let mut accepted = 0;
         while tx.try_send(chunk.clone()).is_ok() {
             accepted += 1;

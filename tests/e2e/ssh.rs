@@ -57,6 +57,24 @@ pub(crate) fn ssh_runs_commands_shells_forwards_and_starts_the_sandbox() {
     assert_eq!(err_text(&out), "to-err\n");
 
     // A pty: `tty` succeeds, and the size is the one the client sent.
+    // An upload to a command that's slow to read it arrives whole.
+    let big = e.dir.path().join("big");
+    std::fs::File::create(&big)
+        .unwrap()
+        .set_len(24 << 20)
+        .unwrap();
+    let out = e
+        .env(
+            Command::new("ssh")
+                .arg("-F")
+                .arg(&config)
+                .args([&host, "sleep 2; wc -c"]),
+        )
+        .stdin(std::fs::File::open(&big).unwrap())
+        .output()
+        .unwrap();
+    assert_eq!(out_text(&out).trim(), "25165824", "{}", err_text(&out));
+
     let out = ssh(&e, &config, &["-tt", &host, "tty; stty size"]);
     let text = out_text(&out);
     assert!(out.status.success(), "{text}\n{}", err_text(&out));
