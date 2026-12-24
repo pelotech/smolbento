@@ -440,21 +440,37 @@ where
 /// dropped. Not reentrant: taking it again while holding it hangs. On a sibling `<path>.lock`:
 /// `write_atomic` replaces `path` itself, so a lock on it would be on the old file.
 pub fn lock(path: &Path) -> Result<fs::File> {
+    let f = lock_file(path)?;
+    f.lock()
+        .with_context(|| format!("locking {}", path.display()))?;
+    Ok(f)
+}
+
+/// `lock` without waiting: `None` while someone else holds it.
+pub fn try_lock(path: &Path) -> Result<Option<fs::File>> {
+    let f = lock_file(path)?;
+    match f.try_lock() {
+        Ok(()) => Ok(Some(f)),
+        Err(fs::TryLockError::WouldBlock) => Ok(None),
+        Err(fs::TryLockError::Error(e)) => {
+            Err(e).with_context(|| format!("locking {}", path.display()))
+        }
+    }
+}
+
+fn lock_file(path: &Path) -> Result<fs::File> {
     let mut name = path.as_os_str().to_owned();
     name.push(".lock");
     let lock = PathBuf::from(name);
     if let Some(dir) = lock.parent() {
         fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
-    let f = fs::OpenOptions::new()
+    fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
         .open(&lock)
-        .with_context(|| format!("opening {}", lock.display()))?;
-    f.lock()
-        .with_context(|| format!("locking {}", lock.display()))?;
-    Ok(f)
+        .with_context(|| format!("opening {}", lock.display()))
 }
 
 /// What `write_atomic` does when `path` is a symlink.

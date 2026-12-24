@@ -557,6 +557,7 @@ pub(crate) fn resolve_clone(req: &mut CreateRequest, opts: &SandboxOpts) -> Resu
             .context("--clone needs a workspace path, e.g. `bento create --clone claude .`")?;
         let primary_path = primary.path.clone();
         let source = clone::source(&primary_path)?;
+        clone::check_own_objects(&source)?;
         // Every writable extra that is a repo's top folder is cloned too; anything else stays a
         // mount, as given.
         let mut seen = vec![(primary_path, source.git_dir.clone())];
@@ -572,6 +573,7 @@ pub(crate) fn resolve_clone(req: &mut CreateRequest, opts: &SandboxOpts) -> Resu
                     w.path.display()
                 );
             }
+            clone::check_own_objects(&c)?;
             seen.push((w.path.clone(), c.git_dir.clone()));
             extra.push((c, w.guest()));
         }

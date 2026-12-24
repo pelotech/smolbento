@@ -2134,3 +2134,19 @@ fn create_gpu_asks_smolvm_for_one() {
     let line = t.create_line();
     assert!(line.contains(" --gpu"), "{line}");
 }
+
+#[test]
+fn rm_says_that_a_clones_commits_go_too() {
+    for (labels, lost) in [
+        (&[][..], false),
+        (
+            &[("sbx.clone", "/w/r"), ("sbx.workspaces", r#"["/w/r"]"#)][..],
+            true,
+        ),
+    ] {
+        let t = test_env(&[]);
+        t.sandbox("a1", "stopped", labels);
+        let sb = crate::sandbox::find(&t.ctx.vm, "a1").unwrap().unwrap();
+        assert_eq!(super::clone_note(&[&sb]).contains("are lost"), lost);
+    }
+}

@@ -49,11 +49,8 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, sandbox: &str, path: Option<&str>) -> Re
     // Our own session must not keep the sandbox running.
     drop(live);
     // Re-stop a sandbox this command started even when the exec failed.
-    if was_stopped
-        && session::idle(&sessions, sb.name())
-        && let Err(e) = ctx.vm.stop(&sb.machine)
-    {
-        crate::warning!("stopping sandbox {}: {e:#}", sb.name());
+    if was_stopped {
+        provision::stop_idle(ctx, &sb);
     }
     code
 }

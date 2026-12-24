@@ -100,6 +100,21 @@ fn source_with(program: &str, path: &Path) -> Result<CloneSource> {
     }
 }
 
+/// Refuses a repo that borrows objects from another one (`git clone --shared` or `--reference`):
+/// the sandbox sees only this one, so its clone would fail after the start.
+pub fn check_own_objects(source: &CloneSource) -> Result<()> {
+    let borrows = Path::new(&source.git_dir).join("objects/info/alternates");
+    if std::fs::read(&borrows).is_ok_and(|b| !b.trim_ascii().is_empty()) {
+        bail!(
+            "--clone: {} borrows objects from another repository, which the sandbox can't see\n  \
+             try: git repack -a -d, then delete {}",
+            Path::new(&source.top).display(),
+            borrows.display()
+        );
+    }
+    Ok(())
+}
+
 /// What a linked worktree has checked out. The clone repeats it, as the source's HEAD is the main
 /// worktree's.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -338,6 +353,17 @@ mod tests {
                 git_dir: root.join(".git")
             }
         );
+    }
+
+    #[test]
+    fn a_repo_that_borrows_objects_is_refused() {
+        let (_keep, repo) = temp_repo();
+        check_own_objects(&source(&repo).unwrap()).unwrap();
+        let shared = repo.parent().unwrap().join("shared");
+        let (from, to) = (repo.display().to_string(), shared.display().to_string());
+        git(&repo, &["clone", "-q", "--shared", &from, &to]);
+        let e = check_own_objects(&source(&shared).unwrap()).unwrap_err();
+        assert!(e.to_string().contains("git repack -a -d"), "{e}");
     }
 
     #[test]

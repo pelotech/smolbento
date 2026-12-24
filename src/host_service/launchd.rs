@@ -112,14 +112,16 @@ impl Control for Launchctl {
     fn load(&self, unit: &UnitPaths) -> Result<()> {
         // Replaces a loaded one (its files changed); not loaded yet is an error to ignore.
         self.unload(unit);
-        run(
-            "launchctl",
-            &[
-                "bootstrap",
-                &self.domain(),
-                &unit.files[0].display().to_string(),
-            ],
-        )
+        let file = unit.files[0].display().to_string();
+        let bootstrap = || run("launchctl", &["bootstrap", &self.domain(), &file]);
+        // It fails while the unloaded one still ends, or when another command loaded it meanwhile.
+        bootstrap().or_else(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            if self.loaded(unit) {
+                return Ok(());
+            }
+            bootstrap()
+        })
     }
 
     fn loaded(&self, unit: &UnitPaths) -> bool {

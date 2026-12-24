@@ -119,12 +119,12 @@ pub fn start<R: Runner>(ctx: &mut Ctx<R>, names: &[String]) -> Result<i32> {
     for n in names {
         let mut sb = sandbox::get(&ctx.vm, n)?;
         sb.check_finished()?;
-        provision::refresh_services(ctx, &sb);
         let _lock = if sb.is_running() {
             None
         } else {
             Some(provision::lock_start(ctx, &mut sb)?)
         };
+        provision::refresh_services(ctx, &sb);
         if sb.is_running() {
             writeln!(&ctx.out, "{n} is already running")?;
             continue;
@@ -241,7 +241,7 @@ pub(crate) fn stop_sandbox<R: Runner>(ctx: &Ctx<R>, sb: &Sandbox) -> Result<()> 
 
 fn stop_quietly<R: Runner>(ctx: &Ctx<R>, sb: &Sandbox) -> Result<()> {
     if sb.is_running() {
-        ctx.vm.stop(&sb.machine)?;
+        provision::stop(ctx, sb)?;
     }
     session::clear(&ctx.paths.sessions(), sb.name());
     Ok(())
@@ -288,6 +288,15 @@ pub(crate) fn remove<R: Runner>(ctx: &Ctx<R>, sb: &Sandbox, forget_secrets: bool
     delete_sandbox(ctx, sb, forget_secrets)?;
     writeln!(&ctx.out, "Removed sandbox {}", sb.name())?;
     Ok(())
+}
+
+/// What a removal question adds for clones: their commits, and the fetched `sandbox-<name>/`
+/// branches, go with them.
+fn clone_note(targets: &[&Sandbox]) -> &'static str {
+    if (targets.iter()).all(|sb| sb.meta.cloned_repos().is_empty()) {
+        return "";
+    }
+    " Commits made in a clone are lost, unless a branch of your own has them."
 }
 
 /// `targets` with forks before parents, so smolvm never refuses a parent for its live forks.
@@ -348,7 +357,8 @@ pub fn rm<R: Runner>(ctx: &mut Ctx<R>, a: &RmArgs) -> Result<i32> {
     for sb in &targets {
         check_no_forks(sb, &all, &names)?;
     }
-    confirm(ctx, &format!("Remove {}?", names.join(", ")), a.force)?;
+    let question = format!("Remove {}?{}", names.join(", "), clone_note(&targets));
+    confirm(ctx, &question, a.force)?;
     let result = forks_first(targets).into_iter().try_for_each(|sb| {
         delete_sandbox(ctx, sb, true)?;
         report.did(ctx, "Removed", sb.name())
@@ -434,7 +444,11 @@ pub fn prune<R: Runner>(ctx: &mut Ctx<R>, a: &PruneArgs) -> Result<i32> {
     if !targets.is_empty() {
         confirm(
             ctx,
-            &format!("Remove {} stopped sandbox(es)?", targets.len()),
+            &format!(
+                "Remove {} stopped sandbox(es)?{}",
+                targets.len(),
+                clone_note(&targets)
+            ),
             a.force,
         )?;
         for sb in &targets {

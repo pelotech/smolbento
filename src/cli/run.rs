@@ -98,9 +98,11 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, a: &RunArgs) -> Result<i32> {
     // cleanup below to do. The agent still ends with the terminal (`interactive` gives it the
     // default handling back).
     let _hangup = crate::smolvm::IgnoreSignals::new(&[libc::SIGHUP]);
+    // Before the start, so a `run` that ends meanwhile doesn't stop the sandbox under this one.
+    let sessions = ctx.paths.sessions();
+    let session = session::Session::register(&sessions, sb.name());
     provision::ensure_running(ctx, &mut sb)?;
 
-    let sessions = ctx.paths.sessions();
     let Some(command) = command else {
         session::mark_detached(&sessions, sb.name())?;
         writeln!(&ctx.out, "{}", sb.name())?;
@@ -109,20 +111,10 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, a: &RunArgs) -> Result<i32> {
 
     // Whatever `attach` returns, the sandbox is cleaned up below: nothing after the start may
     // return early and leave it running, or skip `--rm`.
-    let result = attach(ctx, a, &sb, command);
+    let result = session.and_then(|_session| attach(ctx, a, &sb, command));
 
     // Fetch before `--rm` deletes the sandbox, and while it still runs for `_upload-pack`.
-    if fetch_on_exit(ctx, &sb) {
-        let repos = sb.meta.cloned_repos();
-        for repo in &repos {
-            if repos.len() > 1 {
-                eprintln!("fetching {}", repo.top);
-            }
-            if let Err(e) = clone::fetch(Path::new(&repo.top), sb.name()) {
-                crate::warning!("fetching the agent's commits into {}: {e:#}", repo.top);
-            }
-        }
-    }
+    let fetched = fetch_on_exit(ctx, &sb);
 
     // The agent's exit code is the result; failing to clean up after it only warrants a warning.
     if session::live_sessions(&sessions, sb.name()) > 0 {
@@ -132,15 +124,23 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, a: &RunArgs) -> Result<i32> {
                 sb.name()
             );
         }
-    } else if a.rm {
+    } else if a.rm && fetched {
         if let Err(e) = super::lifecycle::delete_keeping_remote(ctx, &sb, true) {
             crate::warning!("removing sandbox {}: {e:#}", sb.name());
         }
-    } else if !sb.meta.rec.long_running
-        && session::idle(&sessions, sb.name())
-        && let Err(e) = ctx.vm.stop(&sb.machine)
-    {
-        crate::warning!("stopping sandbox {}: {e:#}", sb.name());
+    } else {
+        if a.rm {
+            crate::warning!(
+                "sandbox {} wasn't removed: it has commits your repo may not have\n  try: git fetch \
+                 sandbox-{}, keep what you need on a branch of your own, then bento rm {}",
+                sb.name(),
+                sb.name(),
+                sb.name()
+            );
+        }
+        if !sb.meta.rec.long_running {
+            provision::stop_idle(ctx, &sb);
+        }
     }
     result
 }
@@ -157,7 +157,6 @@ fn session_dir(sb: &Sandbox, workdir: Option<&str>) -> String {
 
 /// Attaches the user to the agent and returns its exit code.
 fn attach<R: Runner>(ctx: &Ctx<R>, a: &RunArgs, sb: &Sandbox, command: Vec<String>) -> Result<i32> {
-    let sessions = ctx.paths.sessions();
     let mut spec = ExecSpec {
         name: sb.machine.clone(),
         user: Some(sb.meta.rec.session_user().into()),
@@ -178,7 +177,6 @@ fn attach<R: Runner>(ctx: &Ctx<R>, a: &RunArgs, sb: &Sandbox, command: Vec<Strin
             .chain(spec.cmd)
             .collect();
     }
-    let _session = session::Session::register(&sessions, sb.name())?;
     // Opens URLs and copies text on the host for the agent while the user is attached.
     let _bridge = bridge::attach(&ctx.env, &ctx.settings, &ctx.smolvm, sb);
     // A runtime `ssh-agent@1` grant: the filtered host agent, while the user is attached.
@@ -305,16 +303,32 @@ fn ignored_options_warning(a: &RunArgs, name: &str) -> Option<String> {
     ))
 }
 
-/// A bad setting value only skips the fetch: the stop or `--rm` and the agent's status still apply.
+/// Fetches the agent's commits into each cloned repo, unless `clone.fetch-on-exit` is off. `false`
+/// when that failed, so `--rm` must not delete the only copy; the agent's status still applies.
 fn fetch_on_exit<R: Runner>(ctx: &Ctx<R>, sb: &Sandbox) -> bool {
-    !sb.meta.cloned_repos().is_empty()
-        && ctx
-            .settings
-            .bool("clone.fetch-on-exit")
-            .unwrap_or_else(|e| {
-                crate::warning!("not fetching the agent's commits: {e:#}");
-                false
-            })
+    let repos = sb.meta.cloned_repos();
+    if repos.is_empty() {
+        return true;
+    }
+    match ctx.settings.bool("clone.fetch-on-exit") {
+        Ok(true) => {}
+        Ok(false) => return true,
+        Err(e) => {
+            crate::warning!("not fetching the agent's commits: {e:#}");
+            return false;
+        }
+    }
+    let mut fetched = true;
+    for repo in &repos {
+        if repos.len() > 1 {
+            eprintln!("fetching {}", repo.top);
+        }
+        if let Err(e) = clone::fetch(Path::new(&repo.top), sb.name()) {
+            crate::warning!("fetching the agent's commits into {}: {e:#}", repo.top);
+            fetched = false;
+        }
+    }
+    fetched
 }
 
 #[cfg(test)]
