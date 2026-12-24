@@ -1,12 +1,12 @@
 //! Registry credentials on the host: mints short-lived pull tokens from a stored login, and picks
 //! the stored login for smolbento's own kit pulls. The login and tokens never reach argv, logs,
-//! errors or URLs; Basic goes in the `Authorization` header only.
+//! errors or URLs; Basic goes in the `Authorization` header only, an identity token in the body.
 
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use oci_client::secrets::RegistryAuth;
-use reqwest::header::WWW_AUTHENTICATE;
+use reqwest::header::{CONTENT_TYPE, WWW_AUTHENTICATE};
 use reqwest::redirect::Policy;
 use reqwest::{StatusCode, Url};
 use serde_json::Value;
@@ -65,14 +65,32 @@ pub(crate) fn mint_for(
     repos: &[String],
     actions: &str,
 ) -> Result<Option<String>> {
-    let mint = mint_async(host, entry, password, repos, actions);
+    let login = RegistryAuth::Basic(username(entry).into(), password.into());
+    let mint = mint_async(host, entry.auth_endpoint.as_deref(), &login, repos, actions);
     crate::util::block_on("registry client", mint)
 }
 
+/// Exchanges a docker login's IDENTITY token for one that allows ACTIONS on REPO. It is no login
+/// by itself: only the registry's token server takes it. Sync, as `mint_for`.
+pub(super) fn exchange(
+    host: &str,
+    identity: String,
+    repo: &str,
+    actions: &str,
+) -> Result<RegistryAuth> {
+    let (login, repos) = (RegistryAuth::Bearer(identity), [repo.to_string()]);
+    let mint = mint_async(host, None, &login, &repos, actions);
+    crate::util::block_on("registry client", mint)?
+        .map(RegistryAuth::Bearer)
+        .with_context(|| format!("registry {host} has no token server for an identity token"))
+}
+
+/// Sends LOGIN to the registry's token server: a Basic login by GET, an identity token (`Bearer`)
+/// as an OAuth2 refresh token by POST.
 async fn mint_async(
     host: &str,
-    entry: &RegistryEntry,
-    password: &str,
+    auth_endpoint: Option<&str>,
+    login: &RegistryAuth,
     repos: &[String],
     actions: &str,
 ) -> Result<Option<String>> {
@@ -109,33 +127,52 @@ async fn mint_async(
         }
         return Ok(None);
     };
-    if !trusted_realm(host, &realm, entry.auth_endpoint.as_deref()) {
+    if !trusted_realm(host, &realm, auth_endpoint) {
         bail!(
             "registry {host} asks for credentials at {realm}; trust it with \
              --registry-auth-endpoint {realm}"
         );
     }
-    let mut url = Url::parse(&realm).with_context(|| format!("registry {host}'s realm"))?;
+    let url = Url::parse(&realm).with_context(|| format!("registry {host}'s realm"))?;
+    let mut ask = url.clone();
+    if let RegistryAuth::Bearer(_) = login {
+        // Built as a query only to encode the form; it is sent as the body.
+        ask.set_query(None);
+    }
     {
-        let mut q = url.query_pairs_mut();
+        let mut q = ask.query_pairs_mut();
         if let Some(s) = &service {
             q.append_pair("service", s);
         }
-        for r in repos {
-            q.append_pair("scope", &format!("repository:{r}:{actions}"));
+        let scopes = repos.iter().map(|r| format!("repository:{r}:{actions}"));
+        if let RegistryAuth::Bearer(identity) = login {
+            q.append_pair("grant_type", "refresh_token")
+                .append_pair("client_id", "smolbento")
+                .append_pair("refresh_token", identity)
+                .append_pair("scope", &scopes.collect::<Vec<_>>().join(" "));
+        } else {
+            for s in scopes {
+                q.append_pair("scope", &s);
+            }
         }
     }
-    // The login goes in the Authorization header only; the URL carries no credential.
-    let res = client
-        .get(url)
-        .basic_auth(username(entry), Some(password))
+    // The login goes in the Authorization header or the body; the URL carries no credential.
+    let req = match login {
+        RegistryAuth::Bearer(_) => client
+            .post(url)
+            .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(ask.query().unwrap_or_default().to_string()),
+        RegistryAuth::Basic(user, password) => client.get(ask).basic_auth(user, Some(password)),
+        RegistryAuth::Anonymous => client.get(ask),
+    };
+    let res = req
         .send()
         .await
         .with_context(|| format!("getting a pull token from {realm}"))?;
     let status = res.status();
     if status != StatusCode::OK {
         // The body is not shown: some servers echo what they were sent.
-        bail!("registry {host} refused the stored login at {realm} (HTTP {status})");
+        bail!("registry {host} refused the login at {realm} (HTTP {status})");
     }
     let body = res
         .bytes()
@@ -363,7 +400,7 @@ mod tests {
     use super::*;
     use crate::secrets::registry_account;
     use crate::secrets::store::MemoryStore;
-    use std::io::{BufRead, BufReader, Write};
+    use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
     use std::sync::mpsc;
 
@@ -549,6 +586,13 @@ mod tests {
                     }
                     req.push_str(&line);
                 }
+                let length = req.to_ascii_lowercase();
+                let length = length
+                    .lines()
+                    .find_map(|l| l.strip_prefix("content-length: ")?.parse().ok());
+                let mut body = vec![0; length.unwrap_or(0)];
+                r.read_exact(&mut body).unwrap();
+                req.push_str(&String::from_utf8(body).unwrap());
                 let _ = tx.send(req);
                 let _ = s.write_all(respond(port).as_bytes());
             }
@@ -621,6 +665,34 @@ mod tests {
                 .any(|l| l.eq_ignore_ascii_case("authorization: Basic am9zbW86czNjcmV0")),
             "{tok}"
         );
+    }
+
+    #[test]
+    fn an_identity_token_is_exchanged_in_the_body() {
+        let (port, rx) = serve(vec![
+            challenge("127.0.0.1"),
+            json("200 OK", r#"{"access_token":"at"}"#),
+        ]);
+        let host = format!("127.0.0.1:{port}");
+        let auth = exchange(&host, "id&tok".into(), "a/b", "pull").unwrap();
+        assert!(matches!(auth, RegistryAuth::Bearer(t) if t == "at"));
+        rx.recv().unwrap();
+        let req = rx.recv().unwrap();
+        assert!(req.starts_with("POST /token HTTP/1.1\r\n"), "{req}");
+        assert!(!req.to_ascii_lowercase().contains("authorization"), "{req}");
+        assert!(
+            req.ends_with(
+                "service=reg.test&grant_type=refresh_token&client_id=smolbento\
+                 &refresh_token=id%26tok&scope=repository%3Aa%2Fb%3Apull"
+            ),
+            "{req}"
+        );
+        // Never sent to a server the registry's host doesn't vouch for.
+        let (port, rx) = serve(vec![challenge("localhost"), json("200 OK", "{}")]);
+        let host = format!("127.0.0.1:{port}");
+        assert!(exchange(&host, "idtok".into(), "r", "pull").is_err());
+        rx.recv().unwrap();
+        assert!(rx.try_recv().is_err(), "the token endpoint was called");
     }
 
     #[test]
