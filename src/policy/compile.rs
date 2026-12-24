@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use super::rules::{Allow, Pattern, Resource, SmolvmHost, is_under, split_port};
 use super::{Decision, Mode, Policy, Rule, presets};
 use crate::sandbox::name::is_internal;
-use crate::smolvm::{AllowList, NetworkSpec};
+use crate::smolvm::{AllowList, NO_HOST, NetworkSpec};
 
 /// The resources of a sandbox's rules (`None`: the global rules only) with this decision. An
 /// install-phase kit rule applies while it's in the policy: it's removed after the install hooks.
@@ -118,9 +118,6 @@ pub fn network_of(policy: &Policy, meta: &crate::sandbox::Meta) -> NetworkSpec {
         meta.egress.is_some(),
     )
 }
-
-/// A name that never resolves (RFC 6761), so that a list without hosts still filters DNS.
-const NO_HOST: &str = "none.invalid";
 
 /// `network` for a sandbox, or with `None` for the global policy alone.
 fn network_for(
@@ -445,7 +442,7 @@ pub fn decide(
 }
 
 /// `smolvm`: layer on what smolvm actually enforces (`check`), or stay pure sbx (`decide`).
-fn verdict_for(
+pub fn verdict_for(
     policy: &Policy,
     sandbox: Option<&str>,
     credential_hosts: &[String],

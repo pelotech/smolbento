@@ -399,8 +399,10 @@ impl<R: Runner> Smolvm<R> {
     }
 
     /// Packs the stopped machine's filesystem into `<out>.smolmachine` (and an executable stub
-    /// at `out`, which callers delete). Unsigned: the stub is never run.
+    /// at `out`, which callers delete). Unsigned: the stub is never run. Closes the machine's
+    /// network first (`NetworkSpec::closed`); its next start sets it again.
     pub fn pack_from_vm(&self, machine: &str, out: &Path) -> Result<()> {
+        self.update_network(machine, &NetworkSpec::closed())?;
         let mut a = args(&["pack", "create", "--from-vm", machine, "--no-sign"]);
         flag(&mut a, "-o", out.display().to_string());
         self.call(a).map(drop)
@@ -909,7 +911,10 @@ mod tests {
         vm.pack_from_vm("sbx-a", Path::new("/t/pack")).unwrap();
         assert_eq!(
             vm.runner().call_lines(),
-            vec!["pack create --from-vm sbx-a --no-sign -o /t/pack"]
+            [
+                "machine update -n sbx-a --reset-allow-list --allow-host-pattern none.invalid",
+                "pack create --from-vm sbx-a --no-sign -o /t/pack"
+            ]
         );
     }
 

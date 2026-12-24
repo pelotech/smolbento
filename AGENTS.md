@@ -122,6 +122,9 @@ not listed here.
   add` mounts into a running machine until it stops.
 - **Defaults:** 4 CPUs; memory of half the host's RAM, up to 8192 MiB; 20 GiB storage; 10 GiB overlay.
   Memory is elastic (balloon). Disks under 20 GiB need no host tools.
+  A machine gets at most 16 CPUs: `--cpus` takes more with only a warning, but then `branch` fails.
+- **Packs:** `pack create --from-vm` refuses a machine whose allow list reaches the host, loopback
+  included, even when `--deny-cidr` closes it.
 - **Exec output:** a plain `machine exec` prints when the command ends, and fails past 11 MiB of output.
   `--stream` prints as it arrives, with no cap. `-i` streams too.
 - **Published ports** listen on `127.0.0.1` and `[::1]`, up to 4096 per machine. Ports below 1024 work

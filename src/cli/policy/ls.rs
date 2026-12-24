@@ -331,9 +331,9 @@ pub(super) fn ls<R: Runner>(ctx: &Ctx<R>, policy: &Policy, a: &PolicyLsArgs) -> 
     crate::cli::refuse(&[(a.profile.is_some(), "--profile")])?;
     // --include-inactive is accepted as is: every smolbento rule is active.
     check_filters(a)?;
-    if let Some(s) = &a.sandbox {
-        sandbox::get(&ctx.vm, s)?;
-    }
+    let sb = (a.sandbox.as_ref())
+        .map(|s| sandbox::get(&ctx.vm, s))
+        .transpose()?;
     let rows = filtered(ls_rules(policy, a.sandbox.as_deref()), a);
     if a.quiet {
         for r in &rows {
@@ -363,7 +363,10 @@ pub(super) fn ls<R: Runner>(ctx: &Ctx<R>, policy: &Policy, a: &PolicyLsArgs) -> 
         None => write!(&ctx.out, "{}", render_policies(&rows))?,
     }
     // stderr, so the table stays what sbx prints.
-    if let Some(note) = ls_note(&rows) {
+    // Hosted egress enforces every rule in full.
+    if !super::hosted(ctx, sb.as_ref())?
+        && let Some(note) = ls_note(&rows)
+    {
         eprintln!("{note}");
     }
     Ok(())

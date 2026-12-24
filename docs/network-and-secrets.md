@@ -65,7 +65,8 @@ network --id`), `--json` the same rules as `{"rules": [...]}`, and `-q` only the
 - A sandbox's secret hosts, and their subdomains, are always reachable. `policy deny` of one is
   refused, naming the secret's service.
 - Ports (`host.example.com:8080`) are enforced for hosted sandboxes, in allows and denies;
-  `policy check` without a port checks 443. smolvm can't filter by port, so with
+  `policy check` without a port checks 443, and answers for the sandbox's egress mode (without
+  `--sandbox`, for the current `network.egress`). smolvm can't filter by port, so with
   `network.egress=smolvm` deny the host without a port ([sbx
   compatibility](sbx-compatibility.md#network-and-secrets)). `policy ls --wide` says in STATUS
   which rules smolvm doesn't fully enforce.

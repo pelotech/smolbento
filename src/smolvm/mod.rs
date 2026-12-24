@@ -14,7 +14,7 @@ mod types;
 
 pub use client::{CreateSpec, Credential, ExecSpec, Mount, PortMap, Smolvm};
 pub use error::SmolvmError;
-pub use network::{AllowList, LOOPBACK, NetworkSpec};
+pub use network::{AllowList, LOOPBACK, NO_HOST, NetworkSpec};
 pub use pull::{PullProgress, pull_progress};
 pub use spawn::{Proc, ProcCtl, ProcessSpawner, Pty};
 pub use types::{EgressEvent, Machine, MachineState, PublishedPort};

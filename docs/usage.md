@@ -99,7 +99,7 @@ command, never prompts: a command that would ask fails and names the flag to use
 |---|---|
 | `--name NAME` | Letters, digits, `-` and `.`; at least 2 characters |
 | `-w, --workdir DIR` | `run` only: start the session in `DIR`, absolute or relative to the workspace; applies on a re-attach too |
-| `--cpus N` | `0` or unset: all host CPUs |
+| `--cpus N` | `0` or unset: all host CPUs, up to 16 (the most a sandbox can have) |
 | `-m, --memory SIZE` | Such as `4g` or `512m`. Default: half of host memory, from 512 MiB to 32 GiB |
 | `-e, --env KEY=VALUE` | A bare `KEY` copies the host's value |
 | `--env-file FILE` | `KEY=VALUE` lines |

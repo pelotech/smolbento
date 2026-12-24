@@ -233,6 +233,25 @@ fn a_create_whose_first_start_fails_removes_the_sandbox() {
     assert!(err.chain().any(|e| e.is::<crate::smolvm::SmolvmError>()));
 }
 
+#[test]
+fn a_failed_start_names_a_missing_workspace() {
+    let here = tempfile::tempdir().unwrap();
+    for (folder, named) in [
+        ("/no/such/folder", true),
+        (here.path().to_str().unwrap(), false),
+    ] {
+        let fake = FakeRunner::new();
+        fake.ok(&["machine", "status"], &stopped());
+        fake.fail(&["machine", "start"], "SMOLVM_ERROR", "os error 2");
+        let vm = Smolvm::new(fake);
+        let mut sb = get(&vm, "claude-myrepo").unwrap();
+        sb.meta.workspaces = vec![folder.into()];
+        let err = format!("{:#}", start(&vm, &sb, &plan(), &mut |_| {}).unwrap_err());
+        assert_eq!(err.contains(folder), named, "{err}");
+        assert!(err.contains("os error 2"), "{err}");
+    }
+}
+
 /// The mark is set by the create itself and cleared last, so an interrupted create keeps it.
 #[test]
 fn a_create_is_marked_unfinished_until_its_last_step() {

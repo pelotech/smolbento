@@ -97,9 +97,21 @@ pub fn host_memory_mib() -> Result<u64> {
     }
 }
 
+/// The most CPUs smolvm gives a machine. It takes a higher number, but then can't fork it.
+const MAX_CPUS: u32 = 16;
+
 /// sbx's `--cpus 0` means all host CPUs.
 pub fn host_cpus() -> u32 {
-    std::thread::available_parallelism().map_or(1, |n| n.get() as u32)
+    let n = std::thread::available_parallelism().map_or(1, |n| n.get() as u32);
+    n.min(MAX_CPUS)
+}
+
+/// The CPUs asked for, or the most a sandbox can have.
+pub fn cap_cpus(asked: u32) -> u32 {
+    if asked > MAX_CPUS {
+        crate::warning!("a sandbox can have at most {MAX_CPUS} CPUs, not {asked}");
+    }
+    asked.min(MAX_CPUS)
 }
 
 /// `--env-file` lines, then `-e` items. `KEY=VALUE` is taken as is; a bare `KEY` copies the
@@ -148,6 +160,12 @@ mod tests {
 
     fn fixed() -> Result<u16> {
         Ok(40000)
+    }
+
+    #[test]
+    fn a_sandbox_never_gets_more_cpus_than_smolvm_can_fork() {
+        assert_eq!([cap_cpus(2), cap_cpus(16), cap_cpus(18)], [2, 16, 16]);
+        assert!((1..=16).contains(&host_cpus()));
     }
 
     #[test]

@@ -6,6 +6,9 @@ use std::collections::BTreeSet;
 /// talk to servers on their own loopback.
 pub const LOOPBACK: [&str; 2] = ["127.0.0.0/8", "::1/128"];
 
+/// A name that never resolves (RFC 6761), so that a list without hosts still filters DNS.
+pub const NO_HOST: &str = "none.invalid";
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum NetworkSpec {
     /// Any destination.
@@ -73,6 +76,15 @@ impl AllowList {
 }
 
 impl NetworkSpec {
+    /// Nothing at all, loopback included: `pack create` refuses a machine that allows it, though
+    /// a deny closes it.
+    pub fn closed() -> NetworkSpec {
+        NetworkSpec::Restricted(AllowList {
+            patterns: vec![NO_HOST.into()],
+            ..Default::default()
+        })
+    }
+
     /// Flags for `machine create`. virtio-net is what lets smolvm change the allow list and
     /// published ports on a running machine.
     pub fn create_args(&self) -> Vec<String> {

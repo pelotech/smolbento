@@ -278,6 +278,24 @@ build: |
         root_out(&e.name, "cat /opt/e2e-built/hello"),
         "built in the builder\n"
     );
+
+    // One without files of its own can be added to the running sandbox.
+    let hook = e.v3_kit_dir(
+        "hook",
+        r#"# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+kind: mixin
+version: "1.0.0"
+capabilities:
+  - type: com.docker.sandbox/lifecycle@1
+    config:
+      install:
+        - command: "echo added > /etc/e2e-hook"
+          user: "0"
+"#,
+    );
+    e.ok(&["kit", "add", &e.name, &hook, "--yes"]);
+    assert_eq!(root_out(&e.name, "cat /etc/e2e-hook"), "added\n");
 }
 
 /// A kit's `host-mount@1` directory is shared by its sandboxes and outlives them. (`--mount`
