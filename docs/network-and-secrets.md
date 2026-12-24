@@ -162,6 +162,7 @@ bento secret rm github
   headers; in any other one a hosted sandbox's egress process refuses the request (403). Set again
   without `--header`, a custom secret keeps the headers it has. With `network.egress=smolvm` it
   isn't enforced, and a create warns.
+- A `--ref` or `--command` source has 60 seconds to answer; after that it counts as unresolved.
 - A `--command` source runs in a fresh temporary directory, so use an absolute path or a command on
   `PATH` for helper scripts.
 - Built-in services: `anthropic`, `claude` (Claude Code's `claude setup-token` token), `cursor`,
