@@ -1,5 +1,6 @@
 //! exec and cp.
 
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
@@ -89,7 +90,7 @@ pub fn cp<R: Runner>(ctx: &mut Ctx<R>, a: &CpArgs) -> Result<i32> {
             } else {
                 a.dst.clone()
             };
-            ctx.vm.cp(&guest(guest_path), &dst)?;
+            copy_file_out(ctx, &sb.machine, guest_path, &dst)?;
         }
     } else {
         let src = if a.follow_link {
@@ -102,15 +103,57 @@ pub fn cp<R: Runner>(ctx: &mut Ctx<R>, a: &CpArgs) -> Result<i32> {
             a.src.clone()
         };
         // smolvm puts a directory into an existing one itself, but not a file.
-        let into = ctx.cwd.join(&src).is_file() && ctx.vm.is_dir(&sb.machine, guest_path);
+        let file = std::fs::metadata(ctx.cwd.join(&src))
+            .ok()
+            .filter(|m| m.is_file());
+        let exists = ctx.vm.is_dir(&sb.machine, guest_path);
+        let into = file.is_some() && exists;
+        // smolvm would create the missing directories, as root.
+        let parent = match guest_path.trim_end_matches('/').rsplit_once('/') {
+            _ if file.is_some() && guest_path.ends_with('/') => guest_path,
+            Some((parent, _)) if !parent.is_empty() => parent,
+            _ => "/",
+        };
+        if !exists && !ctx.vm.is_dir(&sb.machine, parent) {
+            bail!("{parent} isn't a directory in {sandbox_name}");
+        }
         let dst = if into {
             inside(guest_path, &a.src)?
         } else {
             guest_path.to_string()
         };
-        ctx.vm.cp(&src, &guest(&dst))?;
+        let mode = file.map(|m| m.permissions().mode() & 0o777);
+        ctx.vm.cp(&src, &guest(&dst), mode)?;
     }
     Ok(0)
+}
+
+/// Copies the sandbox's file `src` to `dst` with its permissions, which smolvm drops. Until it has
+/// them, and when the image can't say what they are, only the user can read a new `dst`.
+fn copy_file_out<R: Runner>(ctx: &Ctx<R>, machine: &str, src: &str, dst: &str) -> Result<()> {
+    let stat = format!("stat -L -c %a {}", crate::util::sh_quote(src));
+    let mode = (ctx
+        .vm
+        .exec_captured(&ExecSpec::sh(machine, "root", stat))
+        .ok())
+    .and_then(|out| u32::from_str_radix(out.stdout.trim(), 8).ok());
+    let path = ctx.cwd.join(dst);
+    // An error is smolvm's to report, and an existing file is written as it is.
+    let new = (std::fs::OpenOptions::new().write(true).create_new(true))
+        .mode(0o600)
+        .open(&path)
+        .is_ok();
+    if let Err(e) = ctx.vm.cp(&format!("{machine}:{src}"), dst, None) {
+        if new {
+            let _ = std::fs::remove_file(&path);
+        }
+        return Err(e);
+    }
+    if let Some(mode) = mode.filter(|_| path.is_file()) {
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode & 0o777))
+            .with_context(|| format!("setting the permissions of {}", path.display()))?;
+    }
+    Ok(())
 }
 
 /// Where the file `src` goes in the existing directory `dir`: under its own name, as `docker cp`.
@@ -342,6 +385,10 @@ mod tests {
             "SMOLVM_ERROR",
             "not a directory",
         );
+        for dir in ["/", "/tmp"] {
+            let list = ["machine", "files", "--name", "sbx-claude-proj", "list", dir];
+            t.runner().ok(&[&list[..], &["--json"]].concat(), "[]");
+        }
     }
 
     /// A tar of `entries` (path, content), as `machine files archive` sends a directory.
@@ -399,6 +446,47 @@ mod tests {
     }
 
     #[test]
+    fn cp_keeps_a_files_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let mut t = test_env(&[]);
+        t.running_proj();
+        not_a_dir(&t);
+        let (script, key) = (t.ctx.cwd.join("x.sh"), t.ctx.cwd.join("key"));
+        std::fs::write(&script, "x").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        t.sbt(&["cp", "x.sh", "claude-proj:/tmp/x.sh"]).unwrap();
+        assert!(t.made("machine cp x.sh sbx-claude-proj:/tmp/x.sh --mode 755"));
+
+        // Private until its own permissions are known, and when they can't be.
+        let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        t.sbt(&["cp", "claude-proj:/tmp/key", "key"]).unwrap();
+        assert_eq!(mode(&key), 0o600);
+        t.runner()
+            .ok(&["machine", "exec", "--name", "sbx-claude-proj"], "640\n");
+        t.sbt(&["cp", "claude-proj:/tmp/key", "key"]).unwrap();
+        assert_eq!(mode(&key), 0o640);
+
+        // A failed copy leaves no empty file.
+        t.runner()
+            .fail(&["machine", "cp"], "SMOLVM_ERROR", "no such file");
+        t.sbt_err(&["cp", "claude-proj:/tmp/nope", "nope"]);
+        assert!(!t.ctx.cwd.join("nope").exists());
+    }
+
+    #[test]
+    fn cp_into_a_missing_directory_is_refused() {
+        let mut t = test_env(&[]);
+        t.running_proj();
+        not_a_dir(&t);
+        std::fs::write(t.ctx.cwd.join("file"), "x").unwrap();
+        for (dst, dir) in [("/agnet/f", "/agnet"), ("/tmp/no/", "/tmp/no/")] {
+            let err = t.sbt_err(&["cp", "file", &format!("claude-proj:{dst}")]);
+            assert_eq!(err, format!("{dir} isn't a directory in claude-proj"));
+        }
+        assert!(!t.made("machine cp"));
+    }
+
+    #[test]
     fn cp_puts_a_file_into_an_existing_directory() {
         let mut t = test_env(&[]);
         t.running_proj();
@@ -415,9 +503,9 @@ mod tests {
         assert_eq!(
             cps,
             [
-                "machine cp ./file sbx-claude-proj:/tmp/file",
-                "machine cp ./file sbx-claude-proj:/tmp/file",
-                "machine cp ./file sbx-claude-proj:/file",
+                "machine cp ./file sbx-claude-proj:/tmp/file --mode 644",
+                "machine cp ./file sbx-claude-proj:/tmp/file --mode 644",
+                "machine cp ./file sbx-claude-proj:/file --mode 644",
                 "machine cp sbx-claude-proj:/etc/hosts ./hosts",
             ]
         );

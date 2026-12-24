@@ -92,6 +92,25 @@ pub(crate) fn cp_round_trip() {
     ]);
     assert_eq!(std::fs::read_to_string(Path::new(&back)).unwrap(), "copied");
 
+    // Permissions go along, both ways; a missing directory isn't made.
+    let mode = |p: &Path, m: Option<u32>| {
+        use std::os::unix::fs::PermissionsExt;
+        if let Some(m) = m {
+            std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
+        }
+        std::fs::metadata(p).unwrap().permissions().mode() & 0o777
+    };
+    for (m, name) in [(0o755, "script"), (0o600, "key")] {
+        mode(&src, Some(m));
+        let (guest, out) = (format!("{}:/tmp/{name}", e.name), e.dir.path().join(name));
+        e.ok(&["cp", src.to_str().unwrap(), &guest]);
+        e.ok(&["cp", &guest, out.to_str().unwrap()]);
+        assert_eq!(mode(&out, None), m, "{name}");
+    }
+    let typo = format!("{}:/tpm/f", e.name);
+    let out = e.sbt(&["cp", src.to_str().unwrap(), &typo]);
+    assert!(!out.status.success());
+
     // A file copied to a directory goes inside it, both ways.
     let (dir, guest) = (e.dir.path().join("dir"), format!("{}:/tmp", e.name));
     std::fs::create_dir(&dir).unwrap();

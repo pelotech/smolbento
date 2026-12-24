@@ -518,8 +518,13 @@ impl<R: Runner> Smolvm<R> {
             .map(drop)
     }
 
-    pub fn cp(&self, src: &str, dst: &str) -> Result<()> {
-        self.call(args(&["machine", "cp", src, dst])).map(drop)
+    /// Copies a file in or out. `mode` is for an uploaded file: smolvm makes it 644 otherwise.
+    pub fn cp(&self, src: &str, dst: &str, mode: Option<u32>) -> Result<()> {
+        let mut argv = args(&["machine", "cp", src, dst]);
+        if let Some(mode) = mode {
+            argv.extend(["--mode".into(), format!("{mode:o}")]);
+        }
+        self.call(argv).map(drop)
     }
 
     /// Uploads the host folder `src` into exactly `dst` in the running machine.
@@ -1104,7 +1109,7 @@ mod tests {
         vm.start("m", true, &[], &[], None, &mut |_| {}).unwrap();
         vm.stop("m").unwrap();
         vm.delete("m").unwrap();
-        vm.cp("/a", "m:/b").unwrap();
+        vm.cp("/a", "m:/b", None).unwrap();
         vm.upload_folder("m", Path::new("/kit"), "/build/1/ctx")
             .unwrap();
         vm.download("m", "/build/1/kit.tar", Path::new("/c/kit.tar"))

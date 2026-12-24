@@ -402,7 +402,8 @@ fn the_engine_answers_before_startup_hooks() {
 #[test]
 fn an_unanswered_engine_fails_the_start() {
     let fake = FakeRunner::new();
-    fake.ok(&["machine", "status"], &stopped());
+    fake.ok(&["machine", "status"], STATUS);
+    fake.once_ok(&["machine", "status"], &stopped());
     fake.fail(&probe_argv(MACHINE), "COMMAND_FAILED", "no engine");
     let vm = Smolvm::new(fake);
     let mut sb = get(&vm, "claude-myrepo").unwrap();
@@ -415,6 +416,24 @@ fn an_unanswered_engine_fails_the_start() {
     );
     assert!(!lines.contains(&socket_step("agent")), "{lines:#?}");
     assert_eq!(lines.last().unwrap(), &format!("machine stop -n {MACHINE}"));
+}
+
+/// It used to be asked for the whole minute.
+#[test]
+fn an_engine_isnt_waited_for_once_its_sandbox_is_stopped_or_removed() {
+    for removed in [false, true] {
+        let fake = FakeRunner::new();
+        if removed {
+            fake.fail(&["machine", "status"], "NOT_FOUND", "vm not found");
+        } else {
+            fake.ok(&["machine", "status"], &stopped());
+        }
+        fake.fail(&probe_argv(MACHINE), "SMOLVM_ERROR", "not running");
+        let vm = Smolvm::new(fake);
+        let err = start_engine(&vm, MACHINE, "agent").unwrap_err();
+        assert!(err.to_string().contains("stopped or removed"), "{err:#}");
+        assert_eq!(vm.runner().calls().len(), 3, "launch, probe, status");
+    }
 }
 
 /// tck: dockerd@1/manual-engine-not-started

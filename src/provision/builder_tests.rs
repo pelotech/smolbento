@@ -394,7 +394,8 @@ fn dockerd_that_never_answers_times_out_pointing_at_its_log() {
         "dockerd didn't answer within 60s; see /var/log/dockerd.log in the sandbox"
     );
     // The launch, then one probe a second of the bound.
-    assert_eq!(t.runner().calls().len(), 61);
+    let execs = t.runner().call_lines().into_iter();
+    assert_eq!(execs.filter(|l| l.starts_with("machine exec")).count(), 61);
 }
 
 #[test]
@@ -403,7 +404,8 @@ fn dockerd_is_waited_for() {
     let fake = t.runner();
     fake.once_fail(&probe_argv(), "COMMAND_FAILED", "not yet");
     sandbox::start_engine(&t.ctx.vm, "sbx-_builder", "root").unwrap();
-    let lines = fake.call_lines();
+    let mut lines = fake.call_lines();
+    lines.retain(|l| l.starts_with("machine exec"));
     assert_eq!(
         lines.len(),
         3,

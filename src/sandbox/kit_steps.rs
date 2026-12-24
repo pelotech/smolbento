@@ -185,6 +185,7 @@ pub(super) fn put_files<R: Runner>(
         vm.cp(
             &host.display().to_string(),
             &format!("{}:{path}", sb.machine),
+            None,
         )
         .with_context(|| format!("copying {path} into the sandbox"))?;
     }

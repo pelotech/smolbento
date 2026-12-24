@@ -182,7 +182,7 @@ pub(crate) fn start_if_stopped<R: Runner>(
 /// setup and startup hooks again beside the first. Reads `sb` again, as another command may have
 /// started it by now.
 pub(crate) fn lock_start<R: Runner>(ctx: &Ctx<R>, sb: &mut Sandbox) -> Result<std::fs::File> {
-    let lock = crate::config::lock(&start_lock(ctx, sb))?;
+    let lock = crate::config::lock(&start_lock(ctx, sb.name()))?;
     // smolvm refuses a start until the stop is done.
     wait_for_stop(ctx, sb)?;
     Ok(lock)
@@ -195,8 +195,18 @@ fn wait_for_stop<R: Runner>(ctx: &Ctx<R>, sb: &mut Sandbox) -> Result<()> {
     Ok(())
 }
 
-fn start_lock<R: Runner>(ctx: &Ctx<R>, sb: &Sandbox) -> std::path::PathBuf {
-    ctx.paths.cache.join("starts").join(sb.name())
+/// Keeps `name` from being started while it's removed. `None` when it's no longer a stopped
+/// sandbox: another command is creating or starting it, has started it, or has removed it.
+pub(crate) fn lock_stopped<R: Runner>(ctx: &Ctx<R>, name: &str) -> Result<Option<std::fs::File>> {
+    let Some(lock) = crate::config::try_lock(&start_lock(ctx, name))? else {
+        return Ok(None);
+    };
+    let stopped = sandbox::find(&ctx.vm, name)?.is_some_and(|sb| !sb.is_running());
+    Ok(stopped.then_some(lock))
+}
+
+fn start_lock<R: Runner>(ctx: &Ctx<R>, name: &str) -> std::path::PathBuf {
+    ctx.paths.cache.join("starts").join(name)
 }
 
 fn stop_lock<R: Runner>(ctx: &Ctx<R>, sb: &Sandbox) -> std::path::PathBuf {
@@ -214,7 +224,7 @@ pub(crate) fn stop<R: Runner>(ctx: &Ctx<R>, sb: &Sandbox) -> Result<()> {
 /// `run -d`, or a start going on.
 pub(crate) fn stop_idle<R: Runner>(ctx: &Ctx<R>, sb: &Sandbox) {
     let stop = || -> Result<()> {
-        let Some(_no_start) = crate::config::try_lock(&start_lock(ctx, sb))? else {
+        let Some(_no_start) = crate::config::try_lock(&start_lock(ctx, sb.name()))? else {
             return Ok(());
         };
         // Checked under it: a command registers its session, then waits for this lock.
@@ -985,6 +995,8 @@ pub fn create_with<R: Runner>(
             }
             on(e);
         };
+        // So a `prune` leaves it alone. Not waited for: a create of a name in use fails.
+        let _lock = crate::config::try_lock(&start_lock(ctx, &req.name))?;
         sandbox::create(
             &ctx.vm,
             req,
