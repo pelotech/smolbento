@@ -625,9 +625,6 @@ impl RawFile {
         Ok(Value::String(out))
     }
 
-    /// Relative `workspace`, `additionalWorkspaces[].path`, `mounts` host paths, lifecycle
-    /// `workdir`s and local kit sources become absolute against the file's directory (symlinks
-    /// are not resolved).
     /// Values that expanded to nothing, as sbx 0.54 treats them: a `kits:` entry is dropped (an env
     /// arg can add an optional kit), and a blank path is refused, since it would read as the file's
     /// own directory.
@@ -662,6 +659,9 @@ impl RawFile {
         Ok(())
     }
 
+    /// Relative `workspace`, `additionalWorkspaces[].path`, `mounts` host paths, lifecycle
+    /// `workdir`s and local kit sources become absolute against the file's directory (symlinks
+    /// are not resolved).
     fn absolutize(&self, value: &mut Value) {
         let abs = |s: &mut String| {
             if let Ok(p) = std::path::absolute(self.dir.join(&*s)) {

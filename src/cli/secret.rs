@@ -33,10 +33,7 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, cmd: SecretCmd) -> Result<i32> {
     // Each command that changes the file reloads it under the lock first (`locked`).
     let mut file = SecretsFile::load(&ctx.paths)?;
     match cmd {
-        SecretCmd::Set(a) if a.registry.is_some() => {
-            let _lock = locked(ctx, &mut file)?;
-            registry_set(ctx, &mut file, a)?
-        }
+        SecretCmd::Set(a) if a.registry.is_some() => registry_set(ctx, &mut file, a)?,
         SecretCmd::Set(mut a) => {
             if a.username.is_some() || a.password_stdin || a.registry_auth_endpoint.is_some() {
                 bail!("--username, --password-stdin and --registry-auth-endpoint need --registry");
@@ -106,10 +103,7 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, cmd: SecretCmd) -> Result<i32> {
             let _lock = locked(ctx, &mut file)?;
             rm(ctx, &mut file, a)?
         }
-        SecretCmd::Import(a) => {
-            let _lock = locked(ctx, &mut file)?;
-            import(ctx, &mut file, a)?
-        }
+        SecretCmd::Import(a) => import(ctx, &mut file, a)?,
     }
     Ok(0)
 }
@@ -161,8 +155,6 @@ fn check_env_name(env: &str) -> Result<()> {
     Ok(())
 }
 
-/// `--host`s of `secret set-custom`, trimmed, lowercased and deduped. smolvm takes them as
-/// `--credential NAME=ENV@HOST,…` and `--allow-host`, so each must be a plain DNS host name.
 /// `set-custom --header`s, lowercased, each one checked by smolvm's own rule for a binding's
 /// headers (the egress process would refuse to start on one it rejects).
 fn custom_headers(raw: &[String]) -> Result<Vec<String>> {
@@ -185,6 +177,8 @@ fn custom_headers(raw: &[String]) -> Result<Vec<String>> {
         .collect()
 }
 
+/// `--host`s of `secret set-custom`, trimmed, lowercased and deduped. smolvm takes them as
+/// `--credential NAME=ENV@HOST,…` and `--allow-host`, so each must be a plain DNS host name.
 fn custom_hosts(raw: &[String]) -> Result<Vec<String>> {
     let mut hosts: Vec<String> = Vec::new();
     for r in raw {
@@ -300,6 +294,8 @@ fn import<R: Runner>(ctx: &Ctx<R>, file: &mut SecretsFile, a: SecretImportArgs) 
                 token: Some(value.to_string()),
                 ..Default::default()
             };
+            // Per secret, so no other command waits while a question is open.
+            let _lock = locked(ctx, file)?;
             set(ctx, file, service, src)?;
         }
     }
@@ -372,11 +368,8 @@ pub(crate) fn store<R: Runner>(
     } else if let Some(c) = src.command {
         (Source::Command { command: c }, None)
     } else {
-        let value = match src.token {
-            Some(t) => t,
-            None if src.value_stdin => stdin_value(ctx)?,
-            None => read_value(ctx, service)?,
-        };
+        // `ready` has read a value given on the terminal or stdin.
+        let value = src.token.unwrap_or_default();
         if value.is_empty() {
             bail!("empty value");
         }
@@ -671,8 +664,6 @@ fn locked<R: Runner>(ctx: &Ctx<R>, file: &mut SecretsFile) -> Result<std::fs::Fi
     Ok(lock)
 }
 
-/// For `secret set`, once its arguments are checked: asks for the value when no source was
-/// given, then `locked`.
 /// sbx's `--refresh` policy: `on-demand` (its default) is what smolbento does, resolving each source
 /// at a sandbox's start. `--no-verify`/`--show-error` need nothing: a source isn't checked when it's
 /// stored, only at that start, whose error names its first line.
@@ -680,14 +671,25 @@ fn on_demand(refresh: Option<&str>) -> bool {
     matches!(refresh, None | Some("on-demand"))
 }
 
+/// For `secret set`, once its arguments are checked: reads the value from the terminal or stdin
+/// when it comes from there, then `locked`.
 fn ready<R: Runner>(
     ctx: &Ctx<R>,
     file: &mut SecretsFile,
     service: &str,
     src: &mut SecretSource,
 ) -> Result<std::fs::File> {
-    if src.token.is_none() && !src.value_stdin && src.reference.is_none() && src.command.is_none() {
-        src.token = Some(read_value(ctx, service)?);
+    // `store` refuses several sources at once.
+    if src.token.is_none() && src.reference.is_none() && src.command.is_none() {
+        let value = if std::mem::take(&mut src.value_stdin) {
+            stdin_value(ctx)?
+        } else {
+            read_value(ctx, service)?
+        };
+        if value.is_empty() {
+            bail!("empty value");
+        }
+        src.token = Some(value);
     }
     locked(ctx, file)
 }
@@ -1097,6 +1099,7 @@ fn registry_set<R: Runner>(ctx: &Ctx<R>, file: &mut SecretsFile, a: SecretSetArg
     if value.is_empty() {
         bail!("empty password or token on stdin");
     }
+    let _lock = locked(ctx, file)?;
     let who = username.clone().unwrap_or_else(|| "(token-only)".into());
     let entry = RegistryEntry {
         host: host.clone(),

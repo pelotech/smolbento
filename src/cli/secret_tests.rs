@@ -2026,3 +2026,17 @@ fn set_custom_header_names_where_the_secret_goes() {
     .unwrap();
     assert_eq!(creds[0].headers, ["x-api-key", "authorization"]);
 }
+
+/// Holds the lock another command would, so one that takes it before reading its input hangs here.
+#[test]
+fn input_is_read_before_the_secrets_lock_is_taken() {
+    let mut t = test_env(IMPORT_ENV);
+    let _held = crate::config::lock(&t.ctx.paths.secrets_file()).unwrap();
+    t.answer("n\nn\n");
+    t.sbt(&["secret", "import"]).unwrap();
+    t.answer("\n");
+    let err = t.sbt_err(&["secret", "set", "github", "--value-stdin"]);
+    assert!(err.contains("empty value"), "{err}");
+    let err = set_registry_from(&mut t, "ghcr.io", None, "").unwrap_err();
+    assert!(err.to_string().contains("empty password"), "{err}");
+}
