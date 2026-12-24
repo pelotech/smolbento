@@ -18,8 +18,8 @@ http = "1.5.0"
 # Mints the broad CA as smolvm-credentials mints its own: same version and features.
 rcgen = { version = "0.14.0", default-features = false, features = ["ring", "pem"] }
 serde_json = "1.0.154"
-smolvm-credentials = { git = "https://github.com/josmo/smolvm", tag = "bento-v1.45.0-hook63cf1a33", version = "1.45.0" }
-smolvm-protocol = { git = "https://github.com/josmo/smolvm", tag = "bento-v1.45.0-hook63cf1a33", version = "1.45.0" }
+smolvm-credentials = { git = "https://github.com/josmo/smolvm", tag = "bento-v1.45.5-hook4f3ab0ff", version = "1.45.5" }
+smolvm-protocol = { git = "https://github.com/josmo/smolvm", tag = "bento-v1.45.5-hook4f3ab0ff", version = "1.45.5" }
 zeroize = "1.9.2"
 
 [dev-dependencies]

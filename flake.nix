@@ -66,8 +66,8 @@
               lockFile = ./Cargo.lock;
               outputHashes = {
                 # Temporary: smolvm crates from a tag on the smolvm fork until smolvm-credentials is on crates.io.
-                "smolvm-credentials-1.45.0" = "sha256-Y24xeP4dpGCWLfYpeE98PdZcfiLAmIg3oaMYXWAof24=";
-                "smolvm-protocol-1.45.0" = "sha256-Y24xeP4dpGCWLfYpeE98PdZcfiLAmIg3oaMYXWAof24=";
+                "smolvm-credentials-1.45.5" = "sha256-tD+9K7Zf2Vt6vwUze3RwlRVDRDqmeDRYhX6aDQiQRIA=";
+                "smolvm-protocol-1.45.5" = "sha256-tD+9K7Zf2Vt6vwUze3RwlRVDRDqmeDRYhX6aDQiQRIA=";
               };
             };
             # Some unit tests read host facts (memory, free ports) the build sandbox hides; CI runs them.
