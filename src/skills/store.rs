@@ -117,8 +117,17 @@ impl Store {
         crate::config::load_json(&self.meta.join("sources.json"))
     }
 
-    pub fn save_sources(&self, s: &Sources) -> Result<()> {
+    /// Loads, changes and saves the sources holding their lock, so concurrent `bento skills`
+    /// commands don't drop each other's changes. Not saved when `f` fails.
+    pub fn update_sources(&self, f: impl FnOnce(&mut Sources) -> Result<()>) -> Result<()> {
         create_private_dir(&self.meta)?;
+        let _lock = crate::config::lock(&self.meta.join("sources.json"))?;
+        let mut sources = self.sources()?;
+        f(&mut sources)?;
+        self.save_sources(&sources)
+    }
+
+    fn save_sources(&self, s: &Sources) -> Result<()> {
         let text = serde_json::to_string_pretty(s)? + "\n";
         write_atomic(
             &self.meta.join("sources.json"),
@@ -297,9 +306,33 @@ mod tests {
         assert!(!s.has("a"));
         assert!(s.remove("a").is_err());
         s.install("a", &src).unwrap();
-        s.save_sources(&Sources::default()).unwrap();
+        s.update_sources(|_| Ok(())).unwrap();
         s.wipe().unwrap();
         assert!(!s.dir.exists() && !s.meta.exists());
+    }
+
+    #[test]
+    fn concurrent_updates_keep_every_source() {
+        let (_d, s) = store();
+        std::thread::scope(|t| {
+            for n in 0..8 {
+                let s = &s;
+                t.spawn(move || {
+                    s.update_sources(|now| {
+                        // Widens the gap between load and save, where an unlocked update loses.
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                        let source = Source {
+                            repository: "r".into(),
+                            commit: "c".into(),
+                        };
+                        now.skills.insert(format!("s{n}"), source);
+                        Ok(())
+                    })
+                    .unwrap();
+                });
+            }
+        });
+        assert_eq!(s.sources().unwrap().skills.len(), 8);
     }
 
     #[test]
@@ -314,7 +347,11 @@ mod tests {
                 commit: "ca45".into(),
             },
         );
-        s.save_sources(&src).unwrap();
+        s.update_sources(|now| {
+            *now = src.clone();
+            Ok(())
+        })
+        .unwrap();
         let text = fs::read_to_string(s.meta.join("sources.json")).unwrap();
         assert!(
             text.contains(r#""version": 1"#)
