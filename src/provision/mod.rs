@@ -472,8 +472,8 @@ pub fn prepare_create<R: Runner>(
         && let Some(first) = first_start.as_mut()
     {
         let dir = crate::util::sh_quote(&req.workdir());
-        let (user, group) = crate::sandbox::labels::split_user(req.rec.session_user());
-        let owner = crate::util::sh_quote(&format!("{user}:{}", group.unwrap_or("")));
+        // No `user:` without a group: GNU chown refuses it for a numeric user.
+        let owner = crate::util::sh_quote(req.rec.session_user().trim_end_matches(':'));
         first.steps.install.insert(
             0,
             crate::kits::apply::InstallStep {

@@ -1841,18 +1841,16 @@ fn a_startup_hook_without_a_user_runs_as_the_session_user() {
 fn the_mountless_directory_goes_to_the_image_user_and_group() {
     let t = crate::testutil::test_env(&[]);
     crate::testutil::set_policy(&t, "mode = \"balanced\"");
-    let p = resolve(
-        image_workload("somebody:1001", ""),
-        vec![],
-        &ArgValues::default(),
-    )
-    .unwrap();
-    let (_, first) =
-        crate::provision::prepare_create(&t.ctx, &mut request(), &[], Some(&p)).unwrap();
-    let steps = first.expect("a first start").steps.install;
-    let step = steps.iter().find(|s| s.label == "the workspace directory");
-    let script = &step.expect("the workspace directory step").script;
-    assert!(script.contains("chown 'somebody:1001' "), "{script}");
+    // GNU chown refuses `1000:`, so a user without a group gets no colon.
+    for (user, owner) in [("somebody:1001", "'somebody:1001'"), ("1000", "'1000'")] {
+        let p = resolve(image_workload(user, ""), vec![], &ArgValues::default()).unwrap();
+        let (_, first) =
+            crate::provision::prepare_create(&t.ctx, &mut request(), &[], Some(&p)).unwrap();
+        let steps = first.expect("a first start").steps.install;
+        let step = steps.iter().find(|s| s.label == "the workspace directory");
+        let script = &step.expect("the workspace directory step").script;
+        assert!(script.contains(&format!("chown {owner} ")), "{script}");
+    }
 }
 
 /// A runtime-only credential's variable isn't passed to an install hook that declares it, nor
