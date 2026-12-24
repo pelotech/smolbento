@@ -152,7 +152,10 @@ fn an_install_grant_is_served_only_while_the_install_hooks_run() {
 fn an_install_only_grant_closes_the_guest_socket_after_the_install_hooks() {
     let close = exec_line(
         "root",
-        "umount -l /run/ssh-agent.sock; rm -f /run/ssh-agent.sock",
+        &format!(
+            "{}umount -l /run/ssh-agent.sock; rm -f /run/ssh-agent.sock",
+            crate::util::MOUNT_SH
+        ),
     );
     for (grant, closed) in [
         (r#"{"install":{"sign":null}}"#, true),

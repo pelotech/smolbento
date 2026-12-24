@@ -222,8 +222,10 @@ pub fn startup_script(kit: &str, hooks: &[&Hook]) -> String {
 /// Mounts tmpfs volumes (lost on stop, so this runs on every start, first: `00-volumes.sh`). A
 /// failed mount is logged, not fatal. `(path, mode)`.
 pub fn tmpfs_script(volumes: &[(String, Option<String>)]) -> String {
-    let mut s =
-        String::from("#!/bin/sh\n# tmpfs volumes of the sandbox's kits (written by smolbento).\n");
+    let mut s = format!(
+        "#!/bin/sh\n# tmpfs volumes of the sandbox's kits (written by smolbento).\n{}",
+        crate::util::MOUNT_SH
+    );
     for (path, mode) in volumes {
         let p = sh_quote(path);
         // /proc/mounts escapes a space, tab, newline and backslash in a path as octal.

@@ -11,10 +11,13 @@ pub fn lockdown_cmd(no_fuse: bool, read_only: &[String]) -> Option<String> {
     if no_fuse {
         lines.push("rm -f /dev/fuse".into());
     }
+    if !read_only.is_empty() {
+        lines.push(crate::util::MOUNT_SH.into());
+    }
     for f in read_only {
         let f = crate::util::sh_quote(f);
         lines.push(format!(
-            "[ ! -f {f} ] || {{ mount --bind {f} {f} && mount -o remount,bind,ro {f}; }}"
+            "[ ! -f {f} ] || {{ mount --bind {f} {f} && mount -o remount,bind,ro {f}; }} || exit 1"
         ));
     }
     (!lines.is_empty()).then(|| lines.join("\n"))

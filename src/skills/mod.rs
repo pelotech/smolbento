@@ -207,7 +207,7 @@ fn link_script_at(shared: &str, owner: &str, dirs: &[Dir]) -> Option<String> {
     }
     let s = crate::util::sh_quote(shared);
     Some(format!(
-        r#"S={s}
+        r#"{mount}S={s}
 {owner}
 {REAL}
 bind() {{
@@ -233,6 +233,7 @@ rc=0
   done
 done
 exit $rc"#,
+        mount = crate::util::MOUNT_SH,
         dirs = link.join(" ")
     ))
 }

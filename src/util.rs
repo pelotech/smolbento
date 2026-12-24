@@ -263,9 +263,87 @@ pub fn clean_path(path: &Path) -> PathBuf {
     clean
 }
 
+/// Goes before a guest script (run as root) that uses `mount` or `umount`: defines them through
+/// perl's `syscall` in an image without them, as Docker's hardened agent images are. Takes only the
+/// forms our scripts use: `mount --bind SRC DIR`, `mount -o remount,bind,ro DIR`, `mount -t tmpfs
+/// [-o OPTIONS] tmpfs DIR` and `umount [-l] DIR`.
+pub const MOUNT_SH: &str = r#"command -v mount >/dev/null 2>&1 && command -v umount >/dev/null 2>&1 || {
+sys() {
+command -v perl >/dev/null 2>&1 || { echo "the image has neither mount nor perl" >&2; return 127; }
+perl -e 'my ($op, $src, $dir, $type, $flags, $data) = @ARGV;
+my ($mount, $umount) = `uname -m` =~ /x86_64/ ? (165, 166) : (40, 39);
+my $r = $op eq "mount" ? syscall($mount, $src, $dir, $type, $flags + 0, $data) : syscall($umount, $dir, $flags + 0);
+$r == 0 or die "$op $dir: $!\n";' "$@"
+}
+mount() {
+case "$1 $2" in
+"--bind "*) sys mount "$2" "$3" none 4096 "" ;;
+"-o remount,bind,ro") sys mount none "$3" none 4129 "" ;;
+"-t tmpfs") if [ "$3" = -o ]; then sys mount tmpfs "$6" tmpfs 0 "$4"; else sys mount tmpfs "$4" tmpfs 0 ""; fi ;;
+*) echo "mount: unsupported: $*" >&2; return 1 ;;
+esac
+}
+umount() { if [ "$1" = -l ]; then sys umount "" "$2" "" 2; else sys umount "" "$1" "" 0; fi; }
+}
+"#;
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// With only a stand-in `perl` on the PATH, each form reaches it as the kernel's arguments.
+    #[cfg(unix)]
+    #[test]
+    fn mount_falls_back_to_perl() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let perl = t.path().join("perl");
+        std::fs::write(
+            &perl,
+            "#!/bin/sh\nshift 2\nprintf '[%s]' \"$@\"\necho\nexit 3\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&perl, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let run = |script: &str| {
+            let out = std::process::Command::new("/bin/sh")
+                .args(["-c", &format!("{MOUNT_SH}{script}")])
+                .env("PATH", t.path())
+                .output()
+                .unwrap();
+            (
+                out.status.code(),
+                String::from_utf8(out.stdout).unwrap(),
+                String::from_utf8(out.stderr).unwrap(),
+            )
+        };
+        for (script, want) in [
+            (
+                "mount --bind '/a b' /d",
+                "[mount][/a b][/d][none][4096][]\n",
+            ),
+            (
+                "mount -o remount,bind,ro /d",
+                "[mount][none][/d][none][4129][]\n",
+            ),
+            (
+                "mount -t tmpfs -o mode=1777 tmpfs /d",
+                "[mount][tmpfs][/d][tmpfs][0][mode=1777]\n",
+            ),
+            (
+                "mount -t tmpfs tmpfs /d",
+                "[mount][tmpfs][/d][tmpfs][0][]\n",
+            ),
+            ("umount /d", "[umount][][/d][][0]\n"),
+            ("umount -l /d", "[umount][][/d][][2]\n"),
+        ] {
+            let (code, out, err) = run(script);
+            assert_eq!((code, out.as_str()), (Some(3), want), "{script}: {err}");
+        }
+        std::fs::remove_file(&perl).unwrap();
+        let (code, _, err) = run("mount --bind /a /d");
+        assert_eq!(code, Some(127));
+        assert_eq!(err, "the image has neither mount nor perl\n");
+    }
 
     #[test]
     fn size_units() {

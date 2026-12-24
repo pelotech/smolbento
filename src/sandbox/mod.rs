@@ -272,14 +272,13 @@ fn setup<R: Runner>(
             sb.name()
         );
     }
-    // Not fatal: an image without `mount` keeps the files writable, as they were before.
-    if let Some(cmd) = lockdown_cmd(sb.meta.rec.no_fuse, &sb.meta.rec.read_only_files)
-        && let Err(e) = vm.exec_captured(&ExecSpec::sh(&sb.machine, "root", cmd))
-    {
-        crate::warning!(
-            "{}: couldn't apply the environment file's sandbox options: {e:#}",
-            sb.name()
-        );
+    // Fatal: the files can hold commands that run on the host, so the agent mustn't edit them.
+    if let Some(cmd) = lockdown_cmd(sb.meta.rec.no_fuse, &sb.meta.rec.read_only_files) {
+        vm.exec_captured(&ExecSpec::sh(&sb.machine, "root", cmd))
+            .context(
+                "couldn't protect the environment files from the agent (`writableEnvFiles: true` \
+                 leaves them writable)",
+            )?;
     }
     // Not fatal either: without the shims the agent prints URLs instead of opening them. Without
     // the bridge, any shims a fork's disk came with are removed (they'd reach its parent).
@@ -531,7 +530,7 @@ fn close_install_agent_socket<R: Runner>(vm: &Smolvm<R>, sb: &Sandbox) {
         return;
     }
     let s = crate::ssh_agent::GUEST_SOCKET;
-    let cmd = format!("umount -l {s}; rm -f {s}");
+    let cmd = format!("{}umount -l {s}; rm -f {s}", crate::util::MOUNT_SH);
     if let Err(e) = vm.exec_captured(&ExecSpec::sh(&sb.machine, "root", cmd)) {
         crate::warning!(
             "{}: couldn't close the install-phase SSH agent socket: {e:#}",

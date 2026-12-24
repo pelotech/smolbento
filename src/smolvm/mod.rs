@@ -22,6 +22,7 @@ pub use types::{EgressEvent, Machine, MachineState, PublishedPort};
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow};
@@ -299,25 +300,19 @@ impl Runner for ProcessRunner {
     }
 
     fn interactive(&self, args: &[String]) -> Result<i32> {
-        use std::os::unix::process::CommandExt;
         let span = self.trace(args);
         let mut command = self.base()?;
         command.args(args);
-        // A caller with a sandbox to stop or remove ignores the hang-up before calling (see
-        // `cli::run`), and an ignored signal is inherited: the child would outlive a closed
-        // terminal. It has to end with the terminal, so it gets the default back.
-        // SAFETY: `signal` is async-signal-safe, and nothing else runs between fork and exec.
-        unsafe {
-            command.pre_exec(|| {
-                libc::signal(libc::SIGHUP, libc::SIG_DFL);
-                Ok(())
-            });
-        }
+        // A hang-up ends the child, not us: we return when it exits. Set before the spawn: an exec
+        // resets a handled signal to its default, but would keep one a caller ignores (`cli::run`).
+        let _hangup = pass_on_hangup();
         let mut child = command.spawn().with_context(|| self.spawn_error())?;
-        // Set after the spawn, so the child keeps the default. From here Ctrl-C belongs to it,
-        // and a hang-up ends it, not us: we return when it exits.
-        let _guard = IgnoreSignals::new(&[libc::SIGINT, libc::SIGHUP]);
-        let status = child.wait().context("waiting for smolvm")?;
+        SESSION.store(child.id() as i32, Ordering::Relaxed);
+        // Set after the spawn, so the child keeps the default. From here Ctrl-C belongs to it.
+        let _guard = IgnoreSignals::new(&[libc::SIGINT]);
+        let status = child.wait();
+        SESSION.store(0, Ordering::Relaxed);
+        let status = status.context("waiting for smolvm")?;
         span.record("code", exit_code(status));
         Ok(exit_code(status))
     }
@@ -402,9 +397,38 @@ impl Drop for IgnoreSignals {
     }
 }
 
+/// The process of the running `interactive` call, 0 without one.
+static SESSION: AtomicI32 = AtomicI32::new(0);
+
+/// Passes a hang-up on to `SESSION` until dropped. macOS sends it only to the terminal's first
+/// process, which is us when a terminal or tmux starts `bento run` without a shell.
+fn pass_on_hangup() -> IgnoreSignals {
+    extern "C" fn pass_on(sig: libc::c_int) {
+        let pid = SESSION.load(Ordering::Relaxed);
+        if pid > 0 {
+            // SAFETY: `kill` is async-signal-safe.
+            unsafe { libc::kill(pid, sig) };
+        }
+    }
+    let handler = pass_on as extern "C" fn(libc::c_int) as libc::sighandler_t;
+    // SAFETY: the handler only calls async-signal-safe functions; Drop restores the previous one.
+    IgnoreSignals(vec![(libc::SIGHUP, unsafe {
+        libc::signal(libc::SIGHUP, handler)
+    })])
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    /// A hang-up only we get ends the session, also when the caller ignores it (`cli::run`).
+    #[test]
+    fn a_hangup_is_passed_on_to_the_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let _ignored = IgnoreSignals::new(&[libc::SIGHUP]);
+        let vm = script(dir.path(), "sleep 0.3; kill -HUP $PPID; exec sleep 20");
+        assert_eq!(vm.interactive(&[]).unwrap(), 128 + libc::SIGHUP);
+    }
 
     use std::os::unix::fs::PermissionsExt;
 

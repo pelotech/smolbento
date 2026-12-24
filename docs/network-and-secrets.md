@@ -72,7 +72,7 @@ network --id`), `--json` the same rules as `{"rules": [...]}`, and `-q` only the
   which rules smolvm doesn't fully enforce.
 - `bento policy reset` stops running sandboxes, then removes the mode and every rule. The next create
   or start asks for a mode again.
-- Policy changes reach only the sandboxes this setup (its data directory) created, even when another
+- Policy and secret changes reach only the sandboxes this setup (its data directory) created, even when another
   setup shares the same `smolvm.home`.
 - `policy log` and `policy approval` show what smolvm blocked. A hosted sandbox's egress process logs
   its own denials (by port or name) to `egress.log` instead. `policy approval` lists hosts with no
