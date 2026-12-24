@@ -4,11 +4,12 @@ use super::super::{Cli, Cmd, SandboxOpts};
 use super::*;
 use crate::testutil::*;
 
-/// No machine touched: only the lookup that checks the name is free.
+/// No machine touched: only the lookups that check the name is free.
 fn no_machine_calls(t: &TestEnv) -> bool {
     !t.calls()
         .iter()
-        .any(|l| l.starts_with("machine ") && !l.starts_with("machine status"))
+        .filter(|l| l.starts_with("machine "))
+        .any(|l| !l.starts_with("machine status") && !l.starts_with("machine ls"))
 }
 
 /// A kit env whose sandbox names are all free.
@@ -432,11 +433,16 @@ fn bad_kit_flags_fail_before_smolvm() {
 #[test]
 fn a_kit_create_on_an_existing_name_adds_no_rules() {
     let mut t = kit_env();
-    t.runner().ok(
-        &["machine", "status"],
-        &json("sbx-shell-proj", "stopped", "shell-proj"),
-    );
-    let err = t.sbt_err(&["create", "shell", ".", "--kit", &v2_fixture("tool-mixin")]);
+    t.sandboxes(&[("shell-proj", "stopped", &[])]);
+    let err = t.sbt_err(&[
+        "create",
+        "shell",
+        ".",
+        "--name",
+        "shell-proj",
+        "--kit",
+        &v2_fixture("tool-mixin"),
+    ]);
     assert!(err.contains("already exists"), "{err}");
     assert!(sandbox_rules(&t, "shell-proj").is_empty());
 }
@@ -1379,10 +1385,7 @@ fn a_template_refuses_kits_that_add_image_layers() {
 #[test]
 fn create_of_a_taken_name_fails_before_printing_or_fetching_kits() {
     let mut t = kit_env();
-    t.runner().ok(
-        &["machine", "status"],
-        &json("sbx-shell-proj", "stopped", "shell-proj"),
-    );
+    t.sandboxes(&[("shell-proj", "stopped", &[])]);
     v3_kit(
         &t,
         "kit",
@@ -1390,17 +1393,19 @@ fn create_of_a_taken_name_fails_before_printing_or_fetching_kits() {
         &[],
     );
     let err = t
-        .sbt(&["create", "shell", ".", "--kit", "./kit"])
+        .sbt(&[
+            "create",
+            "shell",
+            ".",
+            "--name",
+            "shell-proj",
+            "--kit",
+            "./kit",
+        ])
         .unwrap_err();
     assert_eq!(err.to_string(), "sandbox 'shell-proj' already exists");
     assert_eq!(t.stdout(), "");
-    assert_eq!(
-        t.calls(),
-        [
-            "machine ls --json",
-            "machine status -n sbx-shell-proj --json"
-        ]
-    );
+    assert_eq!(t.calls(), ["machine ls --json"]);
 }
 
 #[test]

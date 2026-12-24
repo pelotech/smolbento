@@ -821,12 +821,19 @@ pub fn create<R: Runner>(
     create_with(ctx, req, deny_network, kits, None, &mut |_| {})
 }
 
-/// Fails when a sandbox named `name` exists.
+/// Fails when a sandbox named `name` exists, or one that differs only in case: their files and
+/// units are named after them, and macOS file systems ignore case.
 pub fn check_free<R: Runner>(ctx: &Ctx<R>, name: &str) -> Result<()> {
-    if sandbox::find(&ctx.vm, name)?.is_some() {
-        bail!("sandbox '{name}' already exists");
+    let all = sandbox::list(&ctx.vm)?;
+    match all.iter().find(|sb| name::same(sb.name(), name)) {
+        Some(sb) if sb.name() == name => bail!("sandbox '{name}' already exists"),
+        Some(sb) => bail!(
+            "sandbox name '{name}' differs only in case from the existing sandbox '{}'; pass \
+             --name to choose a different name",
+            sb.name()
+        ),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// `create` once the name is known to be free, or with `prepared` steps whose rules are already
