@@ -51,7 +51,7 @@ since Docker's storage can't sit on an overlay.
 
 **Run** creates and starts as needed, then execs the agent as `agent` in the workspace. A v3 workload
 kit's agent runs as its image user through `/bin/bash`. While attached, the session writes
-`~/.cache/smolbento/sessions/<name>/<pid>`. On exit it removes that file and stops the sandbox if no
+`~/.cache/smolbento/sessions/<name>/<pid>`, as `exec` and `ssh proxy` do. On exit `run` removes that file and stops the sandbox if no
 other session is live, unless the sandbox was started with `run -d`.
 
 ## Code map

@@ -7,7 +7,7 @@ use super::{Ctx, SshCmd};
 use crate::bridge;
 use crate::ctx::Out;
 use crate::provision;
-use crate::sandbox;
+use crate::sandbox::{self, session};
 use crate::smolvm::Runner;
 use crate::ssh::server::{self, Target};
 
@@ -46,6 +46,8 @@ where
             ctx.program
         );
     };
+    // So a `run` that ends meanwhile doesn't stop or remove the sandbox under this connection.
+    let _session = session::Session::register(&ctx.paths.sessions(), sb.name())?;
     provision::ensure_running(ctx, &mut sb)?;
     let spawner = ctx
         .vm
@@ -80,7 +82,7 @@ mod tests {
     use russh::client::{self, Handle};
     use russh::{Channel, ChannelMsg};
 
-    use super::sandbox_of;
+    use super::{sandbox_of, session};
     use crate::testutil::*;
 
     #[test]
@@ -239,6 +241,20 @@ while [ \"$1\" != \"--\" ]; do shift; done\nshift\nexec \"$@\"\n",
                 None => panic!("channel ended without a reply"),
             }
         }
+    }
+
+    #[test]
+    fn a_connection_counts_as_a_session_until_it_ends() {
+        let mut t = test_env(&[]);
+        t.running_proj();
+        FakeSmolvm::install(&t, None);
+        let sessions = t.ctx.paths.sessions();
+        let dir = sessions.clone();
+        let live = drive(&mut t, "claude-proj.sbx", |_h| async move {
+            session::live_sessions(&dir, "claude-proj")
+        });
+        assert_eq!(live, 1);
+        assert_eq!(session::live_sessions(&sessions, "claude-proj"), 0);
     }
 
     #[test]

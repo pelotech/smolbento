@@ -224,9 +224,11 @@ fn run_one(
 /// The longest line passed on whole; a longer one (binary output, a progress bar without newlines)
 /// is passed on in pieces of this size, so memory stays bounded.
 const MAX_LINE: usize = 64 * 1024;
+/// Lines read ahead of the terminal; past that the command waits.
+const MAX_QUEUED: usize = 64;
 
 /// Sends `output` line by line, without the newline, until it ends or nobody listens.
-fn read_lines(mut output: impl Read, lines: &mpsc::Sender<Vec<u8>>) {
+fn read_lines(mut output: impl Read, lines: &mpsc::SyncSender<Vec<u8>>) {
     let mut line = Vec::new();
     let mut chunk = [0u8; 8192];
     loop {
@@ -261,7 +263,7 @@ fn watch(
     timeout: Option<Duration>,
     c: &HostCommand,
 ) -> Result<()> {
-    let (lines, received) = mpsc::channel();
+    let (lines, received) = mpsc::sync_channel(MAX_QUEUED);
     std::thread::spawn(move || read_lines(output, &lines));
     // A timeout past what `Instant` holds is no deadline at all.
     let deadline = timeout.and_then(|t| Instant::now().checked_add(t));
@@ -274,7 +276,6 @@ fn watch(
             Ok(line) => {
                 writeln!(out, "{indent}{}", String::from_utf8_lossy(&line))?;
                 out.flush()?;
-                continue;
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => output_open = false,
             Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -474,6 +475,31 @@ mod tests {
     }
 
     #[test]
+    fn a_timeout_ends_a_command_that_keeps_printing() {
+        let d = tempfile::tempdir().unwrap();
+        let chatty = HostCommand {
+            timeout: Some("1s".into()),
+            // Ends by itself, so a missed timeout fails this test instead of hanging it.
+            ..command("for i in $(seq 500); do echo tick; sleep 0.01; done")
+        };
+        let (out, result) = run_in(d.path(), false, Phase::Initialize, &[chatty]);
+        let e = result.unwrap_err().to_string();
+        assert!(e.ends_with("timed out after 1s"), "{e}");
+        assert!(out.contains("      tick\n"), "{out}");
+    }
+
+    #[test]
+    fn output_left_when_the_command_exits_is_all_printed() {
+        let d = tempfile::tempdir().unwrap();
+        let (out, result) = run_in(d.path(), false, Phase::Initialize, &[command("seq 5000")]);
+        result.unwrap();
+        assert_eq!(
+            out.lines().filter(|l| l.starts_with("      ")).count(),
+            5000
+        );
+    }
+
+    #[test]
     fn a_timeout_holds_when_the_command_closed_its_output() {
         let d = tempfile::tempdir().unwrap();
         let quiet = HostCommand {
@@ -558,7 +584,7 @@ mod tests {
 
     #[test]
     fn a_long_line_is_passed_on_in_pieces() {
-        let (tx, rx) = mpsc::channel();
+        let (tx, rx) = mpsc::sync_channel(MAX_QUEUED);
         let input = [vec![b'x'; MAX_LINE + 10], b"\nend".to_vec()].concat();
         read_lines(&input[..], &tx);
         drop(tx);
