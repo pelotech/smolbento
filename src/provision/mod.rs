@@ -155,6 +155,7 @@ pub(crate) fn start_if_stopped<R: Runner>(
     sb: &mut Sandbox,
     plan: impl FnOnce() -> Result<StartPlan>,
 ) -> Result<()> {
+    sb.check_finished()?;
     sweep_orphans(ctx);
     refresh_services(ctx, sb);
     if sb.is_running() {
@@ -826,7 +827,10 @@ pub fn create<R: Runner>(
 pub fn check_free<R: Runner>(ctx: &Ctx<R>, name: &str) -> Result<()> {
     let all = sandbox::list(&ctx.vm)?;
     match all.iter().find(|sb| name::same(sb.name(), name)) {
-        Some(sb) if sb.name() == name => bail!("sandbox '{name}' already exists"),
+        Some(sb) if sb.name() == name => {
+            sb.check_finished()?;
+            bail!("sandbox '{name}' already exists")
+        }
         Some(sb) => bail!(
             "sandbox name '{name}' differs only in case from the existing sandbox '{}'; pass \
              --name to choose a different name",

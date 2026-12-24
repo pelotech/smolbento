@@ -27,6 +27,9 @@ pub const FORK_OF: &str = "sbx.fork-of";
 /// The setup that created it (`host_service::namespace`): policy changes reach only their own setup's
 /// sandboxes, though setups can share a smolvm home. A fork inherits it.
 pub const SETUP: &str = "sbx.setup";
+/// `true` from create until its setup is done: one left by an interrupted create (Ctrl-C, a closed
+/// terminal) would otherwise look finished, with steps that never run again.
+pub const UNFINISHED: &str = "sbx.unfinished";
 pub const KITS: &str = "sbx.kits";
 
 /// The `sbx.kits` value for `kits`.
@@ -295,6 +298,8 @@ pub struct Meta {
     pub fork_of: Option<String>,
     /// `sbx.setup`: the setup (`host_service::namespace`) whose policy applies to it.
     pub setup: Option<String>,
+    /// Its create hasn't finished (`sbx.unfinished`).
+    pub unfinished: bool,
     /// Created with the bridge socket mounted: starts install the guest shims (`sbx.bridge`).
     pub bridge: bool,
     /// Its host sockets are served by units, not by an attached session (`sbx.service`).
@@ -340,6 +345,7 @@ impl Meta {
             ),
             (FORK_OF, self.fork_of.clone()),
             (SETUP, self.setup.clone()),
+            (UNFINISHED, flag(self.unfinished)),
             (
                 KITS,
                 (!self.rec.kits.is_empty()).then(|| json(&self.rec.kits)),
@@ -417,6 +423,7 @@ impl Meta {
                 && json::<Vec<ClonedRepo>>(labels, CLONES).is_none(),
             fork_of: text(FORK_OF),
             setup: text(SETUP),
+            unfinished: flag(UNFINISHED),
             bridge: flag(BRIDGE),
             service: flag(SERVICE),
             host_mounts: json(labels, HOST_MOUNTS).unwrap_or_default(),

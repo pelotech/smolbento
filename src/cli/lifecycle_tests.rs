@@ -360,6 +360,8 @@ fn kit_template(create_args: &[&str]) -> TestEnv {
         .windows(2)
         .filter(|w| w[0] == "--label")
         .filter_map(|w| w[1].split_once('=').map(|(k, v)| (k.into(), v.into())))
+        // The end of the create changed this one.
+        .filter(|(k, _): &(String, String)| k != crate::sandbox::labels::UNFINISHED)
         .collect();
     let labels: Vec<(&str, &str)> = labels
         .iter()

@@ -1,5 +1,7 @@
 use std::path::{Path, PathBuf};
 
+use anyhow::{Result, bail};
+
 use crate::bridge;
 use crate::smolvm::{CreateSpec, Credential, Mount, NetworkSpec, PortMap};
 use crate::ssh_agent::{self as agent, AgentLabel};
@@ -130,6 +132,8 @@ pub fn meta(req: &CreateRequest) -> Meta {
             .collect(),
         fork_of: None,
         setup: req.setup.clone(),
+        // The builder has no setup of its own beyond what every start repeats.
+        unfinished: !name::is_internal(&req.name),
         // Internal sandboxes (`_builder`) never have a user attached.
         bridge: !req.no_bridge && !name::is_internal(&req.name),
         service: req.host_services.is_some() && !name::is_internal(&req.name),
@@ -166,6 +170,20 @@ pub fn drop_unsafe_bridge(
         dir.display(),
         req.name
     ))
+}
+
+/// Refuses a guest path smolvm can't start a machine with: it passes them on the kernel's command
+/// line, which takes only printable ASCII, and a `"` ends a value there.
+pub fn check_guest_paths(spec: &CreateSpec) -> Result<()> {
+    let bad = |g: &&str| !g.bytes().all(|b| matches!(b, b' '..=b'~') && b != b'"');
+    let Some(guest) = spec.mounts.iter().map(|m| m.guest.as_str()).find(bad) else {
+        return Ok(());
+    };
+    bail!(
+        "smolvm can't use the path {guest} inside a sandbox: only plain ASCII characters without \
+         '\"' work there\n  try: rename the folder, or give it another path in the sandbox as an \
+         extra workspace: bento create AGENT OTHER_FOLDER FOLDER:/data"
+    )
 }
 
 pub fn spec(req: &CreateRequest) -> CreateSpec {

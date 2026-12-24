@@ -233,6 +233,50 @@ fn a_create_whose_first_start_fails_removes_the_sandbox() {
     assert!(err.chain().any(|e| e.is::<crate::smolvm::SmolvmError>()));
 }
 
+/// The mark is set by the create itself and cleared last, so an interrupted create keeps it.
+#[test]
+fn a_create_is_marked_unfinished_until_its_last_step() {
+    let fake = FakeRunner::new();
+    let created = stopped().replace(
+        "\"sbx.docker\": \"true\"",
+        "\"sbx.unfinished\": \"true\",\n    \"sbx.docker\": \"false\"",
+    );
+    fake.ok(&["machine", "status"], &created);
+    let vm = Smolvm::new(fake);
+    let sb = create(&vm, &request(), &plan(), |_| unreachable!(), &mut |_| {}).unwrap();
+    sb.check_finished().unwrap();
+    let lines = vm.runner().call_lines();
+    assert!(
+        lines[0].contains("--label sbx.unfinished=true"),
+        "{lines:#?}"
+    );
+    assert_eq!(
+        lines.last().unwrap(),
+        &format!("machine update -n {MACHINE} --label sbx.unfinished=false")
+    );
+}
+
+#[test]
+fn a_guest_path_smolvm_cant_use_is_refused_before_the_machine_is_made() {
+    for (path, ok) in [("/w/a b'$", true), ("/w/\u{e9}", false), ("/w/a\"b", false)] {
+        let vm = created_vm();
+        let req = CreateRequest {
+            workspaces: vec![crate::workspace::Workspace {
+                path: path.into(),
+                target: None,
+                read_only: false,
+            }],
+            ..request()
+        };
+        let made = create(&vm, &req, &plan(), |_| unreachable!(), &mut |_| {});
+        assert_eq!(made.is_ok(), ok, "{path}");
+        if let Err(e) = made {
+            assert!(e.to_string().contains("plain ASCII"), "{e}");
+            assert!(vm.runner().call_lines().is_empty());
+        }
+    }
+}
+
 const LAUNCH: &str = "exec dockerd >/var/log/dockerd.log 2>&1";
 const PROBE: &str = "curl -sf --unix-socket /var/run/docker.sock http://localhost/_ping >/dev/null \
                      2>&1 || docker version >/dev/null 2>&1";
