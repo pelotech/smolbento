@@ -49,6 +49,8 @@ impl Decision {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+// A misspelled name would drop a deny, or widen a rule.
+#[serde(deny_unknown_fields)]
 pub struct Rule {
     pub id: String,
     pub decision: Decision,
@@ -115,12 +117,17 @@ fn default_created_via() -> String {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SandboxPolicy {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<Rule>,
+    /// v0.24 and older wrote it; ignored since.
+    #[serde(default, skip_serializing)]
+    pub deny_network: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Policy {
     /// `None` until the user chooses (the first `run`/`create` asks).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -550,6 +557,20 @@ impl Policy {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_misspelled_name_is_refused() {
+        let rule = "id = \"r\"\ndecision = \"deny\"\nresources = [\"a.com\"]\n";
+        toml::from_str::<Policy>(&format!("[[rules]]\n{rule}")).unwrap();
+        for bad in [
+            format!("[[rule]]\n{rule}"),
+            format!("[[rules]]\nsandbox = \"web\"\n{rule}"),
+            format!("[[sandboxes.web.rule]]\n{rule}"),
+        ] {
+            let e = toml::from_str::<Policy>(&bad).unwrap_err().to_string();
+            assert!(e.contains("unknown field"), "{e}");
+        }
+    }
 
     #[test]
     fn copy_sandbox_clones_rules() {

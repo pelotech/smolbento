@@ -2,7 +2,7 @@ use anyhow::Result;
 use std::io::Write;
 
 use super::{Ctx, SettingsCmd, table};
-use crate::config::{SETTINGS, SettingDef, Settings, Source};
+use crate::config::{SETTINGS, SettingDef, Settings, Source, parse_bool};
 use crate::smolvm::Runner;
 
 pub fn run<R: Runner>(ctx: &mut Ctx<R>, cmd: SettingsCmd) -> Result<i32> {
@@ -44,10 +44,9 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, cmd: SettingsCmd) -> Result<i32> {
 /// Booleans are JSON booleans; everything else is a string.
 fn doc(settings: &Settings, def: &SettingDef) -> Result<serde_json::Value> {
     let (value, source) = settings.get(def.key)?;
-    let typed = |v: &str| match v {
-        "true" if def.is_bool() => serde_json::Value::Bool(true),
-        "false" if def.is_bool() => serde_json::Value::Bool(false),
-        other => other.into(),
+    let typed = |v: &str| match parse_bool(v) {
+        Ok(b) if def.is_bool() => serde_json::Value::Bool(b),
+        _ => v.into(),
     };
     Ok(serde_json::json!({
         "default": typed(def.default),

@@ -171,6 +171,13 @@ fn dispatch_with<R: Runner>(
             crate::warning!("ignoring {}: {err}", path.display());
         }
     }
+    // `diagnose` reports them itself; `_serve` runs once per connection.
+    if !matches!(cmd, Cmd::Diagnose(_) | Cmd::Serve { .. }) {
+        for key in ctx.settings.unknown() {
+            let path = ctx.paths.config_file();
+            crate::warning!("{}: ignoring unknown setting '{key}'", path.display());
+        }
+    }
     match cmd {
         Cmd::Run(a) => run::run(ctx, &a),
         Cmd::Create(a) => lifecycle::create(ctx, &a),

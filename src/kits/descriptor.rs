@@ -33,7 +33,7 @@ impl InjectCfg {
     /// One outbound rewrite rule, as smolvm presents it (credential@1 `apiKey.inject[]`, the same
     /// in v2 and v3). `header`/`format` set a header. `scheme` is the non-header presentation:
     /// `bearer` is shorthand for `Authorization: Bearer %s`, and `basic` sends the credential as
-    /// the password of HTTP basic auth for `username`, which a username alone also implies.
+    /// the password of HTTP basic auth for `username`, which only it takes.
     /// smolvm can present only these two, so any other scheme is refused here rather than
     /// sending the raw value.
     pub(super) fn into_inject(self) -> Result<Inject> {

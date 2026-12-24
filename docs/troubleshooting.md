@@ -99,7 +99,8 @@ the next command downloads smolvm again.
 
 ## `diagnose` says `FAIL config`
 
-Cause: `~/.config/smolbento/config.toml` doesn't parse. The message shows the error.
+Cause: `~/.config/smolbento/config.toml` doesn't parse, has a section other than `[settings]`,
+or has a setting that doesn't exist. The message says which.
 
 ```sh
 # reset one setting, or fix the file by hand

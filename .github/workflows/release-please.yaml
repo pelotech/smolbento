@@ -130,29 +130,44 @@ jobs:
         with:
           driver: docker-container
 
-      # A published version is never pushed again, so its digest and signature don't change.
+      # A published version is never pushed again, so its digest doesn't change. A rerun still signs
+      # it if the first run failed to.
       - name: Build and push
         id: push
         run: |
           if docker buildx imagetools inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then
             echo "$IMAGE:$VERSION is already published"
-            exit 0
+          else
+            docker buildx build -f kits/nix/nix.yaml kits/nix \
+              --platform linux/amd64,linux/arm64 --push -t "$IMAGE:$VERSION"
           fi
-          docker buildx build -f kits/nix/nix.yaml kits/nix \
-            --platform linux/amd64,linux/arm64 --push \
-            -t "$IMAGE:$VERSION" -t "$IMAGE:latest" --metadata-file meta.json
-          echo "digest=$(jq -r '."containerimage.digest"' meta.json)" >> "$GITHUB_OUTPUT"
+          digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{.Manifest.Digest}}')
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
       # Signed with the released smolbento users run (0.26.0 has the alias and default signers).
       - uses: $/.github/actions/smolbento-release
-        if: ${{ steps.push.outputs.digest != '' }}
         with:
           minimum: "0.26.0"
       - name: Sign
-        if: ${{ steps.push.outputs.digest != '' }}
-        run: bento kit sign "$IMAGE@$DIGEST"
+        run: |
+          bento kit verify "$IMAGE@$DIGEST" \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release-please.yaml@refs/heads/main" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com ||
+            bento kit sign "$IMAGE@$DIGEST"
         env:
           DIGEST: ${{ steps.push.outputs.digest }}
+
+      # Only once it is signed. A rerun of an old release leaves the newer one's tag alone.
+      - name: Tag as latest
+        run: |
+          newest=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
+            --limit 50 --json tagName --jq '[.[].tagName | select(startswith("nix-kit-v"))][0]')
+          if [ "$newest" = "nix-kit-v$VERSION" ]; then
+            docker buildx imagetools create -t "$IMAGE:latest" "$IMAGE@$DIGEST"
+          fi
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # release-please marks every new release "Latest", kits included; that badge belongs to
       # smolbento's newest release, which has the binaries.
