@@ -2,7 +2,11 @@
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
@@ -70,6 +74,59 @@ pub fn wait_until(
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
+}
+
+/// How long a command that hands over a login or secret may take, a prompt to unlock a password
+/// manager included.
+pub const COMMAND_LIMIT: Duration = Duration::from_secs(60);
+
+/// Runs `cmd` with `input` on stdin. Collects its stdout when it succeeds, else its stderr: a
+/// process it left behind may hold the other open. One still running after `limit`, or
+/// whose output a process it left behind holds open, is `None` (and killed): waiting for it could
+/// take forever.
+pub fn run_limited(cmd: &mut Command, input: &[u8], limit: Duration) -> Result<Option<Output>> {
+    let until = Instant::now() + limit;
+    // Not in its own process group: a command that asks on the terminal would be stopped.
+    let mut child = cmd
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .with_context(|| format!("running {}", cmd.get_program().display()))?;
+    // A command that doesn't read it may be gone already.
+    let _ = child.stdin.take().expect("piped stdin").write_all(input);
+    let stdout = read_all(child.stdout.take().expect("piped stdout"));
+    let stderr = read_all(child.stderr.take().expect("piped stderr"));
+    let Some(status) = wait_until(&mut child, until)? else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Ok(None);
+    };
+    let text = |rx: mpsc::Receiver<Vec<u8>>| {
+        rx.recv_timeout(until.saturating_duration_since(Instant::now()))
+            .ok()
+    };
+    let (stdout, stderr) = if status.success() {
+        (text(stdout), Some(Vec::new()))
+    } else {
+        (Some(Vec::new()), text(stderr))
+    };
+    Ok(stdout.zip(stderr).map(|(stdout, stderr)| Output {
+        status,
+        stdout,
+        stderr,
+    }))
+}
+
+/// Reads `r` to its end on a thread, so a full pipe never blocks the command.
+fn read_all(mut r: impl Read + Send + 'static) -> mpsc::Receiver<Vec<u8>> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = r.read_to_end(&mut bytes);
+        let _ = tx.send(bytes);
+    });
+    rx
 }
 
 /// Sets `key` in `env` to `value` unless it is already set.

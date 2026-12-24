@@ -1,14 +1,16 @@
 //! Registry logins from Docker's config file and credential helpers.
 
 use std::fs;
-use std::io::Write;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Command;
+use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use oci_client::secrets::RegistryAuth;
 use serde_json::Value;
+
+use crate::util::{COMMAND_LIMIT, run_limited};
 
 pub(super) fn docker_config_dir() -> Option<PathBuf> {
     std::env::var_os("DOCKER_CONFIG")
@@ -16,10 +18,13 @@ pub(super) fn docker_config_dir() -> Option<PathBuf> {
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".docker")))
 }
 
-/// Credentials from the host's docker login, if any. Read-only; values are never logged.
+/// Credentials from the host's docker login, if any: `Bearer` is an identity token, which only
+/// `docker_login` can turn into a login. Read-only; values are never logged.
 pub(super) fn docker_auth(host: &str) -> Option<RegistryAuth> {
     let text = fs::read_to_string(docker_config_dir()?.join("config.json")).ok()?;
-    auth_from_config(&text, host, &credential_helper)
+    auth_from_config(&text, host, &|name, server| {
+        credential_helper(name, server, COMMAND_LIMIT)
+    })
 }
 
 /// Docker Hub's entry is keyed by its legacy URL.
@@ -65,21 +70,22 @@ pub(super) fn auth_from_config(
 }
 
 /// Runs `docker-credential-<name> get`, only when that binary is on PATH.
-pub(super) fn credential_helper(name: &str, server: &str) -> Option<RegistryAuth> {
+pub(super) fn credential_helper(name: &str, server: &str, limit: Duration) -> Option<RegistryAuth> {
     if name.is_empty() || name.contains(['/', '\\']) {
         return None;
     }
     let bin = format!("docker-credential-{name}");
     crate::util::find_on_path(std::env::var_os("PATH"), &bin)?;
-    let mut child = Command::new(&bin)
-        .arg("get")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    child.stdin.take()?.write_all(server.as_bytes()).ok()?;
-    let out = child.wait_with_output().ok()?;
+    let out = match run_limited(Command::new(&bin).arg("get"), server.as_bytes(), limit).ok()? {
+        Some(out) => out,
+        None => {
+            crate::warning!(
+                "{bin} didn't answer in {} seconds; going on without its login",
+                limit.as_secs()
+            );
+            return None;
+        }
+    };
     if !out.status.success() {
         return None;
     }

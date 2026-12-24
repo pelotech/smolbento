@@ -348,6 +348,10 @@ for token-only registries such as ghcr.io. Docker Hub, `dhi.io` and Quay robots 
 https://…` with the exact URL. The login goes only over HTTPS (or plain HTTP to a localhost
 registry), and only to the registry, `auth.docker.io` for Docker Hub, or that URL.
 
+Without a stored credential, smolbento pulls kits and images anonymously. If the registry refuses
+that, it uses your machine's `docker login`, credential helpers included. A helper that doesn't
+answer in 60 seconds is skipped with a warning.
+
 A kit pull without a stored login accepts a token server on another host only for Docker Hub and
 `registry.gitlab.com`. For any other such registry, including a self-hosted GitLab, store a login.
 

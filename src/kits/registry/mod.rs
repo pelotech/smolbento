@@ -189,30 +189,8 @@ fn fetch_ref(
     // The same normaliser the trust check uses, so both read the ref alike.
     trust::normalise(reference)?;
     let r = parse_ref(reference)?;
-    let client = new_client(&r);
-    // A stored registry secret (`bento secret set --registry`) is used instead of anonymous.
-    let stored = logins
-        .auth_for(r.registry(), r.repository())
-        .with_context(|| format!("logging in to {} with its registry secret", r.registry()))?;
-    block_on("registry client", async {
-        if let Some(auth) = stored {
-            return fetch(&client, &r, &auth, cache, require_kit, layers)
-                .await
-                .with_context(|| format!("pulling {} with its registry secret", r.whole()));
-        }
-        let anonymous = RegistryAuth::Anonymous;
-        let first = fetch(&client, &r, &anonymous, cache, require_kit, layers).await;
-        match first {
-            Ok(f) => Ok(f),
-            // Private images answer anonymous pulls with 401/403; only then try the docker login.
-            Err(e) if is_auth_error(&e) => match docker_auth(r.resolve_registry()) {
-                Some(auth) => fetch(&client, &r, &auth, cache, require_kit, layers)
-                    .await
-                    .map_err(|e2| e2.context(format!("{e:#} (anonymous)"))),
-                None => Err(e),
-            },
-            Err(e) => Err(e),
-        }
+    with_login(&r, logins, RegistryOperation::Pull, async |auth| {
+        fetch(&new_client(&r), &r, auth, cache, require_kit, layers).await
     })
 }
 
@@ -224,9 +202,9 @@ pub fn push_v2(reference: &str, payload: &artifact::Payload, logins: Logins) -> 
     let created = humantime::format_rfc3339_seconds(std::time::SystemTime::now()).to_string();
     let (manifest, blobs) = artifact::manifest(payload, &created);
     with_client(&r, logins, RegistryOperation::Push, async |client| {
-        for (d, bytes) in blobs {
+        for (d, bytes) in &blobs {
             client
-                .push_blob(&r, bytes, &d)
+                .push_blob(&r, bytes.clone(), d)
                 .await
                 .with_context(|| format!("pushing blob {d}"))?;
         }
@@ -243,26 +221,72 @@ pub fn push_v2(reference: &str, payload: &artifact::Payload, logins: Logins) -> 
     Ok(manifest)
 }
 
-/// Runs F with a client logged in to R's registry for OP: with the stored registry secret (a
-/// token scoped to OP), else the host's docker login, else anonymously.
-fn with_client<T>(
+/// Runs F with the auth to use at R's registry for OP: the stored registry secret (a token scoped
+/// to OP) when there is one. Else a push uses the host's docker login, and a pull is anonymous,
+/// with the docker login only when that is refused: an expired login must not block a public kit.
+fn with_login<T>(
     r: &Reference,
     logins: Logins,
     op: RegistryOperation,
-    f: impl AsyncFnOnce(&Client) -> Result<T>,
+    f: impl AsyncFn(&RegistryAuth) -> Result<T>,
 ) -> Result<T> {
+    let run = |auth: &RegistryAuth| block_on("registry client", f(auth));
     let stored = match op {
         RegistryOperation::Push => logins.push_auth(r.registry(), r.repository()),
         RegistryOperation::Pull => logins.auth_for(r.registry(), r.repository()),
     }
     .with_context(|| format!("logging in to {} with its registry secret", r.registry()))?;
-    let auth = stored
-        .or_else(|| docker_auth(r.resolve_registry()))
-        .unwrap_or(RegistryAuth::Anonymous);
-    let client = new_client(r);
-    block_on("registry client", async {
+    if let Some(auth) = stored {
+        return run(&auth).with_context(|| format!("using {} with its registry secret", r.whole()));
+    }
+    if matches!(op, RegistryOperation::Push) {
+        return run(&docker_login(r, "pull,push")?.unwrap_or(RegistryAuth::Anonymous));
+    }
+    anonymous_first(run, || docker_login(r, "pull"))
+}
+
+/// RUN anonymously, and again with LOGIN when the registry refused that.
+fn anonymous_first<T>(
+    run: impl Fn(&RegistryAuth) -> Result<T>,
+    login: impl FnOnce() -> Result<Option<RegistryAuth>>,
+) -> Result<T> {
+    let e = match run(&RegistryAuth::Anonymous) {
+        Err(e) if is_auth_error(&e) => e,
+        done => return done,
+    };
+    match login() {
+        Ok(None) => Err(e),
+        Ok(Some(auth)) => run(&auth).map_err(|e2| e2.context(format!("{e:#} (anonymous)"))),
+        Err(e2) => Err(e2.context(format!("{e:#} (anonymous)"))),
+    }
+}
+
+/// The host's docker login for R's registry. An identity token is exchanged for a token that
+/// allows ACTIONS on R's repository.
+fn docker_login(r: &Reference, actions: &str) -> Result<Option<RegistryAuth>> {
+    let host = r.resolve_registry();
+    match docker_auth(host) {
+        Some(RegistryAuth::Bearer(identity)) => {
+            auth::exchange(host, identity, r.repository(), actions)
+                .map(Some)
+                .with_context(|| format!("logging in to {host} with its docker login"))
+        }
+        login => Ok(login),
+    }
+}
+
+/// Runs F with a client logged in to R's registry for OP, as `with_login` picks the login. F runs
+/// again when a pull needs one.
+fn with_client<T>(
+    r: &Reference,
+    logins: Logins,
+    op: RegistryOperation,
+    f: impl AsyncFn(&Client) -> Result<T>,
+) -> Result<T> {
+    with_login(r, logins, op, async |auth| {
+        let client = new_client(r);
         client
-            .auth(r, &auth, op)
+            .auth(r, auth, op)
             .await
             .with_context(|| format!("logging in to {}", r.registry()))?;
         f(&client).await
@@ -415,7 +439,10 @@ fn is_auth_error(e: &anyhow::Error) -> bool {
         .any(|c| match c.downcast_ref::<OciDistributionError>() {
             Some(OciDistributionError::AuthenticationFailure { .. })
             | Some(OciDistributionError::UnauthorizedError { .. }) => true,
-            Some(OciDistributionError::ServerError { code, .. }) => matches!(code, 401 | 403),
+            Some(
+                OciDistributionError::ServerError { code, .. }
+                | OciDistributionError::RegistryError { code, .. },
+            ) => matches!(code, 401 | 403),
             _ => false,
         })
 }

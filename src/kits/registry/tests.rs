@@ -3,6 +3,7 @@ use base64::engine::general_purpose::STANDARD;
 
 use super::*;
 use crate::kits::model::{ImageConfig, Kind};
+use crate::util::COMMAND_LIMIT;
 
 const DESC: &str =
     r#"{"schemaVersion":"3","kind":"workload","version":"1.0.0","provides":["shell"]}"#;
@@ -398,6 +399,12 @@ fn only_auth_errors_retry_with_credentials() {
         message: "m".into(),
     });
     assert!(is_auth_error(&denied));
+    let enveloped = anyhow::Error::new(OciDistributionError::RegistryError {
+        code: 403,
+        envelope: serde_json::from_str(r#"{"errors":[]}"#).unwrap(),
+        url: "u".into(),
+    });
+    assert!(is_auth_error(&enveloped));
     let other = anyhow::Error::new(OciDistributionError::ServerError {
         code: 500,
         url: "u".into(),
@@ -408,9 +415,28 @@ fn only_auth_errors_retry_with_credentials() {
 }
 
 #[test]
+fn a_pull_asks_for_a_login_only_when_anonymous_is_refused() {
+    let refused = || OciDistributionError::UnauthorizedError { url: "u".into() }.into();
+    // Public: a broken login is never looked at.
+    let ok = anonymous_first(|_| Ok(1), || bail!("expired"));
+    assert_eq!(ok.unwrap(), 1);
+    // Private: the login is used.
+    let private = |auth: &RegistryAuth| match auth {
+        RegistryAuth::Basic(..) => Ok(2),
+        _ => Err(refused()),
+    };
+    let login = || Ok(Some(RegistryAuth::Basic("u".into(), "p".into())));
+    assert_eq!(anonymous_first(private, login).unwrap(), 2);
+    assert!(anonymous_first(private, || Ok(None)).is_err());
+    // Any other failure isn't a reason to send one.
+    let down = anonymous_first(|_| -> Result<u8> { bail!("down") }, || panic!("asked"));
+    assert_eq!(down.unwrap_err().to_string(), "down");
+}
+
+#[test]
 fn missing_helper_binary_is_skipped() {
-    assert!(credential_helper("definitely-not-installed-xyz", "ghcr.io").is_none());
-    assert!(credential_helper("../evil", "ghcr.io").is_none());
+    assert!(credential_helper("definitely-not-installed-xyz", "ghcr.io", COMMAND_LIMIT).is_none());
+    assert!(credential_helper("../evil", "ghcr.io", COMMAND_LIMIT).is_none());
 }
 
 /// A v2 kit as sbx publishes one (docker.io/sbx/gemini-kit): an OCI artifact whose config is
