@@ -712,6 +712,23 @@ fn a_failed_live_update_only_warns() {
 }
 
 #[test]
+fn an_approval_for_an_address_with_a_port_is_an_ip() {
+    let mut t = test_env(&[]);
+    set_policy(&t, "mode = \"deny-all\"");
+    t.sandboxes(&[("a1", "running", &[])]);
+    t.runner().ok(
+        &["machine", "egress-events"],
+        r#"[{"timestamp":"2026-10-26T10:00:00Z","operation":"connect","dest":"1.1.1.1:443"}]"#,
+    );
+    t.sbt(&["policy", "approval", "ls"]).unwrap();
+    let out = t.stdout();
+    assert!(
+        out.contains("1.1.1.1:443") && out.contains("Resource type: ip "),
+        "{out}"
+    );
+}
+
+#[test]
 fn approval_ls_and_inspect_print_sbxs_layout() {
     let mut t = test_env(&[]);
     set_policy(&t, "mode = \"deny-all\"");

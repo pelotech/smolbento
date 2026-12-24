@@ -75,8 +75,8 @@ network --id`), `--json` the same rules as `{"rules": [...]}`, and `-q` only the
   setup shares the same `smolvm.home`.
 - `policy log` and `policy approval` show what smolvm blocked. A hosted sandbox's egress process logs
   its own denials (by port or name) to `egress.log` instead. `policy approval` lists hosts with no
-  rule yet, and the host is the approval ID. `--option dismiss` adds no rule and hides the host
-  until it is blocked again.
+  rule yet, and the host is the approval ID (`IP:PORT` for an address). `--option dismiss` adds no
+  rule and hides the host until it is blocked again.
 - `policy check network` takes a URL too: `https://example.com/x` checks `example.com:443`. The
   host's loopback (`localhost`, `127.0.0.1`, `::1`, `host.docker.internal`) is denied whatever the
   mode unless the sandbox has host access, which a `localhost` allow rule gives at create; the check
