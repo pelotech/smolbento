@@ -169,14 +169,9 @@ fn resolver(pairs: Vec<(String, String)>) -> StaticResolver {
 }
 
 fn decode_token(hex: &str) -> Result<[u8; 32]> {
-    let mut out = [0u8; 32];
-    if hex.len() != 64 || !hex.is_ascii() {
-        bail!("the egress token is not 64 hex digits");
-    }
-    for (i, b) in out.iter_mut().enumerate() {
-        *b = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16)?;
-    }
-    Ok(out)
+    crate::util::unhex(hex)
+        .and_then(|b| b.try_into().ok())
+        .context("the egress token is not 64 hex digits")
 }
 
 #[cfg(test)]
