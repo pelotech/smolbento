@@ -320,9 +320,11 @@ fn runtime_only_vars(creds: &[KitCred], user_creds: &[(String, String)]) -> Vec<
 
 /// The variable a kit credential binds: the one it names, else `SBX_KIT_<SERVICE>`.
 fn kit_env(c: &CredReq) -> String {
-    c.env
-        .clone()
-        .unwrap_or_else(|| format!("SBX_KIT_{}", upper_env(&c.service)))
+    c.env.clone().unwrap_or_else(|| service_env(&c.service))
+}
+
+fn service_env(service: &str) -> String {
+    format!("SBX_KIT_{}", upper_env(service))
 }
 
 /// `(env var, service)` for each credential already in `req`; the service is empty when the
@@ -631,7 +633,7 @@ fn bind_credential(
         let host = c.inject.first().map_or("HOST", |i| i.domain.as_str());
         return optional_or_bail(kc, missing_secret(&kc.kit, &c.service, host), "");
     }
-    let env = kit_env(c);
+    let mut env = kit_env(c);
     if !guest::is_env_name(&env) {
         bail!("kit {}: '{env}' is not a valid variable name", kc.kit);
     }
@@ -673,6 +675,14 @@ fn bind_credential(
         .or_else(|| fmt.as_ref().map(|_| "authorization".to_string()))
         .map(|h| h.to_ascii_lowercase());
 
+    // The user's own variable holds the bare key. A kit that says how to send it gets a second,
+    // host-only binding, so both work: the kit's header on its hosts, the user's key elsewhere.
+    let own_header = (set_header.is_some() || fmt.is_some())
+        && user_creds.iter().any(|(e, s)| *e == env && *s == c.service);
+    if own_header {
+        env = service_env(&c.service);
+    }
+
     // One variable holds one value: a binding of it merges with the existing one.
     match req.credentials.iter_mut().find(|x| x.env_var == env) {
         Some(x) => {
@@ -692,12 +702,8 @@ fn bind_credential(
             }
             // Two bindings of the same variable must agree on how smolvm injects it.
             if x.set_header != set_header || req.rec.credential_formats.get(&env) != fmt.as_ref() {
-                let other = match user {
-                    Some(_) => format!("your {} secret", c.service),
-                    None => "another kit".to_string(),
-                };
                 bail!(
-                    "kit {}: the {} credential ({env}) is injected differently by {other}",
+                    "kit {}: the {} credential ({env}) is injected differently by another kit",
                     kc.kit,
                     c.service
                 );
@@ -730,7 +736,7 @@ fn bind_credential(
     }
     // The user's own secret stays set at runtime.
     let user = user_creds.iter().any(|(e, _)| *e == env);
-    if c.inject_only() && !user && !req.host_only_env.contains(&env) {
+    if (c.inject_only() || own_header) && !user && !req.host_only_env.contains(&env) {
         req.host_only_env.push(env.clone());
     }
     if c.install && !c.runtime && !user && !req.rec.credential_install.contains(&env) {
