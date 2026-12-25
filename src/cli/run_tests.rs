@@ -402,6 +402,7 @@ fn rm_forgets_the_sandbox_policy_and_scoped_secrets_like_sbt_rm() {
     let mut f = SecretsFile::default();
     for scope in [Some("claude-proj"), None] {
         let entry = SecretEntry {
+            refresh: None,
             service: "github".into(),
             scope: scope_for(scope),
             source: Source::Keychain,

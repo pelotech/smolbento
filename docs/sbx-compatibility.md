@@ -51,7 +51,7 @@ smolbento-only:
 
 | Command or flag | Status |
 |---|---|
-| `secret set --oauth/--refresh` | Not implemented |
+| `secret set --oauth` | Not implemented |
 | `sbxenv.yaml` fields under [Environment files](#environment-files) | Later |
 | `setup ssh --auto-create` (desktop app connections) | Not supported |
 | `mcp auth`, `mcp load`, `mcp unload`; `mcp add --local`, `--dir`, `--client-id`, `--oauth-authorization-server`, `--resource`, `--skip-auth` | Not supported: no MCP gateway |
@@ -258,7 +258,8 @@ Where they differ:
 | Bounded allows on a secret's host | A bound secret admits its host before any rule, so a bounded allow there bounds nothing (assumed from the connection verdict; not measured) | The secret makes the host reachable, and its bounded allows still bound its requests, as the kit spec requires (`network-policy@2` `http-method-enforced`, `http-path-enforced`) |
 | Secrets | Proxy injects on the wire | The sandbox's egress process (smolvm with `network.egress=smolvm`) substitutes on the wire. A secret's hosts are always reachable from sandboxes that bound it (and their subdomains; `policy deny` of one is refused). `secret set` binds a service a sandbox was created without: a running hosted sandbox at once (its egress process restarts, and commands started afterwards see its variable); with `network.egress=smolvm`, a running sandbox at once, or one that booted with no secrets from its next start. When a new value applies: [Secrets](network-and-secrets.md#secrets). A removed value stops being sent by running sandboxes at once: they get the entry that still applies (the global one, or a fork's original's), else a fixed non-secret value |
 | Registry logins in sandboxes (`secret set --registry --all-sandboxes` or `--sandbox`) | Injected into every new sandbox, or that sandbox | Added by a hosted sandbox's egress process as `Authorization: Basic`, only to requests that carry no `Authorization` header: on the registry, and on a token server on another host only at its token URL. Applies to running sandboxes too, at once (the egress process restarts), and goes when removed. Not with `network.egress=smolvm`, nor for a registry with a port or an IP address: a start warns. A login doesn't open its registry; the policy decides |
-| Checking a `--ref` or `--command` source | Checked when it's stored; `--no-verify` skips that, `--show-error` prints its error output; `--refresh` is `on-demand` (default) or a duration | Checked at each sandbox start, where a failure names its first line: `--no-verify`, `--show-error` and `--refresh on-demand` are accepted and change nothing. A `--refresh` duration isn't implemented |
+| Checking a `--ref` or `--command` source | Checked when it's stored; `--no-verify` skips that, `--show-error` prints its error output | Checked at each sandbox start, where a failure names its first line: `--no-verify` and `--show-error` are accepted and change nothing |
+| `--refresh` | `secret set` keeps a value 55 minutes, `set-custom` reads it for each request | 55 minutes for both, so a password manager isn't asked on every request. `--refresh` needs `--ref` or `--command`, and has no effect with `network.egress=smolvm` |
 | `secret set-custom --host` | Exact host, IP or wildcard pattern | Exact host, or `*.domain` for any depth (not the apex). Other wildcards and IPs are refused: smolvm substitutes secrets only for host names |
 
 ## Kits
@@ -590,7 +591,8 @@ surfaces; smolvm's display is a VNC server) and `usb` (smolvm has no USB passthr
 | `mcp` command servers | Run on the host, approved like lifecycle commands | Refused (exit 2) |
 | Plan after a plain `rm` | Lines end `— recorded as applied, no longer present` | A bare `+` |
 | A local kit's contents | Not measured | Not part of the approval; the plan names the kit's path |
-| `refresh`, `backend` on a secret | Used | Accepted, no effect: smolbento resolves at every start |
+| `refresh` on a secret | Used | Used, as `secret set --refresh` |
+| `backend` on a secret | Used | Accepted, no effect |
 | `secret ls` with registry credentials | `SECRET` shows the first characters | A separate `SCOPE TYPE NAME SECRET` table; `SECRET` is always `(stored)`. In `--json` they are `secrets` rows of type `registry` |
 | Workload kit as `agent` | The kit whose name equals `agent` | A local kit matches by directory name; a registry kit by the last part of its repository name |
 | Secret `command:` source | Runs on the host | Runs from a fresh temporary directory, so a relative helper path fails (also for `secret set --command`) |

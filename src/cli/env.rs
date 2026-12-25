@@ -508,6 +508,7 @@ fn source_value<R: Runner>(ctx: &Ctx<R>, decl: &SecretDecl) -> Result<String> {
     }
     let source = decl_source(decl).context("needs a value, ref or command")?;
     let entry = SecretEntry {
+        refresh: None,
         service: "registry".into(),
         scope: "global".into(),
         source,
@@ -546,6 +547,7 @@ fn source<R: Runner>(
     let snapshot = decl.snapshot == Some(true);
     let resolved = if snapshot || decl.no_verify != Some(true) {
         let entry = SecretEntry {
+            refresh: None,
             service: service.into(),
             scope: scope.into(),
             source: source.clone(),
@@ -562,11 +564,13 @@ fn source<R: Runner>(
         },
         Source::Ref { reference } => SecretSource {
             reference: Some(reference),
+            refresh: decl.refresh.clone(),
             sandbox,
             ..Default::default()
         },
         Source::Command { command } => SecretSource {
             command: Some(command),
+            refresh: decl.refresh.clone(),
             sandbox,
             ..Default::default()
         },

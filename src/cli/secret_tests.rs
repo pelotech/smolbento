@@ -156,29 +156,28 @@ fn registry_set_refuses_flags_it_would_ignore() {
 }
 
 #[test]
-fn sbx_check_and_refresh_flags_are_accepted_but_a_refresh_duration_isnt() {
-    // smolbento resolves a source at each start: sbx's on-demand refresh, and no check to skip.
+fn refresh_is_stored_with_a_ref_or_command_only() {
     let mut t = test_env(&[]);
-    for cmd in [
-        &["secret", "set", "github", "--command", "printf x"][..],
-        &[
-            "secret",
-            "set-custom",
-            "--host",
-            "api.x.com",
-            "--env",
-            "X_TOKEN",
-            "--command",
-            "printf x",
-        ],
-    ] {
-        let mut args = cmd.to_vec();
-        args.extend(["--no-verify", "--show-error", "--refresh", "on-demand"]);
-        t.sbt(&args).unwrap();
-        let mut args = cmd.to_vec();
-        args.extend(["--refresh", "1h"]);
-        let e = t.sbt(&args).unwrap_err();
-        assert!(e.to_string().contains("--refresh with a duration"), "{e}");
+    let custom = ["secret", "set-custom", "--host", "api.x.com", "--env", "X"];
+    for cmd in [&["secret", "set", "github"][..], &custom] {
+        let run = |t: &mut TestEnv, extra: &[&str]| t.sbt(&[cmd, extra].concat());
+        for (refresh, after) in [("on-demand", 0), ("4m", 240)] {
+            let source = ["--command", "printf x", "--no-verify", "--show-error"];
+            run(&mut t, &[&source[..], &["--refresh", refresh]].concat()).unwrap();
+            let file = SecretsFile::load(&t.ctx.paths).unwrap();
+            let entry = file.secrets.last().unwrap();
+            assert_eq!(
+                entry.refresh_after(),
+                Some(std::time::Duration::from_secs(after))
+            );
+        }
+        let e = run(&mut t, &["--command", "printf x", "--refresh", "soon"]).unwrap_err();
+        assert!(e.to_string().contains("--refresh soon"), "{e}");
+        // Without a value it says so before it asks for one.
+        for value in [&["-t", "v"][..], &[]] {
+            let e = run(&mut t, &[value, &["--refresh", "4m"]].concat()).unwrap_err();
+            assert!(e.to_string().contains("needs --ref or --command"), "{e}");
+        }
     }
 }
 
@@ -848,6 +847,7 @@ fn ls_for_a_sandbox_works_when_smolvm_cannot_be_asked() {
     let mut f = SecretsFile::default();
     for scope in [None, Some("aa")] {
         f.set(SecretEntry {
+            refresh: None,
             service: "github".into(),
             scope: scope_for(scope),
             source: Source::Keychain,

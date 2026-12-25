@@ -93,6 +93,7 @@ fn unresolvable_secret_vars_are_removed_not_inherited() {
     let mut f = SecretsFile::load(&t.ctx.paths).unwrap();
     // A keychain entry whose value isn't in the store.
     f.set(SecretEntry {
+        refresh: None,
         service: "anthropic".into(),
         scope: scope_for(None),
         source: Source::Keychain,

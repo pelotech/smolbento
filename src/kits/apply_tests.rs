@@ -48,6 +48,7 @@ fn secrets(services: &[&str]) -> SecretsFile {
         secrets: services
             .iter()
             .map(|s| SecretEntry {
+                refresh: None,
                 service: s.to_string(),
                 scope: "global".into(),
                 source: SecretSource::Keychain,

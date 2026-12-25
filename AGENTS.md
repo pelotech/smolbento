@@ -18,8 +18,9 @@ only some checkouts have it. If it's there, read the relevant section before cha
   it with `t.stdout()`. Errors and warnings stay `eprintln!`.
 - **Interactive exec inherits stdio.** `run` and `exec -it` exec `smolvm machine exec -it` directly.
   Never pipe a TTY through buffers.
-- **Secrets:** store sources only (keychain, `op://` or AWS ref, command). Resolve at `start` and pass
-  as env to `smolvm machine start`. Never write values to disk, logs or argv. The one exception is
+- **Secrets:** store sources only (keychain, `op://` or AWS ref, command). A hosted
+  sandbox's egress process resolves them, at start and again on use once they're over their
+  `--refresh`; otherwise resolve at `start` and pass as env to `smolvm machine start`. Never write values to disk, logs or argv. The one exception is
   the secret store itself, which on Linux without a Secret Service is a 0600 file.
 - **Never use smolvm `--docker-socket` or `smolvm engine`.** Docker in a sandbox is its own private
   dockerd, which a kit's `dockerd@1` (the shipped `docker` kit) asks for and `src/sandbox/engine.rs`

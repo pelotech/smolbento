@@ -507,6 +507,35 @@ pub(crate) fn hosted_custom_secret_header_limits_where_it_goes() {
     );
 }
 
+/// A running sandbox takes a command's new output once the old value is over its `--refresh`.
+#[test]
+#[ignore = "boots real VMs and needs httpbin.org; run with `just e2e`"]
+pub(crate) fn hosted_command_secret_is_read_again() {
+    let mut e = E2e::new("hfresh");
+    e.vars.push(("SMOLBENTO_NETWORK_EGRESS", "hosted".into()));
+    let value = e.dir.path().join("value");
+    std::fs::write(&value, "dXNlcjp3cm9uZw==").unwrap();
+    e.ok(&[
+        "secret",
+        "set-custom",
+        "--host",
+        "httpbin.org",
+        "--env",
+        "TOK",
+        "--command",
+        &format!("cat '{}'", value.display()),
+        "--refresh",
+        "1s",
+        "--sandbox",
+        &e.name,
+    ]);
+    e.create_alpine_offline();
+    assert!(!basic_auth_ok(&e, &e.name, "TOK", "real-secret-xyz"));
+    std::fs::write(&value, BASIC_SECRET).unwrap();
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    assert!(basic_auth_ok(&e, &e.name, "TOK", "real-secret-xyz"));
+}
+
 /// Sandbox `sb`'s egress log: a line per connection its egress process denied.
 pub(crate) fn egress_log(e: &E2e, sb: &str) -> String {
     let log = e.dir.path().join("data/egress").join(sb).join("egress.log");

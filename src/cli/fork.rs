@@ -440,6 +440,7 @@ mod tests {
     fn secrets_go_in_the_branch_env() {
         let mut t = test_env(&[]);
         let entry = SecretEntry {
+            refresh: None,
             service: "github".into(),
             scope: scope_for(None),
             source: Source::Keychain,
@@ -486,6 +487,7 @@ mod tests {
         let mut f = SecretsFile::default();
         for scope in ["a", "a-fork-1"] {
             let entry = SecretEntry {
+                refresh: None,
                 service: "github".into(),
                 scope: scope_for(Some(scope)),
                 source: Source::Keychain,

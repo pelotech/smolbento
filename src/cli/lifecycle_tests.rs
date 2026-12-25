@@ -1539,6 +1539,7 @@ fn reset_preserve_secrets_keeps_sandbox_scoped_secrets() {
 
     let mut t = test_env(&[]);
     let entry = SecretEntry {
+        refresh: None,
         service: "github".into(),
         scope: scope_for(Some("a1")),
         source: Source::Keychain,

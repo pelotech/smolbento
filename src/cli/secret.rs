@@ -38,14 +38,7 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, cmd: SecretCmd) -> Result<i32> {
             if a.username.is_some() || a.password_stdin || a.registry_auth_endpoint.is_some() {
                 bail!("--username, --password-stdin and --registry-auth-endpoint need --registry");
             }
-            super::refuse(&[
-                (a.oauth, "--oauth"),
-                (
-                    !on_demand(a.refresh.as_deref()),
-                    "--refresh with a duration",
-                ),
-                (a.all_sandboxes, "--all-sandboxes"),
-            ])?;
+            super::refuse(&[(a.oauth, "--oauth"), (a.all_sandboxes, "--all-sandboxes")])?;
             let service = a
                 .service
                 .context("specify a service, e.g. `bento secret set anthropic`")?;
@@ -61,10 +54,6 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, cmd: SecretCmd) -> Result<i32> {
             }
         }
         SecretCmd::SetCustom(mut a) => {
-            super::refuse(&[(
-                !on_demand(a.refresh.as_deref()),
-                "--refresh with a duration",
-            )])?;
             super::refuse_as(
                 &[(a.placeholder.is_some(), "--placeholder")],
                 SMOLVM_PLACEHOLDER,
@@ -354,8 +343,12 @@ pub(crate) fn store<R: Runner>(
     if given.iter().filter(|g| **g).count() > 1 {
         bail!("pass only one of -t, --value-stdin, --ref and --command");
     }
+    if let Some(r) = &src.refresh {
+        crate::secrets::parse_refresh(r)?;
+    }
     let scope = scope_for(src.sandbox.as_deref());
     let account = SecretEntry {
+        refresh: None,
         service: service.into(),
         scope: scope.clone(),
         source: Source::Keychain,
@@ -396,6 +389,7 @@ pub(crate) fn store<R: Runner>(
         other => other.describe(),
     };
     file.set(SecretEntry {
+        refresh: src.refresh,
         service: service.into(),
         scope: scope.clone(),
         source,
@@ -676,13 +670,6 @@ fn locked<R: Runner>(ctx: &Ctx<R>, file: &mut SecretsFile) -> Result<std::fs::Fi
     Ok(lock)
 }
 
-/// sbx's `--refresh` policy: `on-demand` (its default) is what smolbento does, resolving each source
-/// at a sandbox's start. `--no-verify`/`--show-error` need nothing: a source isn't checked when it's
-/// stored, only at that start, whose error names its first line.
-fn on_demand(refresh: Option<&str>) -> bool {
-    matches!(refresh, None | Some("on-demand"))
-}
-
 /// For `secret set`, once its arguments are checked: reads the value from the terminal or stdin
 /// when it comes from there, then `locked`.
 fn ready<R: Runner>(
@@ -691,6 +678,9 @@ fn ready<R: Runner>(
     service: &str,
     src: &mut SecretSource,
 ) -> Result<std::fs::File> {
+    if src.refresh.is_some() && src.reference.is_none() && src.command.is_none() {
+        bail!("--refresh needs --ref or --command");
+    }
     // `store` refuses several sources at once.
     if src.token.is_none() && src.reference.is_none() && src.command.is_none() {
         let value = if std::mem::take(&mut src.value_stdin) {
@@ -1081,7 +1071,7 @@ fn registry_set<R: Runner>(ctx: &Ctx<R>, file: &mut SecretsFile, a: SecretSetArg
     }
     for (flag, given) in [
         ("--oauth", a.oauth),
-        ("--refresh", a.refresh.is_some()),
+        ("--refresh", a.source.refresh.is_some()),
         ("--no-verify", a.no_verify),
         ("--show-error", a.show_error),
     ] {

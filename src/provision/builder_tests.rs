@@ -448,6 +448,7 @@ fn the_builder_gets_no_secrets() {
     use crate::secrets::{SecretEntry, SecretsFile, Source as SecretSource, scope_for};
     let t = test_env(&[]);
     let entry = SecretEntry {
+        refresh: None,
         service: "github".into(),
         scope: scope_for(None),
         source: SecretSource::Keychain,

@@ -97,6 +97,7 @@ secret set anthropic -t sk-test
 secret set github --command "gh auth token"
 secret ls
 secret set claude --ref op://Private/claude-sandbox/credential
+secret set claude --ref op://Private/claude-sandbox/credential --refresh 30m
 secret set openai --sandbox my-sandbox -t sk-test
 secret set-custom --host api.example.com --env EXAMPLE_TOKEN --command "pass show example"
 secret ls -g

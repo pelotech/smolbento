@@ -469,6 +469,7 @@ pub fn global_secret(t: &TestEnv, service: &str, value: &str) {
 pub fn save_secret(t: &TestEnv, service: &str, sandbox: Option<&str>, value: &str) {
     use crate::secrets::{SecretEntry, SecretsFile, Source, scope_for};
     let entry = SecretEntry {
+        refresh: None,
         service: service.into(),
         scope: scope_for(sandbox),
         source: Source::Keychain,
