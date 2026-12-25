@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.49.0](https://github.com/pelotech/smolbento/compare/v0.48.0...v0.49.0) (2026-12-25)
+
+
+### Features
+
+* **secrets:** read ref and command secrets again while a sandbox runs ([#417](https://github.com/pelotech/smolbento/issues/417)) ([5854c76](https://github.com/pelotech/smolbento/commit/5854c76de0852365b078f747435ccc6c40d3ab2b))
+* **secrets:** use a ChatGPT subscription with `secret set openai --oauth` ([#420](https://github.com/pelotech/smolbento/issues/420)) ([55f6dad](https://github.com/pelotech/smolbento/commit/55f6dadc7408f56ac1e5148b3efa23f6b9b918b4))
+* **secrets:** use a Google subscription with `secret set antigravity --oauth` ([#421](https://github.com/pelotech/smolbento/issues/421)) ([a4ab7ac](https://github.com/pelotech/smolbento/commit/a4ab7ac05b4762a9ed485b53e69ed6232be3f97f))
+
+
+### Bug Fixes
+
+* **deps:** update rust crate oci-client to 0.20.0 ([#418](https://github.com/pelotech/smolbento/issues/418)) ([4c409cb](https://github.com/pelotech/smolbento/commit/4c409cb6af433dedc441ef73693734a70bb89c84))
+* **kits:** start agents whose kit says how to send a key you have set ([#416](https://github.com/pelotech/smolbento/issues/416)) ([da18b7f](https://github.com/pelotech/smolbento/commit/da18b7f0a55e84999b0250182e2020b6a1b59cdc))
+
+
+### Chores
+
+* **deps:** update actions/create-github-app-token action to v3.5.0 ([#415](https://github.com/pelotech/smolbento/issues/415)) ([5dc3dbc](https://github.com/pelotech/smolbento/commit/5dc3dbc3f84c348a1513ffab05d7b5680b8d63c7))
+* **deps:** update googleapis/release-please-action action to v5.0.4 ([#414](https://github.com/pelotech/smolbento/issues/414)) ([8863b10](https://github.com/pelotech/smolbento/commit/8863b10fc69ff2ccd692da901c97ff2427b3386a))
+
+
+### Tests
+
+* start fresh when macOS cleaned the VM test home ([#412](https://github.com/pelotech/smolbento/issues/412)) ([abe8e5f](https://github.com/pelotech/smolbento/commit/abe8e5fbbb731b8453a0d22da3fe77cf2be91ae3))
+
 ## [0.48.0](https://github.com/pelotech/smolbento/compare/v0.47.10...v0.48.0) (2026-12-25)
 
 
