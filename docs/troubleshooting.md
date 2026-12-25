@@ -159,10 +159,8 @@ remove the login (`bento secret rm --registry HOST`).
 ## Connections reset
 
 Cause: a hosted sandbox's egress process denied the connection. The guest sees it open, then reset,
-not refused: curl exits 35 or 56 (52 for plain HTTP), not 7. Its `egress.log`
-([Hosted egress](network-and-secrets.md#hosted-egress)) has each denied connection with its reason
-(`deny gist.github.com:443: …`). Plain HTTP to a host with request rules is logged as `plain HTTP to
-a host with request rules`: use HTTPS.
+not refused: curl exits 35 or 56 (52 for plain HTTP), not 7. `bento policy log NAME` shows each denied
+connection with its reason. For `plain HTTP to a host with request rules`, use HTTPS.
 
 ## `403` from a hosted sandbox
 

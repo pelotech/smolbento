@@ -1,4 +1,4 @@
-//! smolvm's egress events as sbx's `policy log` rows, and the approvals derived from them.
+//! Blocked connections and requests as sbx's `policy log` rows, and the approvals derived from them.
 
 use std::collections::BTreeMap;
 
@@ -12,6 +12,7 @@ use crate::smolvm::EgressEvent;
 pub struct LogRow {
     pub sandbox: String,
     pub host: String,
+    pub reason: String,
     pub count: usize,
     pub last_seen: String,
     /// The oldest of the events read: when an approval for it was first wanted.
@@ -19,16 +20,17 @@ pub struct LogRow {
     pub first_seen: String,
 }
 
-/// One row per sandbox and blocked host, newest first.
+/// One row per sandbox, blocked host and reason, newest first.
 pub fn rows(events: &[(String, Vec<EgressEvent>)]) -> Vec<LogRow> {
-    let mut grouped: BTreeMap<(String, String), LogRow> = BTreeMap::new();
+    let mut grouped: BTreeMap<(String, String, String), LogRow> = BTreeMap::new();
     for (sandbox, list) in events {
         for e in list {
             let row = grouped
-                .entry((sandbox.clone(), e.dest.clone()))
+                .entry((sandbox.clone(), e.dest.clone(), e.reason.clone()))
                 .or_insert_with(|| LogRow {
                     sandbox: sandbox.clone(),
                     host: e.dest.clone(),
+                    reason: e.reason.clone(),
                     count: 0,
                     last_seen: String::new(),
                     first_seen: e.timestamp.clone(),
@@ -84,6 +86,7 @@ mod tests {
             timestamp: ts.into(),
             operation: "resolve".into(),
             dest: dest.into(),
+            reason: "no allow rule".into(),
         }
     }
 

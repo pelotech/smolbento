@@ -632,6 +632,7 @@ fn log_rows_render() {
     let rows = vec![log::LogRow {
         sandbox: "a1".into(),
         host: "example.com".into(),
+        reason: "no allow rule".into(),
         count: 2,
         last_seen: "2026-10-26T11:00:00Z".into(),
         first_seen: "2026-10-26T10:00:00Z".into(),
@@ -669,6 +670,49 @@ fn log_empty_and_json() {
     t.runner().ok(&["machine", "egress-events"], "[]");
     assert_eq!(t.sbt(&["policy", "log"]).unwrap(), 0);
     assert_eq!(t.sbt(&["policy", "log", "--json"]).unwrap(), 0);
+}
+
+#[test]
+fn log_shows_what_the_egress_process_refused() {
+    let mut t = test_env(&[]);
+    t.sandboxes(&[("a1", "running", &[])]);
+    t.runner().ok(
+        &["machine", "egress-events"],
+        r#"[{"timestamp":"2026-10-26T10:00:00Z","operation":"resolve","dest":"b.com"}]"#,
+    );
+    let dir = t.ctx.paths.egress("a1");
+    std::fs::create_dir_all(&dir).unwrap();
+    let line = crate::egress::log::deny_line("a.com", 443, "deny rule r-1 (global)");
+    std::fs::write(dir.join("egress.log"), line).unwrap();
+    assert_eq!(t.sbt(&["policy", "log"]).unwrap(), 0);
+    let out = t.stdout();
+    assert!(
+        out.contains("a.com:443   -      deny rule r-1 (global)"),
+        "{out}"
+    );
+    assert!(out.contains("no allow rule"), "{out}");
+}
+
+#[test]
+fn check_http_refuses_plain_http_to_a_host_with_request_rules() {
+    let mut t = test_env(&[]);
+    set_policy(&t, "mode = \"allow-all\"");
+    t.sbt(&["policy", "deny", "network", "a.com", "--method", "POST"])
+        .unwrap();
+    for (url, code) in [
+        ("http://a.com/x", 1),
+        ("https://a.com/x", 0),
+        ("http://b.com/x", 0),
+    ] {
+        t.stdout();
+        assert_eq!(
+            t.sbt(&["policy", "check", "http", url]).unwrap(),
+            code,
+            "{url}"
+        );
+        let out = t.stdout();
+        assert_eq!(out.contains("plain HTTP"), code == 1, "{out}");
+    }
 }
 
 #[test]
@@ -872,7 +916,7 @@ fn approval_respond_option_allow_gives_the_notes_policy_allow_gives() {
             None,
         )
         .unwrap();
-    let rows = blocked_rows(&t.ctx, None, APPROVAL_EVENTS).unwrap();
+    let rows = log::rows(&blocked_events(&t.ctx, None, APPROVAL_EVENTS).unwrap());
     // The same sandbox twice: each note once.
     let waiting = [&rows[0], &rows[0]];
     assert_eq!(

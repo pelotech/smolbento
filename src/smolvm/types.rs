@@ -47,6 +47,13 @@ pub struct EgressEvent {
     pub timestamp: String,
     pub operation: String,
     pub dest: String,
+    /// Not smolvm's: it blocks only what no rule allows. Ours are `egress::log`'s.
+    #[serde(skip, default = "no_allow_rule")]
+    pub reason: String,
+}
+
+fn no_allow_rule() -> String {
+    "no allow rule".into()
 }
 
 #[cfg(test)]

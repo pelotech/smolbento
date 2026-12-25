@@ -1,6 +1,7 @@
 //! `_serve egress SANDBOX`: the interceptor a hosted sandbox's egress unit runs.
 
 use super::filter::{Filter, PolicySource, Restart, connection};
+use super::log::{deny_line, shown};
 use super::rules;
 use super::{load_ca, policy, token};
 use crate::cli::Ctx;
@@ -144,9 +145,9 @@ pub fn run<R: Runner>(ctx: &Ctx<R>, name: &str) -> Result<()> {
             (decision, reason) = step;
         }
         // Only the name, address and port: the request itself is decided (and logged) by the filter.
-        tracing::debug!(flow = %shown(f), port = f.port, ?decision, %reason, "egress flow");
+        tracing::debug!(flow = %shown(&host(f)), port = f.port, ?decision, %reason, "egress flow");
         if decision == Decision::Deny {
-            eprintln!("{}", deny_line(f, &reason));
+            eprintln!("{}", deny_line(&host(f), f.port, &reason));
         }
         decision
     });
@@ -204,18 +205,9 @@ impl CredentialResolver for Late {
     }
 }
 
-/// The log line for a denied flow. The name is the guest's, so it's capped at a DNS name's length
-/// and escaped: a newline or terminal escape in an SNI can't forge or hide log lines.
-fn deny_line(f: &Flow, reason: &str) -> String {
-    format!("deny {}:{}: {reason}", shown(f), f.port)
-}
-
-/// The flow's name, capped and escaped (see `deny_line`), or its address.
-fn shown(f: &Flow) -> String {
-    f.name.as_ref().map_or_else(
-        || f.ip.to_string(),
-        |n| n.chars().take(253).flat_map(char::escape_debug).collect(),
-    )
+/// The flow's name, or its address.
+fn host(f: &Flow) -> String {
+    f.name.clone().unwrap_or_else(|| f.ip.to_string())
 }
 
 /// Values keyed by binding name; a variable with no value stays absent, so its requests fail.
@@ -294,27 +286,6 @@ mod tests {
         assert!(!asked.is_finished());
         let _ = values.set(resolver_of(vec![("GH_TOKEN".into(), "v".into())]));
         assert!(asked.join().unwrap());
-    }
-
-    #[test]
-    fn a_guest_name_cant_forge_log_lines() {
-        let f = Flow {
-            name: Some(format!(
-                "a.com\ndeny x.com:443: forged\u{1b}[2K{}",
-                "z".repeat(400)
-            )),
-            kind: egress_front::FlowKind::Other,
-            ip: "192.0.2.1".parse().unwrap(),
-            port: 443,
-        };
-        let line = deny_line(&f, "why");
-        assert!(!line.contains('\n') && !line.contains('\u{1b}'), "{line}");
-        assert!(
-            line.starts_with(r"deny a.com\ndeny x.com:443: forged\u{1b}[2K"),
-            "{line}"
-        );
-        assert!(line.len() < 300, "{line}");
-        assert!(line.ends_with(":443: why"), "{line}");
     }
 
     #[test]
