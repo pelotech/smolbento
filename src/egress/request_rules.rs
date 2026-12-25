@@ -71,7 +71,7 @@ pub fn map(r: &policy::Rule, res: &Resource) -> Result<Rule, String> {
         port: res.port,
         request: request(r.method.as_deref(), r.path.as_deref(), r.query.as_deref())?,
         // Kits follow the kit spec; `bento policy` follows sbx.
-        case: if r.created_via.starts_with(policy::KIT_VIA) {
+        case: if r.is_kit() {
             Case::Sensitive
         } else {
             Case::Insensitive
@@ -477,6 +477,7 @@ mod tests {
         let got = request_policy(&p, "s1").rules;
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].host, HostMatch::Exact("pkg.x.com".into()));
+        assert_eq!(got[0].case, Case::Sensitive);
         p.remove_rules_by_ids("s1", &[id]);
         assert!(request_policy(&p, "s1").rules.is_empty());
     }

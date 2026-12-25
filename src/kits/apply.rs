@@ -12,8 +12,8 @@ use crate::kits::guest;
 use crate::kits::model::{CapBody, Content, CredReq, Delivery, Hook, Kit, Source};
 use crate::kits::registry::auth::Logins;
 use crate::kits::resolve::{KitContext, KitCred, Merged, Plan};
-use crate::policy::Policy;
 use crate::policy::rules::is_under;
+use crate::policy::{Applies, Policy};
 use crate::sandbox::CreateRequest;
 use crate::sandbox::labels::CredFormat;
 use crate::sandbox::labels::KitRecord;
@@ -27,7 +27,7 @@ use crate::util::union;
 /// Guest steps for a sandbox's first start (and `kit add`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct KitSteps {
-    /// Policy rule ids to remove once the install hooks have run.
+    /// Policy rule ids to close or open once the install hooks have run (`Policy::end_install`).
     pub install_rules: Vec<String>,
     /// Run with `sh -c` in order.
     pub install: Vec<InstallStep>,
@@ -521,10 +521,11 @@ fn startup_d(
     out
 }
 
-/// Writes the kits' rules for sandbox `sandbox` and returns the ids it added, for rollback. Runtime
-/// rules go first: an install rule that is also a runtime rule must outlive the install phase.
-/// Every install rule in place goes into `install_rules`, to be removed after the install hooks
-/// (one an interrupted `kit add` left too); only new ones are returned. A failure part-way through (a bad
+/// Writes the kits' rules for sandbox `sandbox` and returns the ids it added, for rollback. With
+/// install hooks to run, the runtime rules wait for them (network-policy@1/runtime-phase-scoped),
+/// but one that is also an install rule applies in both phases. Every rule that changes when the
+/// hooks are done goes into `install_rules`, for `Policy::end_install` (one an interrupted
+/// `kit add` left too); only new ones are returned. A failure part-way through (a bad
 /// host) restores the policy as it was.
 fn add_policy(
     policy: &mut Policy,
@@ -535,21 +536,24 @@ fn add_policy(
     let snapshot = policy.clone();
     let mut added = Vec::new();
     let mut add = |policy: &mut Policy| -> Result<()> {
-        for k in &m.network {
-            added.extend(policy.add_kit_rules(sandbox, &k.kit, &k.runtime, false)?.1);
-        }
-        for k in &m.network {
-            let (all, new) = policy.add_kit_rules(sandbox, &k.kit, &k.install, true)?;
-            for id in all {
-                let is_install = policy
-                    .rules_for(Some(sandbox))
-                    .any(|(r, s)| s.is_some() && r.id == id && r.is_kit_install());
-                if is_install && !install_rules.contains(&id) {
-                    install_rules.push(id);
-                }
-            }
+        let runtime = if m.install_hooks.is_empty() {
+            Applies::Runtime
+        } else {
+            Applies::Pending
+        };
+        let mut all = Vec::new();
+        let runtime = m.network.iter().map(|k| (&k.kit, &k.runtime, runtime));
+        let install = (m.network.iter()).map(|k| (&k.kit, &k.install, Applies::Install));
+        for (kit, rules, when) in runtime.chain(install) {
+            let (ids, new) = policy.add_kit_rules(sandbox, kit, rules, when)?;
+            all.extend(ids);
             added.extend(new);
         }
+        install_rules.extend(
+            (policy.stored_rules(Some(sandbox)))
+                .filter(|(r, _)| all.contains(&r.id) && (r.is_kit_install() || r.is_pending()))
+                .map(|(r, _)| r.id.clone()),
+        );
         Ok(())
     };
     if let Err(e) = add(policy) {

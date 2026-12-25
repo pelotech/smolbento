@@ -1050,7 +1050,8 @@ fn add_applies_a_network_and_hook_mixin_live() {
     let open = pos("install network", &|l| {
         l.starts_with("machine update")
             && l.contains(" pkg.example.com")
-            && l.contains(" api.net.example")
+            // tck: network-policy@1/runtime-phase-scoped
+            && !l.contains("api.net.example")
     });
     let hook = pos("hook", &|l| {
         *l == format!(
@@ -1339,10 +1340,20 @@ fn add_opens_install_rules_an_interrupted_add_left() {
     };
     let mut policy = Policy::load(&t.ctx.paths).unwrap();
     policy
-        .add_kit_rules("dev", "net", &rules("api.net.example"), false)
+        .add_kit_rules(
+            "dev",
+            "net",
+            &rules("api.net.example"),
+            crate::policy::Applies::Runtime,
+        )
         .unwrap();
     policy
-        .add_kit_rules("dev", "net", &rules("pkg.example.com"), true)
+        .add_kit_rules(
+            "dev",
+            "net",
+            &rules("pkg.example.com"),
+            crate::policy::Applies::Install,
+        )
         .unwrap();
     policy.save(&t.ctx.paths).unwrap();
     dev_sandbox(&t, &base());

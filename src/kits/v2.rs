@@ -93,7 +93,9 @@ fn parse_warn(yaml: &str, dir: &Path) -> Result<(Kit, Vec<String>)> {
         )?);
     }
     if let Some(n) = s.permissions.and_then(|p| p.network) {
-        let config = json!({"runtime": {"allow": n.allow, "deny": n.deny}});
+        // v2 has one list, for its install commands too.
+        let rules = json!({"allow": n.allow, "deny": n.deny});
+        let config = json!({"install": rules, "runtime": rules});
         caps.push(v3("network-policy@1", Some(config))?);
     }
     for c in s.credentials {
@@ -658,7 +660,10 @@ mod tests {
         let CapBody::Network { install, runtime } = &k.caps[0].body else {
             panic!()
         };
-        assert_eq!(install, &Rules::default());
+        assert_eq!(
+            install, runtime,
+            "v2's one list covers its install commands"
+        );
         let hosts: Vec<_> = runtime.allow.iter().map(|r| r.host.as_str()).collect();
         assert_eq!(hosts, ["**", "a.com"]);
     }

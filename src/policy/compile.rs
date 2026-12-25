@@ -132,8 +132,16 @@ fn network_for(
     }
     let allows = allows(policy, sandbox);
     let denies = host_denies(policy, sandbox, hosted);
+    // A pending allow of everything opens smolvm's network from the start: smolvm can't lift a
+    // running machine's allow list. Hosted egress still refuses what doesn't apply yet.
+    let pending: Vec<Resource> = policy
+        .stored_rules(sandbox)
+        .filter(|(r, _)| r.is_pending() && r.decision == Decision::Allow)
+        .flat_map(|(r, _)| r.parsed())
+        .collect();
     if allows
         .iter()
+        .chain(&pending)
         .any(|r| r.pattern == Pattern::Everything && !denied(r, &denies))
     {
         return NetworkSpec::Open;
@@ -247,9 +255,9 @@ pub const HOST_LOOPBACK: [&str; 2] = ["127.0.0.0/8", "::1/128"];
 /// Deny CIDRs for `machine create` (smolvm accepts them at create only), sorted and unique:
 /// `HOST_LOOPBACK` when it applies and the deny rules' CIDRs. One with a port is left out: smolvm
 /// would deny every port of the range. smolvm fixes deny CIDRs at create, so an install-phase
-/// kit rule's outlasts the install (`install_deny_cidr_notes`).
+/// kit rule's outlasts the install (`install_deny_cidr_notes`), and a pending one applies during it.
 pub fn deny_cidrs(policy: &Policy, sandbox: &str, host_access: bool) -> Vec<String> {
-    lasting_deny_cidrs(policy.rules_for(Some(sandbox)), host_access)
+    lasting_deny_cidrs(policy.stored_rules(Some(sandbox)), host_access)
 }
 
 /// `deny_cidrs` of these rules.
@@ -281,7 +289,7 @@ fn lasting_deny_cidrs<'a>(
 /// smolvm keeps a create's deny CIDRs, so they outlast the install phase.
 pub fn install_deny_cidr_notes(policy: &Policy, sandbox: &str, host_access: bool) -> Vec<String> {
     let others = policy
-        .rules_for(Some(sandbox))
+        .stored_rules(Some(sandbox))
         .filter(|(r, _)| !r.is_kit_install());
     let lasting = lasting_deny_cidrs(others, host_access);
     let mut per_kit: Vec<(&str, Vec<String>)> = Vec::new();

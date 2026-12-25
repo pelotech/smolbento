@@ -659,7 +659,7 @@ fn add_running<R: Runner>(
                     return Ok(());
                 }
                 let policy = Policy::update(&ctx.paths, |p| {
-                    p.remove_rules_by_ids(name, &steps.install_rules);
+                    p.end_install(name, &steps.install_rules);
                     Ok(p.clone())
                 })?;
                 push(&policy).context("removing the install-phase network rules")

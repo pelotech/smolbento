@@ -339,10 +339,11 @@ for an optional entry.
 - `${{ kit.env.HOME }}` is the image's `ENV HOME`, else root's `/root` or `agent`'s `/home/agent`.
   For any other image user it's an error: the spec expands it at create, on the host, and that
   user's home is only in the image's passwd file, which smolvm reads in the guest. sbx not measured.
-- The runtime network rules also apply while install steps run: a host only the runtime lists allow
-  is reachable, and a runtime deny blocks. The spec judges install steps by the install lists alone
-  (`network-policy@1/runtime-phase-scoped`; sbx not measured), so list a host a step needs under
-  `install` too.
+- While install steps run, only the kits' `install` network rules apply, next to your own, as the spec
+  says (`network-policy@1/runtime-phase-scoped`; sbx not measured). smolvm fixes some rules at create,
+  so a runtime deny of an address range also applies during install, and under smolvm egress so does
+  a runtime allow of everything (`*`). `kit add` holds back only the new kit's runtime rules: the
+  sandbox's other kits keep theirs. The hosts of a secret bound to the sandbox stay open throughout.
 - A published v3 kit built for another platform than the sandbox's `linux/<arch>` is refused, naming
   the platform it was built for (spec `SPEC-v3 §10.1/unsupported-refused`).
 - Install steps run as root, and one that names no user gets the image user's `HOME` (spec

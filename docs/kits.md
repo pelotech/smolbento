@@ -88,7 +88,8 @@ unless the image sets `ENV HOME`. `kit add` sees only what kits export.
 What a kit does, and when:
 
 - On first start, install steps run once, as root, in a workload image's `WORKDIR` (`/` otherwise),
-  with network only for installing. One that names no user has the image user's `HOME`. After the
+  with only the kits' `install` network rules (and yours): list a host a step needs there, even if
+  `runtime` has it. A v2 kit's one list applies to both. One that names no user has the image user's `HOME`. After the
   install steps, kit files and agent context, files root left in that home (bundled skills included)
   are handed to the image user (and its group) so the agent can write there. A failing step, or a
   kit file that can't be written, removes the sandbox. Fix the cause and run the same command. In a
