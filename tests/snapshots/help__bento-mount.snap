@@ -1,0 +1,28 @@
+---
+source: tests/help.rs
+expression: help(&path)
+---
+Mount a host folder in a sandbox, kept across restarts
+
+Usage: bento mount [OPTIONS] <SANDBOX> <SPEC>
+
+Arguments:
+  <SANDBOX>
+          Sandbox name (started if it's stopped)
+
+  <SPEC>
+          HOST[:TARGET[:ro|rw]]: a host folder, mounted at TARGET or at its own path
+
+Options:
+  -D, --debug
+          Enable debug logging: each smolvm call, and SMOLBENTO_LOG at info unless set
+
+      --no-input
+          Never prompt; commands that need an answer fail with the command to run instead
+
+  -h, --help
+          Print help
+
+Examples:
+  bento mount my-sandbox ~/data
+  bento mount my-sandbox ~/data:/opt/data:ro

@@ -83,6 +83,8 @@ pub const SSH_AGENT: &str = "sbx.ssh-agent";
 pub const EGRESS: &str = "sbx.egress";
 /// Kit host mounts: a JSON object of guest path to host directory.
 pub const HOST_MOUNTS: &str = "sbx.host-mounts";
+/// The host folders `bento mount` added, as JSON in the form of `sbx.workspaces`.
+pub const MOUNTS: &str = "sbx.mounts";
 /// Created with `/dev/fuse` taken away (an environment file's `sandboxOptions.fuse: false`).
 pub const NO_FUSE: &str = "sbx.no-fuse";
 /// Files in mounted workspaces made read-only in the guest at each start: an environment's
@@ -310,6 +312,9 @@ pub struct Meta {
     pub service: bool,
     /// Kit host mounts: guest path to host directory.
     pub host_mounts: BTreeMap<String, String>,
+    /// Folders `bento mount` added, as in `workspaces`: smolvm drops them at a stop, and each
+    /// start adds them again (`sbx.mounts`).
+    pub added_mounts: Vec<String>,
     /// The SSH agent phases granted at create and what each may sign (`sbx.ssh-agent`).
     pub ssh_agent: Option<AgentLabel>,
     /// Hosted egress recorded at create (`sbx.egress`).
@@ -370,6 +375,10 @@ impl Meta {
             (
                 HOST_MOUNTS,
                 (!self.host_mounts.is_empty()).then(|| json(&self.host_mounts)),
+            ),
+            (
+                MOUNTS,
+                (!self.added_mounts.is_empty()).then(|| json(&self.added_mounts)),
             ),
             (NO_FUSE, flag(self.rec.no_fuse)),
             (
@@ -432,6 +441,7 @@ impl Meta {
             bridge: flag(BRIDGE),
             service: flag(SERVICE),
             host_mounts: json(labels, HOST_MOUNTS).unwrap_or_default(),
+            added_mounts: json(labels, MOUNTS).unwrap_or_default(),
             ssh_agent: text(SSH_AGENT).and_then(|j| AgentLabel::from_label(&j)),
             egress,
             skills: text(SKILLS).and_then(|j| crate::skills::Label::from_label(&j)),
@@ -486,7 +496,7 @@ impl Meta {
     }
 
     /// What it mounts from the host, as sbx lists them: a clone's source (in place of its
-    /// primary), the workspaces, then the kit mounts.
+    /// primary), the workspaces, the kit mounts, then those `bento mount` added.
     pub fn mounts(&self) -> Vec<crate::smolvm::Mount> {
         use crate::smolvm::Mount;
         use crate::workspace::{Workspace, clone::SOURCE_MOUNT, clone::source_mount};
@@ -516,6 +526,7 @@ impl Meta {
             guest: guest.clone(),
             read_only: false,
         }));
+        out.extend((self.added_mounts.iter()).map(|m| Workspace::from_label(m).mount()));
         out
     }
 
@@ -526,6 +537,9 @@ impl Meta {
 
     /// A mounted host folder the sandbox can write: a copy would share it with the original.
     pub fn writable_host_folder(&self) -> bool {
+        if self.added_mounts.iter().any(|m| !m.ends_with(":ro")) {
+            return true;
+        }
         self.workspaces.iter().enumerate().any(|(i, w)| {
             let path = crate::workspace::Workspace::from_label(w).path;
             let cloned = (i == 0 && self.clone_repo.is_some())
@@ -950,6 +964,13 @@ mod tests {
             ..meta()
         };
         assert!(mountless.forkable());
+        for (added, ok) in [("/d:/opt/d:ro", true), ("/d:/opt/d", false)] {
+            let added = Meta {
+                added_mounts: vec![added.into()],
+                ..mountless.clone()
+            };
+            assert_eq!(added.forkable(), ok);
+        }
         let internal = Meta {
             name: "_builder".into(),
             ..mountless.clone()

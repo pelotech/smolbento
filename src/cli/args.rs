@@ -112,6 +112,16 @@ pub enum Cmd {
     /// Deprecated: use `bento port ls|publish|unpublish`
     #[command(hide = true)]
     Ports(PortsArgs),
+    /// Mount a host folder in a sandbox, kept across restarts
+    #[command(
+        after_help = "Examples:\n  bento mount my-sandbox ~/data\n  bento mount my-sandbox ~/data:/opt/data:ro"
+    )]
+    Mount(MountArgs),
+    /// Remove a folder added with `bento mount`
+    #[command(
+        after_help = "Examples:\n  bento umount my-sandbox ~/data\n  bento umount my-sandbox ~/data:/opt/data"
+    )]
+    Umount(UmountArgs),
     /// Network policy
     #[command(subcommand)]
     Policy(PolicyCmd),
@@ -249,6 +259,22 @@ pub struct PortsArgs {
     pub unpublish: Vec<String>,
     #[command(flatten)]
     pub output: OutputArgs,
+}
+
+#[derive(Debug, Args)]
+pub struct MountArgs {
+    /// Sandbox name (started if it's stopped)
+    pub sandbox: String,
+    /// HOST[:TARGET[:ro|rw]]: a host folder, mounted at TARGET or at its own path
+    pub spec: String,
+}
+
+#[derive(Debug, Args)]
+pub struct UmountArgs {
+    /// Sandbox name
+    pub sandbox: String,
+    /// HOST[:TARGET], as given to `bento mount`
+    pub spec: String,
 }
 
 #[derive(Debug, Args)]

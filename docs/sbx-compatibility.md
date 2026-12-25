@@ -28,7 +28,7 @@ documentation, not tried by us. We haven't checked how sbx is licensed. Correcti
 ## Works today
 
 `run`, `create`, `exec`, `ls`, `inspect`, `start`, `stop`, `rm`, `prune`, `reset`, `cp`, `version`,
-`completion`, `diagnose`, `settings`, `policy`, `secret`, `port` (and the deprecated `ports`), `env create|run|exec|rm` (see
+`completion`, `diagnose`, `settings`, `policy`, `secret`, `mount`, `umount`, `port` (and the deprecated `ports`), `env create|run|exec|rm` (see
 [Environment files](#environment-files)), `run/create --deny-network`, `run/create --clone`, kits
 (`--kit`, `--kit-arg`, `--kit-args-file`, `--mount`, `kit inspect|validate|add`; see [Kits](#kits)),
 `mcp add|ls|inspect|rm` and `--static-mcp` (see [MCP servers](#mcp-servers)), and
@@ -58,7 +58,7 @@ smolbento-only:
 | `mcp add --disable-http2/--skip-ssrf-check/--callback-port/--scope/--no-scope` | Not implemented |
 | `diagnose --upload` | Never: sbx sends the report to Docker support, and smolbento has no support service. Nothing is sent |
 | `tui` | Later |
-| `mount`, `umount` (hidden in sbx) | Not implemented (unrecognized): add folders at create |
+| `mount --workdir`, `--force` | Not implemented (unrecognized) |
 | `volume ls\|rm` | Not supported: a kit's `volume@1` data goes with its sandbox (sbx keeps it since 0.56). The rest of `volume` is Docker Cloud only |
 | `exec -d`, `--detach-keys` | Not supported (sbx doesn't support `exec -d` either) |
 | `secret set-custom\|ls\|rm --placeholder` | Not supported: smolvm chooses the placeholder |
@@ -102,7 +102,8 @@ take effect only with `--cloud`.
 | A workspace folder whose name contains `:/` | Read as `PATH:TARGET`: the part after the last `:/` is the target | Same, so such a folder can't be given as a workspace. Targets are normalised (`/opt/d/` is `/opt/d`) before duplicates are checked |
 | A read-only single file (`PATH:ro` naming a file, sbx 0.54) | Mounted read-only over that one path, also outside any workspace | Refused: `workspace X is a file; smolvm can only mount directories`. `PATH:TARGET[:ro]` for extra paths matches sbx, including refusing a target on the primary |
 | Folders with its own files (sbx 0.55) | A new mount that overlaps sbx's config, state or credentials is refused unless `mounts.allowSensitiveState` is `true` | Same setting, for smolbento's config, data, cache and smolvm home, at create. A clone of such a folder is refused too |
-| A mounted folder replaced by a link (sbx 0.54, CVE-2026-126139) | The start is refused until `sbx umount` | The start is refused until the folder is back; there is no `umount` |
+| A mounted folder replaced by a link (sbx 0.54, CVE-2026-126139) | The start is refused until `sbx umount` | Same; for a folder from create, until it's back |
+| `mount`, `umount` | Hidden. Any folder, at any number of targets | Shown in the help. A stopped sandbox is started to mount in it. smolvm adds a folder once read-write and once read-only, and refuses one inside or around another added in the same mode. Folders from create can't be unmounted. A sandbox with a writable one can't be forked |
 | `rm` and `env rm` of a running sandbox (sbx 0.55) | Refused without `--force` | Same, in smolbento's words. `rm` of several removes none when one is running |
 | A clone's source in `ls --json` `mounts` and `inspect` | `<repo>:/run/sandbox/source:ro`, the repo's folder | Same string, but the folder smolbento mounts there is the repo's `.git` |
 | Sandbox names | 2 to 124 characters | 2 to 113: smolvm allows a container ID 128 characters and adds its own to the name. A name that differs only in case from an existing sandbox's is refused, as macOS file systems ignore case |

@@ -371,6 +371,22 @@ match. In the sandbox, smolvm shows the workspace as owned by `agent`, and files
 appear on your machine owned by you. On macOS, the virtiofs mount also makes them private to you, so
 files are mode 600 and directories mode 700.
 
+## Add a folder
+
+```sh
+bento mount my-sandbox ~/data                 # at the same path inside
+bento mount my-sandbox ~/data:/opt/data:ro    # at another path, read-only
+bento umount my-sandbox ~/data:/opt/data      # HOST[:TARGET], as mounted
+```
+
+`bento mount` adds a host folder to a sandbox without a restart, starting it if it's stopped. Each
+later start mounts it again before anything runs, and fails if the folder is gone or now leads
+elsewhere: put it back, or `bento umount` it, which works on a stopped sandbox too. `bento umount`
+takes the folder away at once, open files included.
+
+A folder can be added once read-write and once read-only. The same goes for a folder inside or around
+an added one. Folders given at create stay for the sandbox's life.
+
 ## Ports
 
 ```sh

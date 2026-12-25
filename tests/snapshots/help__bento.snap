@@ -27,6 +27,8 @@ Commands:
   daemon      Accepted for sbx compatibility; smolbento needs no daemon
   smolvm      Run smolbento's smolvm (the pinned release) on smolbento's sandboxes (smolbento only)
   port        Manage a sandbox's published ports (127.0.0.1 only)
+  mount       Mount a host folder in a sandbox, kept across restarts
+  umount      Remove a folder added with `bento mount`
   policy      Network policy
   secret      Secrets for agents: sandboxes see placeholders, smolvm sends the real value [alias: secrets]
   kit         Inspect, validate and add kits
