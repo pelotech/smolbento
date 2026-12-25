@@ -18,7 +18,7 @@ needs_dhi := "test(local_kit_builds_from_a_registry_that_needs_a_login)"
 
 # Run end-to-end tests against real smolvm VMs (needs a hypervisor), `threads` VMs at a time;
 # further arguments go to nextest (e.g. `-E 'test(clone)'`). CI's shards pass 2 (`e2e-shard`).
-e2e threads="8" *args:
+e2e threads="8" *args: (_mend-engine "/tmp/sbt-e2e-" + `id -u`)
     cargo nextest run --locked --run-ignored only --test-threads {{threads}} --no-fail-fast -E 'binary(e2e) & !({{needs_dhi}})' {{args}}
 
 # The slowest e2e tests (CI, two at a time), dealt to `e2e-shard`'s shards by hand: nextest's
@@ -51,8 +51,20 @@ e2e-shard shard threads="2" *args:
         -E "binary(e2e) & ($mine$rest)" {{args}}
 
 # Run the e2e test that builds from dhi.io (needs a Docker Hardened Images login; see needs_dhi)
-e2e-dhi *args:
+e2e-dhi *args: (_mend-engine "/tmp/sbt-e2e-" + `id -u`)
     cargo nextest run --locked --run-ignored only --no-fail-fast -E 'binary(e2e) & ({{needs_dhi}})' {{args}}
+
+# Remove HOME's copy of the pinned smolvm if it's damaged, so the next use downloads it again.
+# macOS deletes old empty folders from /tmp every night, and without its agent-rootfs/proc and the
+# like every VM fails with "boot process exited (code 0) before the agent was ready".
+_mend-engine home:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    engine="{{home}}/engine/$(sed -n 's/^version = "\(.*\)"/\1/p' smolvm.lock)"
+    if [ -d "$engine" ] && [ ! -d "$engine/agent-rootfs/proc" ]; then
+        echo "$engine is missing files (macOS cleans /tmp); removing it to download it again" >&2
+        rm -rf "$engine"
+    fi
 
 # Pin smolvm VERSION: rewrite smolvm.lock from that release's checksums.sha256
 smolvm-pin version:
@@ -174,6 +186,7 @@ conformance *args:
     export SMOLBENTO_BIN="$PWD/target/debug/smolbento"
     adapter="$PWD/tests/conformance/smolbento-adapter"
     home=${SMOLBENTO_TCK_HOME:-/tmp/sbt-tck-$(id -u)}
+    just _mend-engine "$home"
     mkdir -p "$home" && : >"$home/adapter.log"
     echo "follow the run: tail -f $home/adapter.log" >&2
     cd "$spec"
@@ -205,6 +218,7 @@ demo:
     export SMOLBENTO_SMOLVM_HOME="/tmp/bento-demo-$(id -u)"
     cleanup() { bento rm -f claude-bento-demo >/dev/null 2>&1 || true; }
     trap 'cleanup; rm -rf "$DEMO_DIR"' EXIT
+    just _mend-engine "$SMOLBENTO_SMOLVM_HOME"
     # A run that was killed may have left its sandbox in the demo's smolvm home.
     cleanup
     # Off camera: boot once so the VM image is warm, then forget the policy so its prompt shows.
