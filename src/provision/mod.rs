@@ -1132,6 +1132,7 @@ pub fn create_with<R: Runner>(
 
 /// Removes the kit rules of `name` that an interrupted create or `kit add` left in the policy:
 /// install-phase ones, and those allowing hosts for a kit that isn't in `kits`, its recorded ones.
+/// A recorded kit's pending rules apply from here.
 fn drop_stale_kit_rules<R: Runner>(ctx: &Ctx<R>, name: &str, kits: &[KitRecord]) -> Result<()> {
     let unrecorded = |r: &Rule| {
         r.decision == Decision::Allow
@@ -1139,24 +1140,29 @@ fn drop_stale_kit_rules<R: Runner>(ctx: &Ctx<R>, name: &str, kits: &[KitRecord])
     };
     Policy::update(&ctx.paths, |policy| {
         let stale: Vec<String> = policy
-            .rules_for(Some(name))
+            .stored_rules(Some(name))
             .filter(|(r, s)| s.is_some() && (r.is_kit_install() || unrecorded(r)))
             .map(|(r, _)| r.id.clone())
             .collect();
         policy.remove_rules_by_ids(name, &stale);
+        let ids: Vec<String> = (policy.stored_rules(Some(name)))
+            .filter(|(r, _)| r.is_pending())
+            .map(|(r, _)| r.id.clone())
+            .collect();
+        policy.end_install(name, &ids);
         Ok(())
     })
 }
 
-/// Removes a new sandbox's install-phase kit rules from the policy and returns its network
-/// without them. Only this sandbox's rules change, so only its network needs pushing.
+/// Ends a new sandbox's install phase in the policy (`Policy::end_install`) and returns its
+/// network from then on. Only this sandbox's rules change, so only its network needs pushing.
 fn drop_install_rules<R: Runner>(
     ctx: &Ctx<R>,
     req: &CreateRequest,
     ids: &[String],
 ) -> Result<NetworkSpec> {
     let policy = Policy::update(&ctx.paths, |policy| {
-        policy.remove_rules_by_ids(&req.name, ids);
+        policy.end_install(&req.name, ids);
         Ok(policy.clone())
     })?;
     Ok(compile::network(

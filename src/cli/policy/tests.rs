@@ -1018,7 +1018,9 @@ fn rm_refuses_kit_rules_by_id_aggregate_id_or_resource() {
         allow: vec![NetRule::host("kit.com")],
         deny: vec![],
     };
-    let (ids, _) = p.add_kit_rules("sb", "gh", &rules, false).unwrap();
+    let (ids, _) = p
+        .add_kit_rules("sb", "gh", &rules, crate::policy::Applies::Runtime)
+        .unwrap();
     p.save(&t.ctx.paths).unwrap();
     let agg = crate::policy::kit_rule_id("sb");
     for args in [
@@ -1620,12 +1622,27 @@ fn ls_shows_kit_rules_as_one_policy_per_sandbox() {
         allow: vec![NetRule::host(host)],
         deny: vec![],
     };
-    p.add_kit_rules("my-sb", "gh", &rules("kit.com"), false)
-        .unwrap();
-    p.add_kit_rules("my-sb", "jq", &rules("jq.dev"), false)
-        .unwrap();
+    p.add_kit_rules(
+        "my-sb",
+        "gh",
+        &rules("kit.com"),
+        crate::policy::Applies::Runtime,
+    )
+    .unwrap();
+    p.add_kit_rules(
+        "my-sb",
+        "jq",
+        &rules("jq.dev"),
+        crate::policy::Applies::Runtime,
+    )
+    .unwrap();
     let (_, install) = p
-        .add_kit_rules("my-sb", "gh", &rules("pkg.kit.com"), true)
+        .add_kit_rules(
+            "my-sb",
+            "gh",
+            &rules("pkg.kit.com"),
+            crate::policy::Applies::Install,
+        )
         .unwrap();
     let mcp = crate::policy::MCP_VIA;
     add(&mut p, Some("my-sb"), Decision::Allow, "mcp.dev", mcp);
@@ -1842,8 +1859,10 @@ fn ls_says_each_kit_rule_note_once() {
         ],
         deny: vec![],
     };
-    p.add_kit_rules("my-sb", "gh", &rules, false).unwrap();
-    p.add_kit_rules("my-sb", "jq", &rules, false).unwrap();
+    p.add_kit_rules("my-sb", "gh", &rules, crate::policy::Applies::Runtime)
+        .unwrap();
+    p.add_kit_rules("my-sb", "jq", &rules, crate::policy::Applies::Runtime)
+        .unwrap();
     p.save(&t.ctx.paths).unwrap();
     let json = ls(&mut t, &["--source", "kit", "--json"]);
     let json: serde_json::Value = serde_json::from_str(&json).unwrap();
@@ -1868,10 +1887,20 @@ fn ls_shows_a_sandbox_s_kit_deny_rules_as_a_second_kit_rule() {
         allow: vec![NetRule::host(allow)],
         deny: vec![NetRule::host(deny)],
     };
-    p.add_kit_rules("my-sb", "gh", &rules("kit.com", "ads.kit.com"), false)
-        .unwrap();
-    p.add_kit_rules("my-sb", "jq", &rules("jq.dev", "ads.jq.dev"), false)
-        .unwrap();
+    p.add_kit_rules(
+        "my-sb",
+        "gh",
+        &rules("kit.com", "ads.kit.com"),
+        crate::policy::Applies::Runtime,
+    )
+    .unwrap();
+    p.add_kit_rules(
+        "my-sb",
+        "jq",
+        &rules("jq.dev", "ads.jq.dev"),
+        crate::policy::Applies::Runtime,
+    )
+    .unwrap();
     p.save(&t.ctx.paths).unwrap();
     let allow = crate::policy::kit_rule_id("my-sb");
     let deny = crate::policy::kit_rule_id("my-sb|deny");

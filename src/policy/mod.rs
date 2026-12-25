@@ -75,6 +75,30 @@ pub const KIT_VIA: &str = "kit:";
 /// while they're in the policy: the steps that run the install hooks remove them afterwards, and a
 /// start removes any an interrupted create or `kit add` left (`provision::start_plan`).
 pub const KIT_INSTALL_VIA: &str = "kit-install:";
+/// `created_via` of a kit's runtime rules while install hooks run: `kit-pending:<kit>`. They don't
+/// apply (`Policy::rules_for` leaves them out) until `Policy::end_install`.
+pub const KIT_PENDING_VIA: &str = "kit-pending:";
+
+/// When a kit's rules apply (network-policy@1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Applies {
+    /// While the install hooks run, and not after.
+    Install,
+    /// From when the install hooks are done.
+    Pending,
+    /// Now, and for the sandbox's life.
+    Runtime,
+}
+
+impl Applies {
+    fn via(self) -> &'static str {
+        match self {
+            Applies::Install => KIT_INSTALL_VIA,
+            Applies::Pending => KIT_PENDING_VIA,
+            Applies::Runtime => KIT_VIA,
+        }
+    }
+}
 
 impl Rule {
     /// The rule's resources, parsed (they were validated when the rule was added).
@@ -87,7 +111,7 @@ impl Rule {
     /// Where the rule came from: "kit" when a kit added it (runtime or install phase), "mcp" for
     /// a `--static-mcp` server's host, else "local".
     pub fn source(&self) -> &'static str {
-        if self.created_via.starts_with(KIT_VIA) || self.is_kit_install() {
+        if self.runtime_kit().is_some() || self.is_kit_install() {
             "kit"
         } else if self.created_via == MCP_VIA {
             "mcp"
@@ -101,9 +125,22 @@ impl Rule {
         self.source() == "kit"
     }
 
-    /// The kit whose runtime rule this is.
+    /// The kit whose runtime rule this is, pending or not.
     pub fn runtime_kit(&self) -> Option<&str> {
-        self.created_via.strip_prefix(KIT_VIA)
+        (self.created_via.strip_prefix(KIT_VIA))
+            .or_else(|| self.created_via.strip_prefix(KIT_PENDING_VIA))
+    }
+
+    /// A kit's runtime rule that waits for the install hooks to end.
+    pub fn is_pending(&self) -> bool {
+        self.created_via.starts_with(KIT_PENDING_VIA)
+    }
+
+    /// Makes a pending rule apply; any other stays as it is.
+    fn activate(&mut self) {
+        if let Some(kit) = self.created_via.strip_prefix(KIT_PENDING_VIA) {
+            self.created_via = format!("{KIT_VIA}{kit}");
+        }
     }
 
     /// An install-phase kit rule.
@@ -175,9 +212,9 @@ pub fn normalise_query<S: AsRef<str>>(q: &[S]) -> Option<String> {
 /// with a user rule for the same resources. A kit's install and runtime rules share the scope: an
 /// install rule that is also a runtime rule is the runtime rule, and outlives the install phase.
 fn id_scope(sandbox: &str, created_via: &str) -> String {
-    let kit = created_via
-        .strip_prefix(KIT_VIA)
-        .or_else(|| created_via.strip_prefix(KIT_INSTALL_VIA));
+    let kit = [KIT_VIA, KIT_INSTALL_VIA, KIT_PENDING_VIA]
+        .iter()
+        .find_map(|via| created_via.strip_prefix(via));
     match kit {
         Some(kit) => format!("{sandbox}|kit={kit}"),
         None => sandbox.to_string(),
@@ -245,9 +282,11 @@ impl Policy {
                 .into_iter()
                 .flat_map(|s| &s.rules);
             for rule in rules.filter(|r| ids.contains(&r.id)) {
-                if fresh.find(&rule.id).is_none() {
-                    let entry = fresh.sandboxes.entry(sandbox.to_string()).or_default();
-                    entry.rules.push(rule.clone());
+                let entry = fresh.sandboxes.entry(sandbox.to_string()).or_default();
+                match entry.rules.iter_mut().find(|r| r.id == rule.id) {
+                    // One an interrupted `kit add` left may be of another phase.
+                    Some(r) => r.created_via = rule.created_via.clone(),
+                    None => entry.rules.push(rule.clone()),
                 }
             }
             Ok(fresh.clone())
@@ -334,8 +373,7 @@ impl Policy {
         Ok((id, true))
     }
 
-    /// Adds a kit's rules for `sandbox` with `created_via = "kit:<kit>"`, or for its install-phase
-    /// rules (`install`) `"kit-install:<kit>"`. Returns
+    /// Adds a kit's rules for `sandbox`, applying `when`. Returns
     /// `(all, added)`: the ids of every rule now in place, and the subset this call created.
     /// Adding the same rules again is a no-op, so a caller rolling back removes only `added`
     /// (via `remove_rules_by_ids`), never a rule that was there before.
@@ -345,9 +383,9 @@ impl Policy {
         sandbox: &str,
         kit: &str,
         rules: &Rules,
-        install: bool,
+        when: Applies,
     ) -> Result<(Vec<String>, Vec<String>)> {
-        let via = format!("{}{kit}", if install { KIT_INSTALL_VIA } else { KIT_VIA });
+        let via = format!("{}{kit}", when.via());
         let (mut all, mut added) = (Vec::new(), Vec::new());
         for (decision, list) in [
             (Decision::Allow, &rules.allow),
@@ -370,15 +408,18 @@ impl Policy {
                         path,
                         None,
                     )?;
-                    // A runtime rule that an interrupted create left as an install rule becomes
-                    // a runtime rule again.
-                    if !install
-                        && let Some(r) = self
-                            .rules_mut(Some(sandbox))
-                            .iter_mut()
-                            .find(|r| r.id == id && r.is_kit_install())
-                    {
-                        r.created_via = via.clone();
+                    // A rule in both phases applies in both. One an interrupted create left
+                    // applies as this call says.
+                    let old = self
+                        .rules_mut(Some(sandbox))
+                        .iter_mut()
+                        .find(|r| r.id == id);
+                    if let Some(r) = old {
+                        if when == Applies::Install {
+                            r.activate();
+                        } else if r.is_kit_install() || r.is_pending() {
+                            r.created_via = via.clone();
+                        }
                     }
                     if new {
                         added.push(id.clone());
@@ -397,6 +438,17 @@ impl Policy {
     pub fn remove_rules_by_ids(&mut self, sandbox: &str, ids: &[String]) {
         self.rules_mut(Some(sandbox))
             .retain(|r| !(ids.contains(&r.id) && r.is_kit()));
+        self.prune(sandbox);
+    }
+
+    /// Ends the install phase for the sandbox's kit rules with these ids: its install rules go, and
+    /// its pending ones apply.
+    pub fn end_install(&mut self, sandbox: &str, ids: &[String]) {
+        let list = self.rules_mut(Some(sandbox));
+        list.retain(|r| !(ids.contains(&r.id) && r.is_kit_install()));
+        for r in list.iter_mut().filter(|r| ids.contains(&r.id)) {
+            r.activate();
+        }
         self.prune(sandbox);
     }
 
@@ -483,8 +535,16 @@ impl Policy {
     }
 
     /// Rules that apply to a sandbox, global first, with their sandbox (`None` for global).
-    /// `None` gives the global rules only.
+    /// `None` gives the global rules only. A pending rule doesn't apply yet.
     pub fn rules_for<'a>(
+        &'a self,
+        sandbox: Option<&'a str>,
+    ) -> impl Iterator<Item = (&'a Rule, Option<&'a str>)> {
+        self.stored_rules(sandbox).filter(|(r, _)| !r.is_pending())
+    }
+
+    /// `rules_for`, and the pending rules.
+    pub fn stored_rules<'a>(
         &'a self,
         sandbox: Option<&'a str>,
     ) -> impl Iterator<Item = (&'a Rule, Option<&'a str>)> {
@@ -518,6 +578,7 @@ impl Policy {
         // Install-phase rules belong to `from`'s (unfinished) create, not to the copy.
         entry.rules.retain(|r| !r.is_kit_install());
         for r in &mut entry.rules {
+            r.activate();
             r.id = rule_id(
                 &id_scope(to, &r.created_via),
                 r.decision,
@@ -631,6 +692,26 @@ mod tests {
             .unwrap();
         assert_eq!(saved, Policy::load(&paths).unwrap());
         assert!(saved.find(&id).is_some() && saved.find(&other).is_some());
+    }
+
+    /// An install rule an interrupted `kit add` left becomes the runtime rule it now is.
+    #[test]
+    fn save_rules_updates_the_phase_of_a_leftover_rule() {
+        let (_d, paths) = crate::config::test_paths();
+        let rules = Rules {
+            allow: vec![net("h.com", &[], &[])],
+            deny: vec![],
+        };
+        let mut p = Policy::load(&paths).unwrap();
+        p.add_kit_rules("s", "k", &rules, Applies::Install).unwrap();
+        p.save(&paths).unwrap();
+        let ids = p
+            .add_kit_rules("s", "k", &rules, Applies::Pending)
+            .unwrap()
+            .0;
+        let mut saved = p.save_rules(&paths, "s", &ids).unwrap();
+        saved.end_install("s", &ids);
+        assert_eq!(saved.find(&ids[0]).unwrap().0.created_via, "kit:k");
     }
 
     /// Only the rules this command added go in: one another command removed meanwhile stays gone.
@@ -878,7 +959,9 @@ mod tests {
             ],
             deny: vec![net("bad.com", &[], &[])],
         };
-        let (all, added) = p.add_kit_rules("sb", "gh", &rules, false).unwrap();
+        let (all, added) = p
+            .add_kit_rules("sb", "gh", &rules, Applies::Runtime)
+            .unwrap();
         // a.com, b.com x 2 paths, bad.com
         assert_eq!((all.len(), added.len()), (4, 4));
         assert!(!all.contains(&user), "kit id differs from the user's rule");
@@ -894,7 +977,9 @@ mod tests {
         assert_eq!(b.method.as_deref(), Some("GET,POST"));
 
         // Again: same ids, nothing new, no duplicates.
-        let (all2, added2) = p.add_kit_rules("sb", "gh", &rules, false).unwrap();
+        let (all2, added2) = p
+            .add_kit_rules("sb", "gh", &rules, Applies::Runtime)
+            .unwrap();
         assert_eq!((all2, added2.len()), (all.clone(), 0));
         assert_eq!(p.sandboxes["sb"].rules.len(), 5);
 
@@ -916,14 +1001,14 @@ mod tests {
             allow: vec![net(h, &[], &[])],
             deny: vec![],
         };
-        p.add_kit_rules("sb", "gh", &rules("run.kit.com"), false)
+        p.add_kit_rules("sb", "gh", &rules("run.kit.com"), Applies::Runtime)
             .unwrap();
         let (_, install) = p
-            .add_kit_rules("sb", "gh", &rules("pkg.kit.com"), true)
+            .add_kit_rules("sb", "gh", &rules("pkg.kit.com"), Applies::Install)
             .unwrap();
         // The same host for install as for runtime is the runtime rule.
         let (_, dup) = p
-            .add_kit_rules("sb", "gh", &rules("run.kit.com"), true)
+            .add_kit_rules("sb", "gh", &rules("run.kit.com"), Applies::Install)
             .unwrap();
         assert!(dup.is_empty());
         let r = p.find(&install[0]).unwrap().0;
@@ -947,12 +1032,77 @@ mod tests {
         );
         // A runtime rule an interrupted create left as an install rule is a runtime one again.
         let (_, again) = p
-            .add_kit_rules("sb", "gh", &rules("pkg.kit.com"), false)
+            .add_kit_rules("sb", "gh", &rules("pkg.kit.com"), Applies::Runtime)
             .unwrap();
         assert!(again.is_empty());
         assert_eq!(p.find(&install[0]).unwrap().0.created_via, "kit:gh");
         p.forget_sandbox("sb");
         assert!(!p.sandboxes.contains_key("sb"));
+    }
+
+    /// tck: network-policy@1/runtime-phase-scoped, network-policy@1/runtime-deny-phase-scoped
+    #[test]
+    fn runtime_rules_wait_for_the_install_to_end() {
+        let mut p = Policy {
+            mode: Some(Mode::DenyAll),
+            ..Default::default()
+        };
+        let install = Rules {
+            allow: vec![net("both.com", &[], &[]), net("pkg.com", &[], &[])],
+            deny: vec![],
+        };
+        let runtime = Rules {
+            allow: vec![net("both.com", &[], &[]), net("run.com", &[], &[])],
+            deny: vec![net("pkg.com", &[], &[])],
+        };
+        let mut ids = p
+            .add_kit_rules("sb", "k", &runtime, Applies::Pending)
+            .unwrap()
+            .0;
+        ids.extend(
+            p.add_kit_rules("sb", "k", &install, Applies::Install)
+                .unwrap()
+                .0,
+        );
+        let open = |p: &Policy| {
+            ["both.com", "pkg.com", "run.com"]
+                .map(|h| compile::check(p, Some("sb"), &[], None, h).allowed)
+        };
+        assert_eq!(open(&p), [true, true, false]);
+        // A fork has no install to wait for.
+        p.copy_sandbox("sb", "fork");
+        assert!(compile::check(&p, Some("fork"), &[], None, "run.com").allowed);
+        p.end_install("sb", &ids);
+        assert_eq!(open(&p), [true, false, true]);
+        assert!(
+            p.sandboxes["sb"]
+                .rules
+                .iter()
+                .all(|r| r.created_via == "kit:k")
+        );
+    }
+
+    /// smolvm can't lift a running machine's allow list, so a pending allow of everything opens
+    /// smolvm's network at once, while bento's own verdict waits. A pending deny of an address is
+    /// fixed at create.
+    #[test]
+    fn what_smolvm_cannot_change_live_is_set_from_the_start() {
+        let mut p = Policy {
+            mode: Some(Mode::DenyAll),
+            ..Default::default()
+        };
+        let runtime = Rules {
+            allow: vec![net("**", &[], &[])],
+            deny: vec![net("10.0.0.0/8", &[], &[])],
+        };
+        p.add_kit_rules("sb", "k", &runtime, Applies::Pending)
+            .unwrap();
+        assert_eq!(
+            compile::network(&p, "sb", &[], false, true),
+            crate::smolvm::NetworkSpec::Open
+        );
+        assert!(!compile::decide(&p, "sb", &[], false, "any.com").allowed);
+        assert!(compile::deny_cidrs(&p, "sb", false).contains(&"10.0.0.0/8".to_string()));
     }
 
     #[test]
@@ -964,7 +1114,8 @@ mod tests {
             allow: vec![net("x.com", &[], &[])],
             deny: vec![],
         };
-        p.add_kit_rules("sb", "gh", &rules, false).unwrap();
+        p.add_kit_rules("sb", "gh", &rules, Applies::Runtime)
+            .unwrap();
         assert!(p.kit_rule_target(Some("sb"), None, Some("x.com")).is_none());
         assert!(p.remove_rules(Some("sb"), None, Some("x.com"), None, None, None));
         let left: Vec<_> = p.rules_for(Some("sb")).collect();
@@ -983,7 +1134,8 @@ mod tests {
             allow: vec![net("api.kit.com", &[], &[])],
             deny: vec![],
         };
-        p.add_kit_rules("sb", "gh", &rules, false).unwrap();
+        p.add_kit_rules("sb", "gh", &rules, Applies::Runtime)
+            .unwrap();
         let spec = |sb: &str| format!("{:?}", compile::network(&p, sb, &[], false, false));
         assert!(spec("sb").contains("api.kit.com"));
         assert!(!spec("other").contains("api.kit.com"));

@@ -22,8 +22,6 @@ The failures left are:
 
 - `lifecycle@1/hook-env-restricted`: install steps keep the proxy and CA variables, a difference
   recorded in [sbx compatibility](../../docs/sbx-compatibility.md#kits).
-- `network-policy@1` and `@2` `runtime-phase-scoped` and `runtime-deny-phase-scoped`: the runtime
-  rules also apply while install steps run, a difference recorded in the same place.
 - `SPEC-v3 §7.1.1/validate-expanded-declarations`, `atomic-selection` and `§7.1.2/exact-version`:
   they use the suite's selection controls (`--reject-capability`, selection records) that smolbento
   doesn't have. A record isn't only what was skipped: the adapter returns retained selected and

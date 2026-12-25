@@ -539,18 +539,22 @@ fn leftover_install_rule(t: &TestEnv) {
     policy.save(&t.ctx.paths).unwrap();
 }
 
-#[test]
-fn a_start_removes_leftover_install_rules() {
-    let t = deny_all_env();
-    leftover_install_rule(&t);
-    let mut m = meta("s1", &[], &[]);
-    m.rec.kits = vec![KitRecord {
+fn kit_k() -> KitRecord {
+    KitRecord {
         name: "k".into(),
         reference: "k".into(),
         provides: Vec::new(),
         format: None,
         args: Default::default(),
-    }];
+    }
+}
+
+#[test]
+fn a_start_removes_leftover_install_rules() {
+    let t = deny_all_env();
+    leftover_install_rule(&t);
+    let mut m = meta("s1", &[], &[]);
+    m.rec.kits = vec![kit_k()];
     let later = format!("{:?}", start_plan(&t.ctx, &m).unwrap().network);
     assert!(
         later.contains("api.example.com") && !later.contains("registry.npmjs.org"),
@@ -558,6 +562,27 @@ fn a_start_removes_leftover_install_rules() {
     );
     let p = Policy::load(&t.ctx.paths).unwrap();
     assert!(p.all_rules().all(|(r, _)| !r.is_kit_install()), "{p:?}");
+}
+
+/// The recorded kits' pending rules of an interrupted create apply from the next start.
+#[test]
+fn a_start_applies_leftover_pending_rules() {
+    let t = deny_all_env();
+    let mut policy = Policy::load(&t.ctx.paths).unwrap();
+    for via in ["kit-pending:k", "kit-pending:gone"] {
+        let host = format!("{}.example.com", &via[12..]);
+        policy
+            .add_rule(Some("s1"), Decision::Allow, &host, via, None, None)
+            .unwrap();
+    }
+    policy.save(&t.ctx.paths).unwrap();
+    let mut m = meta("s1", &[], &[]);
+    m.rec.kits = vec![kit_k()];
+    let net = format!("{:?}", start_plan(&t.ctx, &m).unwrap().network);
+    assert!(
+        net.contains("k.example.com") && !net.contains("gone.example.com"),
+        "{net}"
+    );
 }
 
 /// An interrupted `kit add` recorded no kit: the hosts it allowed close, what it denied stays.

@@ -493,7 +493,8 @@ pub(crate) fn install_phase_network_closes_after_install_smolvm() {
     install_phase_network_closes(&e, true);
 }
 
-/// A kit's install-phase rule opens httpbin.org for its install hooks, and closes it after.
+/// A kit's install-phase rule opens httpbin.org for its install hooks, and closes it after. Its
+/// runtime rule opens example.com only after (tck: network-policy@1/runtime-phase-scoped).
 /// `smolvm`: under smolvm egress, whose allow list also admits the address the name resolved to
 /// during install (hosted egress judges `Host: <ip>` by the rules, which name httpbin.org only).
 fn install_phase_network_closes(e: &E2e, smolvm: bool) {
@@ -511,6 +512,7 @@ wget -q -T 15 -O /dev/null https://httpbin.org
 ip=$({HTTPBIN_IP})
 [ -n "$ip" ]
 {by_ip}
+! wget -q -T 5 -t 1 -O /dev/null https://example.com
 echo "$ip" > /etc/e2e-install-ip"#
     );
     let kit = reg.push(
@@ -521,7 +523,8 @@ echo "$ip" > /etc/e2e-install-ip"#
             &["e2e-install-net"],
             serde_json::json!([
                 {"type": "com.docker.sandbox/network-policy@1",
-                 "config": {"install": {"allow": ["httpbin.org"]}}},
+                 "config": {"install": {"allow": ["httpbin.org"]},
+                            "runtime": {"allow": ["example.com"]}}},
                 {"type": "com.docker.sandbox/lifecycle@1",
                  "config": {"install": [
                      {"command": add_agent_hook(), "user": "0"},
@@ -539,6 +542,10 @@ echo "$ip" > /etc/e2e-install-ip"#
     assert!(
         !reachable(e, "https://httpbin.org"),
         "httpbin.org is closed after install"
+    );
+    assert!(
+        reachable(e, "https://example.com"),
+        "example.com is open after install"
     );
     assert!(
         !http_answers(e, &format!("http://{ip}/")),

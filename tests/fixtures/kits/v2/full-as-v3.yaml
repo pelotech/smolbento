@@ -8,9 +8,10 @@ capabilities:
       memory: 4g
   - type: com.docker.sandbox/network-policy@1
     config:
-      runtime:
+      install: &network
         allow: [api.example.com, "*.cdn.example.com"]
         deny: [telemetry.example.com]
+      runtime: *network
   - type: com.docker.sandbox/credential@1
     config:
       service: example
