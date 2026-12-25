@@ -195,6 +195,40 @@ When things take effect:
   at once, or from the next start of one that booted with no secrets. A stopped sandbox gets it at
   its next start.
 
+### Codex with a ChatGPT subscription
+
+Codex can use your ChatGPT plan instead of an API key. Your login stays on the host: the Codex
+installed there renews it, and bento sends only its access token, outside the sandbox.
+
+You need [`jq`](https://jqlang.org) and Codex on the host, signed in with `codex login`. Save this
+as `~/.local/bin/codex-token` and make it executable (`chmod +x`). It prints your real token, so
+don't run it where output is recorded:
+
+```sh
+#!/bin/sh
+{ printf '%s\n' '{"id":1,"method":"initialize","params":{"clientInfo":{"name":"bento","version":"0"}}}' \
+    '{"method":"initialized"}' \
+    '{"id":2,"method":"getAuthStatus","params":{"includeToken":true}}'
+  sleep 3; } | codex app-server 2>/dev/null | jq -er 'select(.id==2).result.authToken'
+```
+
+Then create the sandbox:
+
+```sh
+bento secret set openai --sandbox my-codex --command ~/.local/bin/codex-token --refresh 4m
+bento create --name my-codex -e SBX_CRED_OPENAI_MODE=oauth codex .
+bento run --name my-codex
+```
+
+- `--refresh 4m`: Codex renews its token only in the last 5 minutes, so a longer time could leave
+  the sandbox with an expired one. With `network.egress=smolvm` it's read only at a start.
+- `SBX_CRED_OPENAI_MODE=oauth` makes the kit set Codex up for ChatGPT. It's read when the sandbox is
+  created, so an existing sandbox must be recreated.
+- Use one sandbox at a time. When several ask at once, Codex can use the same renewal token twice,
+  and OpenAI may then end the login; `codex login` starts a new one.
+- `codex app-server` is Codex's own interface and may change. If requests start failing with a 502,
+  check that `codex-token | wc -c` still prints more than 0.
+
 ### Hosted egress
 
 Every new sandbox with a network gets hosted egress unless `network.egress=smolvm` is set before

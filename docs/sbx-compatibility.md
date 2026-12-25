@@ -51,7 +51,7 @@ smolbento-only:
 
 | Command or flag | Status |
 |---|---|
-| `secret set --oauth` | Not implemented |
+| `secret set --oauth` | Not implemented. For Codex, a command gives the token of the host's own login: [Codex with a ChatGPT subscription](network-and-secrets.md#codex-with-a-chatgpt-subscription) |
 | `sbxenv.yaml` fields under [Environment files](#environment-files) | Later |
 | `setup ssh --auto-create` (desktop app connections) | Not supported |
 | `mcp auth`, `mcp load`, `mcp unload`; `mcp add --local`, `--dir`, `--client-id`, `--oauth-authorization-server`, `--resource`, `--skip-auth` | Not supported: no MCP gateway |
