@@ -252,6 +252,27 @@ fn a_failed_start_names_a_missing_workspace() {
     }
 }
 
+#[test]
+fn a_start_with_a_full_disk_says_how_to_grow_it() {
+    for (why, unfinished, hinted) in [
+        ("write config.json: No space left on device", false, true),
+        ("write config.json: No space left on device", true, false),
+        ("something else", false, false),
+    ] {
+        let fake = FakeRunner::new();
+        fake.ok(&["machine", "status"], &stopped());
+        fake.fail(&["machine", "start"], "SMOLVM_ERROR", why);
+        let vm = Smolvm::new(fake);
+        let mut sb = get(&vm, "claude-myrepo").unwrap();
+        sb.meta.workspaces.clear();
+        sb.meta.unfinished = unfinished;
+        let err = format!("{:#}", start(&vm, &sb, &plan(), &mut |_| {}).unwrap_err());
+        let hint = format!("machine update -n {MACHINE} --storage");
+        assert_eq!(err.contains(&hint), hinted, "{err}");
+        assert!(err.contains(why), "{err}");
+    }
+}
+
 /// The mark is set by the create itself and cleared last, so an interrupted create keeps it.
 #[test]
 fn a_create_is_marked_unfinished_until_its_last_step() {

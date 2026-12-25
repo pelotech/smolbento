@@ -211,7 +211,7 @@ pub fn start<R: Runner>(
     plan: &StartPlan,
     on: &mut dyn FnMut(Event),
 ) -> Result<()> {
-    start_checked(vm, sb, plan, on, &bridge::ensure_private_dir)
+    start_checked(vm, sb, plan, on, &bridge::ensure_private_dir).map_err(|e| hint_full_disk(sb, e))
 }
 
 /// `start`, with `private` deciding whether the bridge's socket directory is safe.
@@ -257,6 +257,21 @@ fn name_missing_folder(sb: &Sandbox, e: anyhow::Error) -> anyhow::Error {
         )),
         None => e,
     }
+}
+
+/// A sandbox with a full disk can't start, so nothing can be deleted in it: says how to grow the
+/// disk. Not during a create, which removes the sandbox. smolvm has no error code for it.
+fn hint_full_disk(sb: &Sandbox, e: anyhow::Error) -> anyhow::Error {
+    if sb.meta.unfinished || !format!("{e:#}").contains("No space left on device") {
+        return e;
+    }
+    anyhow!(
+        "{e:#}\n{}'s disk is probably full; its files are still there\n  \
+         try: bento smolvm machine update -n {} --storage 30 (GiB; more than it has, 20 by \
+         default), then start it again and delete what you don't need",
+        sb.name(),
+        sb.machine
+    )
 }
 
 /// What follows `machine start`: the guest's hosts file, the clone, then the kits' startup

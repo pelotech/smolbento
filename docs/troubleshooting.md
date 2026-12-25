@@ -214,6 +214,19 @@ bento smolvm machine delete --name sbx-NAME -f
 A sandbox whose first start fails is removed, so you can rerun the command. If the removal fails too,
 run `bento rm -f NAME`.
 
+## `No space left on device` when a sandbox starts
+
+The sandbox's own disk is full (20 GiB by default). It can't start, so you can't delete anything in
+it, but its files are still there. Give it a larger disk, then start it and clean up:
+
+```sh
+# in GiB, more than it has now; a disk can't be made smaller again
+bento smolvm machine update -n sbx-NAME --storage 30
+bento start NAME
+```
+
+If that doesn't help, your computer's disk may be full: see the next section.
+
 ## A storage error from smolvm
 
 Cause: usually a full disk.
