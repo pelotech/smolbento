@@ -661,6 +661,13 @@ mod tests {
         git(&clone, &["checkout", "-q", "--detach"]);
         fetch(&root, "box").unwrap();
         assert_eq!(has(), None, "a commit the repo has");
+        for (key, value) in [
+            ("user.name", "t"),
+            ("user.email", "t@t"),
+            ("commit.gpgsign", "false"),
+        ] {
+            git(&clone, &["config", key, value]);
+        }
         git(&clone, &["commit", "-q", "--allow-empty", "-m", "agent"]);
         fetch(&root, "box").unwrap();
         let head = super::git(&clone, &["rev-parse", "HEAD"]).unwrap();
