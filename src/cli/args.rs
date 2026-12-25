@@ -585,7 +585,7 @@ pub struct RmArgs {
     /// Remove every sandbox
     #[arg(long)]
     pub all: bool,
-    /// Don't ask for confirmation
+    /// Remove running sandboxes too, and don't ask for confirmation
     #[arg(short = 'f', long)]
     pub force: bool,
     #[command(flatten)]

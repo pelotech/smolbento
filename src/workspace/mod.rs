@@ -109,6 +109,43 @@ fn check_dir(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The first of `own` (smolbento's directories) that `path`, a canonical host path, is in or
+/// contains. A sandbox with it could read secrets or change its own policy.
+pub fn overlap(path: &Path, own: &[&Path]) -> Option<PathBuf> {
+    own.iter()
+        .flat_map(|dir| {
+            // Files too: a config file may be a link into a dotfiles folder.
+            let files = std::fs::read_dir(dir).into_iter().flatten().flatten();
+            let files = files.map(|f| resolved(&f.path()));
+            std::iter::once(resolved(dir)).chain(files)
+        })
+        .find(|own| own.starts_with(path) || path.starts_with(own))
+}
+
+/// `path` with links resolved, as far as it exists.
+fn resolved(path: &Path) -> PathBuf {
+    match (path.canonicalize(), path.parent(), path.file_name()) {
+        (Ok(p), _, _) => p,
+        (Err(_), Some(parent), Some(name)) => resolved(parent).join(name),
+        _ => path.to_path_buf(),
+    }
+}
+
+/// Fails when the canonical `path` recorded at create now leads elsewhere: a sandbox that can
+/// write its parent folder could swap it for a link to any host folder.
+pub fn check_not_moved(path: &Path) -> Result<()> {
+    match path.canonicalize() {
+        Ok(now) if now != path => bail!(
+            "the mounted folder {} now leads to {}; refusing to mount it\n  try: put the folder \
+             back, or remove the sandbox and create it again",
+            path.display(),
+            now.display()
+        ),
+        // A missing folder is smolvm's error.
+        _ => Ok(()),
+    }
+}
+
 /// Parses `--mount HOST:SANDBOX_PATH` into the canonical host directory and the guest path. HOST
 /// is relative to `cwd`; SANDBOX_PATH is after the last `:`.
 pub fn parse_mount(arg: &str, cwd: &Path) -> Result<(PathBuf, String)> {
@@ -141,6 +178,52 @@ pub fn parse_mounts(args: &[String], cwd: &Path) -> Result<Vec<(PathBuf, String)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn overlap_finds_parents_children_and_linked_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        for d in ["home/.config/bento/sub", "home/proj", "dotfiles"] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+        }
+        std::fs::write(root.join("dotfiles/policy.toml"), "").unwrap();
+        let config = root.join("home/.config/bento");
+        std::os::unix::fs::symlink(
+            root.join("dotfiles/policy.toml"),
+            config.join("policy.toml"),
+        )
+        .unwrap();
+        let missing = root.join("home/data/bento");
+        let hit = |p: &str| overlap(&root.join(p), &[&config, &missing]).is_some();
+        for p in [
+            "home",
+            "home/.config/bento",
+            "home/.config/bento/sub",
+            "dotfiles",
+            "home/data",
+        ] {
+            assert!(hit(p), "{p}");
+        }
+        for p in ["home/proj", "home/.config/bento-other"] {
+            assert!(!hit(p), "{p}");
+        }
+    }
+
+    #[test]
+    fn a_folder_swapped_for_a_link_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        for d in ["a/sub", "private"] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+        }
+        let sub = root.join("a/sub");
+        check_not_moved(&sub).unwrap();
+        std::fs::remove_dir(&sub).unwrap();
+        check_not_moved(&sub).unwrap();
+        std::os::unix::fs::symlink(root.join("private"), &sub).unwrap();
+        let e = check_not_moved(&sub).unwrap_err().to_string();
+        assert!(e.contains("now leads to"), "{e}");
+    }
 
     #[test]
     fn parses_relative_and_read_only() {

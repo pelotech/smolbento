@@ -1286,7 +1286,7 @@ fn rm_removes_the_remote_from_the_repo_top_when_the_subdirectory_is_gone() {
 #[test]
 fn rm_needs_force_without_a_terminal() {
     let mut t = test_env(&[]);
-    t.sandboxes(&[("claude-proj", "running", CLAUDE_LABELS)]);
+    t.sandboxes(&[("claude-proj", "stopped", CLAUDE_LABELS)]);
     assert!(t.sbt_err(&["rm", "claude-proj"]).contains("pass -f"));
     t.sbt(&["rm", "-f", "claude-proj"]).unwrap();
     assert!(
@@ -1298,7 +1298,7 @@ fn rm_needs_force_without_a_terminal() {
 #[test]
 fn rm_asks_on_a_terminal_and_removes_only_on_yes() {
     let mut t = test_env(&[]);
-    t.sandboxes(&[("claude-proj", "running", CLAUDE_LABELS)]);
+    t.sandboxes(&[("claude-proj", "stopped", CLAUDE_LABELS)]);
     let deleted = |t: &TestEnv| t.made("machine delete");
     t.answer("n\n");
     let e = sbt(&mut t.ctx, &["rm", "claude-proj"]).unwrap_err();
@@ -1309,6 +1309,62 @@ fn rm_asks_on_a_terminal_and_removes_only_on_yes() {
     t.answer("y\n");
     sbt(&mut t.ctx, &["rm", "claude-proj"]).unwrap();
     assert!(deleted(&t));
+}
+
+/// sbx 0.55: a yes at the prompt isn't enough for a running sandbox, and none of the others go.
+#[test]
+fn rm_refuses_a_running_sandbox_without_force() {
+    for args in [&["rm", "idle", "busy"][..], &["rm", "--all"]] {
+        let mut t = test_env(&[]);
+        t.sandboxes(&[
+            ("idle", "stopped", CLAUDE_LABELS),
+            ("busy", "running", CLAUDE_LABELS),
+        ]);
+        t.answer("y\n");
+        let e = sbt(&mut t.ctx, args).unwrap_err().to_string();
+        assert!(
+            e.starts_with("still running: busy\n  try: bento stop busy"),
+            "{e}"
+        );
+        assert!(deletes(&t).is_empty());
+    }
+}
+
+/// The agent could read secrets, or change its own policy.
+#[test]
+fn create_refuses_a_folder_with_smolbentos_own_files() {
+    let mut t = test_env(&[]);
+    let (_d, root) = temp_repo();
+    t.ctx.paths.cache = root.join(".cache/smolbento");
+    t.ctx.cwd = root.clone();
+    creatable_as(&t, "claude-repo");
+    for ws in [".", ".:ro"] {
+        let e = t.sbt_err(&["create", "--name", "claude-repo", "claude", ws]);
+        assert!(e.contains("smolbento's own files"), "{e}");
+    }
+    assert!(!t.made("machine create"));
+    t.ctx
+        .settings
+        .set("mounts.allowSensitiveState", "true")
+        .unwrap();
+    t.sbt(&["create", "--name", "claude-repo", "claude", "."])
+        .unwrap();
+    assert!(t.made("machine create"));
+}
+
+/// CVE-2026-126139 in sbx: the agent swaps a mounted subfolder for a link, and a restart would
+/// mount what it points to.
+#[test]
+fn start_refuses_a_mount_swapped_for_a_link() {
+    let mut t = test_env(&[]);
+    let (_d, root) = temp_repo();
+    let sub = root.join("sub");
+    std::os::unix::fs::symlink("/", &sub).unwrap();
+    let list = format!("[\"{}\",\"{}:/mnt/b\"]", root.display(), sub.display());
+    t.sandboxes(&[("claude-proj", "stopped", &[("sbx.workspaces", &list)])]);
+    let e = t.sbt_err(&["start", "claude-proj"]);
+    assert!(e.contains("now leads to /"), "{e}");
+    assert!(!t.made("machine start"));
 }
 
 #[test]

@@ -301,6 +301,9 @@ fn env_rm<R: Runner>(ctx: &mut Ctx<R>, a: EnvRmArgs) -> Result<i32> {
         sb.is_none() && scoped.is_empty() && registries.is_empty() && pruned.is_empty();
     if let Some(sb) = sb {
         super::lifecycle::check_no_forks(sb, &all, &[&name])?;
+        if sb.is_running() {
+            super::lifecycle::check_stopped(&[&name], a.force)?;
+        }
     }
     // With nothing to remove and nothing to run there is nothing to confirm.
     if !(nothing_stored && to_run.is_empty()) {
