@@ -30,6 +30,7 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, a: &DiagnoseArgs) -> Result<i32> {
         entitlement_check(&ctx.smolvm.bin.display().to_string(), &ctx.env),
     ));
     named.push(("config", config_check(ctx)));
+    named.extend(files_check(ctx).into_iter().map(|c| ("config", c)));
     named.extend(services_check(ctx).map(|c| ("host services", c)));
     let checks: Vec<(bool, String)> = named.iter().map(|(_, c)| c.clone()).collect();
     let (text, code) = report(&checks);
@@ -270,6 +271,19 @@ fn config_check<R: Runner>(ctx: &Ctx<R>) -> (bool, String) {
     }
 }
 
+/// The other files in the config directory that can't be read.
+fn files_check<R: Runner>(ctx: &Ctx<R>) -> Vec<(bool, String)> {
+    [
+        crate::policy::Policy::load(&ctx.paths).err(),
+        crate::secrets::SecretsFile::load(&ctx.paths).err(),
+        crate::mcp::McpFile::load(&ctx.paths).err(),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|e| (false, format!("{e:#}")))
+    .collect()
+}
+
 /// Units whose sandbox smolvm no longer has (deleted with `smolvm machine delete`).
 fn services_check<R: Runner>(ctx: &Ctx<R>) -> Option<(bool, String)> {
     let orphans = crate::provision::orphan_services(ctx);
@@ -350,6 +364,24 @@ mod tests {
         assert_eq!(text, "ok   a\nFAIL b\n");
         assert_eq!(code, 1);
         assert_eq!(report(&[(true, "a".into())]).1, 0);
+    }
+
+    #[test]
+    fn a_damaged_policy_secrets_or_mcp_file_fails() {
+        let t = test_env(&[]);
+        assert!(files_check(&t.ctx).is_empty());
+        let paths = &t.ctx.paths;
+        for file in [paths.policy_file(), paths.secrets_file(), paths.mcp_file()] {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, "[[[").unwrap();
+            let found = files_check(&t.ctx);
+            let name = file.display().to_string();
+            assert!(
+                matches!(&found[..], [(false, why)] if why.contains(&name)),
+                "{found:?}"
+            );
+            std::fs::remove_file(&file).unwrap();
+        }
     }
 
     #[test]

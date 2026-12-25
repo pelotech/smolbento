@@ -507,12 +507,7 @@ pub fn verdict_for(
         };
     }
     if mode == Mode::AllowAll {
-        let why = if policy.mode.is_none() {
-            "no policy chosen yet (open)"
-        } else {
-            "allow-all mode"
-        };
-        return verdict(true, why);
+        return verdict(true, "allow-all mode");
     }
     if let Some((r, scope, _)) = hits(Decision::Allow).next() {
         return verdict(true, format!("allow rule {} ({scope})", r.id));

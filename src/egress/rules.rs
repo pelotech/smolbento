@@ -214,11 +214,10 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_policy_is_the_default() {
+    fn a_missing_policy_denies() {
         let (_d, p) = test_paths();
         let r = sandbox_rules(&p, false);
-        // No mode chosen yet: open, as before policies existed.
-        assert_eq!(r(&flow(Some("example.com"), "192.0.2.1", 443)).0, Allow);
+        assert_eq!(r(&flow(Some("example.com"), "192.0.2.1", 443)).0, Deny);
     }
 
     #[test]

@@ -1812,3 +1812,24 @@ fn a_push_leaves_an_open_sandbox_that_stays_open_alone() {
         assert_eq!(t.stdout(), says, "{mode}");
     }
 }
+
+#[test]
+fn an_asked_for_skills_mode_without_a_skills_directory_is_noted() {
+    use crate::skills::{Mode, Want};
+    let req = |asked, mode| CreateRequest {
+        agent: "shell".into(),
+        skills_asked: asked,
+        skills_mode: mode,
+        ..Default::default()
+    };
+    let want = Want {
+        path: "/s".into(),
+        mode: Mode::Readwrite,
+        builtin: true,
+    };
+    let note = skills_note(&req(true, Mode::Readonly), &[]).unwrap();
+    assert!(note.contains("agent shell"), "{note}");
+    assert_eq!(skills_note(&req(true, Mode::Readonly), &[want]), None);
+    assert_eq!(skills_note(&req(true, Mode::Off), &[]), None);
+    assert_eq!(skills_note(&req(false, Mode::Readonly), &[]), None);
+}

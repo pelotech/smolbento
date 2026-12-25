@@ -15,7 +15,8 @@ and saves the answer:
 | `balanced` | Default deny, plus Docker Sandboxes' baseline of 195 rules (AI APIs, package registries, code hosts, container registries, cloud services, OS packages, certificate checks, Nix caches) |
 | `deny-all` | Nothing, unless you allow it |
 
-Without a terminal, `bento` fails rather than asking. In scripts and CI, run `bento policy init
+Until a mode is chosen, or if `policy.toml` is lost, everything is denied, also in running
+sandboxes. Without a terminal, `bento` fails rather than asking. In scripts and CI, run `bento policy init
 balanced`.
 
 ```sh

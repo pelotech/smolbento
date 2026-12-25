@@ -31,10 +31,10 @@ fn reaches(deny: &str, cred: &str) -> bool {
 }
 
 #[test]
-fn allow_all_and_unchosen_are_open() {
+fn allow_all_is_open_and_unchosen_is_deny_all() {
     assert_eq!(
         network(&Policy::default(), "s1", &[], false, false),
-        NetworkSpec::Open
+        network(&policy(Mode::DenyAll), "s1", &[], false, false)
     );
     assert_eq!(
         network(&policy(Mode::AllowAll), "s1", &[], false, false),
@@ -336,7 +336,7 @@ fn check_explains() {
     assert!(!check(&p, None, &[], None, "example.com").allowed);
     let v = check(&p, Some("s1"), &["example.com".into()], None, "example.com");
     assert!(v.allowed && v.reason.contains("secret"), "{}", v.reason);
-    assert!(check(&Policy::default(), None, &[], None, "example.com").allowed);
+    assert!(!check(&Policy::default(), None, &[], None, "example.com").allowed);
 }
 
 #[test]

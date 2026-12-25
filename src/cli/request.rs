@@ -93,6 +93,7 @@ fn base_request<R: Runner>(
         memory_set: opts.memory.is_some(),
         host_mounts,
         skills_mode,
+        skills_asked: opts.skills.is_some(),
         mcp: opts.static_mcp.clone(),
         ..Default::default()
     })
