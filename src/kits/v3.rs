@@ -461,6 +461,9 @@ pub(crate) fn body(ty: &str, config: Option<Value>) -> Result<CapBody> {
         }
         "resources@1" => {
             let c: ResourcesCfg = decode(config)?;
+            if c.gpu.is_some() {
+                bail!("resources@1 has no gpu field; request GPUs with gpu@1");
+            }
             // The YAML and JSON readers never produce infinity or NaN.
             if let Some(cpu) = c.cpu
                 && cpu < 0.0
@@ -477,6 +480,20 @@ pub(crate) fn body(ty: &str, config: Option<Value>) -> Result<CapBody> {
         "clipboard@1" => {
             check_clipboard(config)?;
             CapBody::Unsupported
+        }
+        // Not provided either, and checked the same way.
+        "gpu@1" => {
+            check_gpu(decode(config)?)?;
+            CapBody::Unsupported
+        }
+        // A sandbox has its own PID namespace (`guest-pid@1` asks for the VM's), and no display.
+        "guest-pid@1" | "display@1" => {
+            no_config(config)?;
+            CapBody::Unsupported
+        }
+        "fuse@1" => {
+            no_config(config)?;
+            CapBody::Fuse
         }
         "agent-context@1" => {
             let c: AgentContextV1 = decode(config)?;
@@ -972,6 +989,33 @@ fn check_clipboard(config: Option<Value>) -> Result<()> {
     }
     if c.read.is_some_and(|l| l.is_empty()) && c.write.is_some_and(|l| l.is_empty()) {
         bail!("read and write both admit nothing; an entry granting nothing is refused");
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GpuCfg {
+    driver: String,
+    devices: Option<String>,
+}
+
+/// gpu@1's config rules: `driver` is `<dns-domain>/<name>`; `devices` is `all`, a count with no
+/// leading zero, or empty (as if omitted).
+fn check_gpu(c: GpuCfg) -> Result<()> {
+    static DRIVER: LazyLock<Regex> = LazyLock::new(|| {
+        let label = "[a-z0-9]([a-z0-9-]*[a-z0-9])?";
+        let name = "[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?";
+        Regex::new(&format!(r"^{label}(\.{label})*/{name}$")).unwrap()
+    });
+    let domain = c.driver.split('/').next().unwrap_or_default();
+    if !DRIVER.is_match(&c.driver) || domain.len() > 253 {
+        bail!("gpu@1 driver {:?} is not <dns-domain>/<name>", c.driver);
+    }
+    let devices = c.devices.unwrap_or_default();
+    let count = devices.bytes().all(|b| b.is_ascii_digit()) && !devices.starts_with('0');
+    if devices != "all" && !count {
+        bail!("gpu@1 devices {devices:?} must be \"all\" or a count of at least 1");
     }
     Ok(())
 }

@@ -15,7 +15,8 @@ use crate::kits::args::{ArgValues, NoResolvedValue};
 use crate::kits::model::{Content, Format as KitFormat, ImageConfig, Kind, Kit, Source};
 use crate::kits::registry::auth::Logins;
 use crate::kits::resolve::{
-    NO_SANDBOX_WORKDIR, check_named_formats, mixing_format, resolve_for, supported,
+    NO_SANDBOX_WORKDIR, check_named_formats, mixing_format, resolve_for, supported, warn_v2,
+    without_fuse,
 };
 use crate::kits::trust::signing;
 use crate::kits::{apply, artifact, capability, guest, load, registry};
@@ -525,7 +526,7 @@ fn add<R: Runner>(
 fn add_running<R: Runner>(
     ctx: &Ctx<R>,
     sb: &Sandbox,
-    kit: Kit,
+    mut kit: Kit,
     values: &ArgValues,
     yes: bool,
     started: bool,
@@ -541,6 +542,12 @@ fn add_running<R: Runner>(
         .collect();
     named.push((kit.name.as_str(), mixing_format(&kit)));
     check_named_formats(&named)?;
+    warn_v2([&kit]);
+    let skipped = if sb.meta.rec.no_fuse {
+        without_fuse(&mut kit)?
+    } else {
+        Vec::new()
+    };
     let kit_name = kit.name.clone();
     // The workload's own record (named like the sandbox's agent) is the workload, not a mixin.
     let (own, others): (Vec<&KitRecord>, Vec<&KitRecord>) =
@@ -568,7 +575,8 @@ fn add_running<R: Runner>(
         .filter(|(_, v)| !v.is_empty())
         .collect();
     let hosted = sb.meta.egress.is_some();
-    let plan = resolve_for(workload, mixins, values, &sb.workdir(), &runtime, hosted)?;
+    let mut plan = resolve_for(workload, mixins, values, &sb.workdir(), &runtime, hosted)?;
+    plan.skipped.extend(skipped);
     plan.warn_skipped();
 
     // In memory until approved.

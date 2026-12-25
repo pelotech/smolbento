@@ -378,7 +378,13 @@ pub(crate) fn kit_plan<R: Runner>(
     }
     let mut mixins = with_docker_kit(docker_kit, mixins)?;
     crate::kits::resolve::check_formats(&workload, &mixins)?;
+    crate::kits::resolve::warn_v2(std::iter::once(&workload).chain(&mixins));
     let mut skipped = Vec::new();
+    if req.rec.no_fuse {
+        for k in std::iter::once(&mut workload).chain(&mut mixins) {
+            skipped.extend(crate::kits::resolve::without_fuse(k)?);
+        }
+    }
     if !docker_enabled {
         for k in std::iter::once(&mut workload).chain(&mut mixins) {
             skipped.extend(crate::kits::resolve::without_dockerd(k)?);

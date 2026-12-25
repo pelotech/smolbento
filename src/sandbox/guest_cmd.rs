@@ -25,11 +25,12 @@ pub fn lockdown_cmd(no_fuse: bool, read_only: &[String]) -> Option<String> {
 
 /// What every start runs as root, idempotently: lets the session user use a `--gpu` sandbox's
 /// render node, which smolvm makes root's only (its status is ignored: most sandboxes have none),
-/// and names the host `host.docker.internal` in the guest, as sbx does: the guest gateway reaches
+/// links `/etc/mtab` as Docker does (without it `fusermount3 -u` refuses a non-root user), and names the host `host.docker.internal` in the guest, as sbx does: the guest gateway reaches
 /// the host's loopback for sandboxes with host access (`policy::compile::HOST_GATEWAY`).
 pub fn start_cmd() -> String {
     format!(
-        "chmod a+rw /dev/dri/renderD* 2>/dev/null\n{}",
+        "chmod a+rw /dev/dri/renderD* 2>/dev/null\n\
+         [ -e /etc/mtab ] || ln -s ../proc/self/mounts /etc/mtab 2>/dev/null\n{}",
         hosts_script("/etc/hosts")
     )
 }

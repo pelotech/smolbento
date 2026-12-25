@@ -40,7 +40,7 @@ finish. If it exits, the machine stays up. `bento run` still starts its own sess
 | `nix` | smolbento's [Nix kit](#the-nix-kit), pulled from `ghcr.io/pelotech/smolbento/kits/nix:latest` |
 | `docker.io/acme/kit:1`, `ghcr.io/acme/kit@sha256:…` | A published kit, pulled from its registry |
 | `./my-kit` (a directory with one `*.yaml` that has `schemaVersion: "3"` or starts `# syntax=docker/sandbox-kit:3`), or that file | A local v3 kit, built in the builder sandbox (below) |
-| `./my-kit` (a directory with a `spec.yaml`) | A local v2 kit |
+| `./my-kit` (a directory with a `spec.yaml`) | A local v2 kit (deprecated: use v3 for new kits) |
 | `./Smolfile`, `./x.smolfile` | A smolvm Smolfile |
 
 v2 and v3 kits can't share a sandbox. The built-in agents are v3 kits; `docker` and a Smolfile can
