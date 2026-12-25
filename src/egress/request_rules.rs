@@ -163,7 +163,7 @@ fn host(decision: Decision, r: &Resource) -> Result<HostMatch, String> {
             "a request rule can't allow the host glob '{}'; name the host, or use *.x or **.x",
             r.raw
         )),
-        Pattern::Everything | Pattern::Cidr { .. } => Err("request rules need a named host".into()),
+        Pattern::Everything | Pattern::Cidr(_) => Err("request rules need a named host".into()),
     }
 }
 

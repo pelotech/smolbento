@@ -17,7 +17,6 @@ use std::process::{Command, Stdio};
 use anyhow::{Context, Result, bail};
 
 use crate::config::Paths;
-use crate::util::{hex, unhex};
 
 const SERVICE: &str = "smolbento";
 
@@ -93,7 +92,7 @@ fn keychain_add_line(account: &str, value: &str) -> Result<String> {
     }
     let line = format!(
         "add-generic-password -U -s {SERVICE} -a {account} -w {KEYCHAIN_PREFIX}{}\n",
-        hex(value.as_bytes())
+        hex::encode(value.as_bytes())
     );
     if line.len() > KEYCHAIN_LINE_MAX {
         bail!(
@@ -107,7 +106,7 @@ fn keychain_add_line(account: &str, value: &str) -> Result<String> {
 fn decode_keychain_value(stored: &str) -> Result<String> {
     let bad = || anyhow::anyhow!("the keychain item isn't a valid smolbento value");
     let payload = stored.strip_prefix(KEYCHAIN_PREFIX).ok_or_else(bad)?;
-    String::from_utf8(unhex(payload).ok_or_else(bad)?).map_err(|_| bad())
+    String::from_utf8(hex::decode(payload).map_err(|_| bad())?).map_err(|_| bad())
 }
 
 impl SecretStore for MacKeychain {
@@ -348,7 +347,7 @@ mod tests {
 
     #[test]
     fn decode_keychain_value_reads_the_hex_payload() {
-        let enc = |v: &str| format!("sbx1:{}", hex(v.as_bytes()));
+        let enc = |v: &str| format!("sbx1:{}", hex::encode(v.as_bytes()));
         assert_eq!(decode_keychain_value(&enc("a\nb")).unwrap(), "a\nb");
         assert_eq!(
             decode_keychain_value(&enc("pässwörd-ключ")).unwrap(),

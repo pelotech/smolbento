@@ -53,7 +53,7 @@ fn create_installs_the_units_before_the_first_start_and_mounts_their_sockets() {
         .position(|c| c.starts_with("machine start"))
         .unwrap();
     assert!(create < start);
-    let id = &crate::util::hex(&sha2::Sha256::digest(b"claude-proj"))[..10];
+    let id = &hex::encode(sha2::Sha256::digest(b"claude-proj"))[..10];
     let sock = t
         .ctx
         .services

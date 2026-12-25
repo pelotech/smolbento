@@ -9,7 +9,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::descriptor::{self, ApiKeyCfg, ResourcesCfg, TokenEndpoint};
+use super::descriptor::{self, ApiKeyCfg, OAuthCfg, ResourcesCfg};
 use crate::kits::model::*;
 use crate::kits::v3::{self, check_name, name_from_source};
 use crate::kits::{AGENT_HOME, CAP_NS};
@@ -349,23 +349,6 @@ struct CredCfg {
     oauth: Option<OAuthCfg>,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-// Some fields are only accepted, so published descriptors parse.
-#[allow(dead_code)]
-struct OAuthCfg {
-    token_endpoint: Option<TokenEndpoint>,
-    #[serde(default)]
-    resource_hosts: Vec<String>,
-    #[serde(default)]
-    passthrough: bool,
-    // Sentinel and credential-file plumbing is the proxy's business; accepted and ignored.
-    sentinels: Option<Value>,
-    credential_file: Option<Value>,
-    response_fields: Option<Value>,
-    skip_if_env: Option<String>,
-}
-
 /// v2 credentials are always a runtime concern; install-phase injection is a v3 notion.
 fn credential(c: CredCfg) -> Result<CredReq> {
     if c.api_key.is_none() && c.oauth.is_none() {
@@ -373,18 +356,13 @@ fn credential(c: CredCfg) -> Result<CredReq> {
     }
     let (env, inject) =
         descriptor::api_key(c.api_key, |_, e| anyhow!("credentials: {} {e}", c.service))?;
-    let oauth = c.oauth.map(|o| OAuthReq {
-        passthrough: o.passthrough,
-        token_host: o.token_endpoint.map(|t| t.host),
-        resource_hosts: o.resource_hosts,
-    });
     Ok(CredReq {
         service: c.service,
         install: false,
         runtime: true,
         env,
         inject,
-        oauth,
+        oauth: c.oauth.map(OAuthCfg::into_req),
     })
 }
 

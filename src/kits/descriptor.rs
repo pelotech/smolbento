@@ -2,8 +2,9 @@
 
 use anyhow::{Result, bail};
 use serde::Deserialize;
+use serde_json::Value;
 
-use super::model::Inject;
+use super::model::{Inject, OAuthReq};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -88,9 +89,37 @@ pub(super) fn api_key(
 #[serde(deny_unknown_fields)]
 // Some fields are only accepted, so published descriptors parse.
 #[allow(dead_code)]
-pub(super) struct TokenEndpoint {
-    pub(super) host: String,
-    pub(super) path: Option<String>,
+struct TokenEndpoint {
+    host: String,
+    path: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+// Some fields are only accepted, so published descriptors parse.
+#[allow(dead_code)]
+pub(super) struct OAuthCfg {
+    token_endpoint: Option<TokenEndpoint>,
+    #[serde(default)]
+    resource_hosts: Vec<String>,
+    #[serde(default)]
+    passthrough: bool,
+    // Sentinel and credential-file plumbing is the proxy's business; accepted and ignored.
+    sentinels: Option<Value>,
+    credential_file: Option<Value>,
+    response_fields: Option<Value>,
+    /// Only v2 has it: v3 refuses it.
+    pub(super) skip_if_env: Option<String>,
+}
+
+impl OAuthCfg {
+    pub(super) fn into_req(self) -> OAuthReq {
+        OAuthReq {
+            passthrough: self.passthrough,
+            token_host: self.token_endpoint.map(|t| t.host),
+            resource_hosts: self.resource_hosts,
+        }
+    }
 }
 
 #[derive(Deserialize)]

@@ -52,7 +52,7 @@ pub fn prepare(paths: &Paths, sandbox: &str, creds: &[Credential]) -> Result<Pre
     broad_ca(&name::machine_name(sandbox))?.save(&dir.join("ca"))?;
 
     let tok: [u8; 32] = rand::random();
-    let tok = crate::util::hex(&tok);
+    let tok = hex::encode(tok);
     write_atomic(
         &dir.join("token"),
         tok.as_bytes(),

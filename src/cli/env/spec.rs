@@ -285,10 +285,13 @@ pub fn header(loaded: &Loaded, name: &str) -> String {
     }
 }
 
+fn field(label: &str, value: &str) -> (String, String) {
+    (label.to_string(), value.to_string())
+}
+
 /// What applying the file sets up, in the plan's order.
 pub fn resources(loaded: &Loaded, spec: &EnvSpec) -> Vec<Resource> {
     let f = &loaded.file;
-    let field = |label: &str, value: &str| (label.to_string(), value.to_string());
     let mut out = Vec::new();
 
     let mut sandbox = vec![field("agent", f.agent.as_deref().unwrap_or_default())];
@@ -451,7 +454,6 @@ pub fn vars(loaded: &Loaded, name: &str) -> Vars {
 
 /// The `LIFECYCLE` section: one resource per command, identified by its phase and position.
 pub fn lifecycle_resources(loaded: &Loaded, lifecycle: &Lifecycle) -> Vec<Resource> {
-    let field = |label: &str, value: &str| (label.to_string(), value.to_string());
     let mut out = Vec::new();
     for (phase, commands) in lifecycle.phases() {
         let when = match phase {

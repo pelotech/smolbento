@@ -31,7 +31,7 @@ use tokio::io::AsyncWrite;
 use crate::kits::model::{Content, ImageConfig, Kit, Source};
 use crate::kits::registry::auth::Logins;
 use crate::kits::{artifact, trust, v3};
-use crate::util::{block_on, hex, sha256_digest};
+use crate::util::{block_on, sha256_digest};
 
 pub mod auth;
 mod docker_auth;
@@ -114,7 +114,7 @@ fn tag_path(cache: &Path, reference: &str) -> Result<PathBuf> {
     let whole = parse_ref(reference)?.whole();
     Ok(cache
         .join("tags")
-        .join(hex(&Sha256::digest(whole.as_bytes()))))
+        .join(hex::encode(Sha256::digest(whole.as_bytes()))))
 }
 
 /// The digest REF's tag last answered, if `pull` lets it stand.
@@ -709,7 +709,7 @@ async fn fetch_blob(client: &Client, r: &Reference, digest: &str, cache: &Path) 
         .pull_blob(r, digest, &mut out)
         .await
         .with_context(|| format!("pulling blob {digest}"))?;
-    let got = format!("sha256:{}", hex(&out.hasher.finalize()));
+    let got = format!("sha256:{}", hex::encode(out.hasher.finalize()));
     if got != digest {
         bail!("blob {digest} downloaded as {got}");
     }
