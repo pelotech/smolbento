@@ -188,6 +188,7 @@ pub const GROUPS: &[(&str, &[&str])] = &[
             "archlinux.org",
             "alpinelinux.org",
             "dl-cdn.alpinelinux.org",
+            "cdn.alpinelinux.org",
             "centos.org",
             "fedoraproject.org",
             "apt.llvm.org",
@@ -267,14 +268,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sbx_groups_have_195_rules_and_all_parse() {
+    fn sbx_groups_have_196_rules_and_all_parse() {
         let sbx: usize = GROUPS
             .iter()
             .filter(|(n, _)| n.starts_with("default-"))
             .map(|(_, r)| r.len())
             .sum();
-        assert_eq!(sbx, 195);
-        assert_eq!(balanced().len(), 199);
+        assert_eq!(sbx, 196);
+        assert_eq!(balanced().len(), 200);
     }
 
     #[test]

@@ -51,6 +51,11 @@ reachable. `balanced` and `deny-all` block that unless you allow the address.
   repos (every writable workspace that is a repo's top folder is cloned). Only commits come back,
   on `git fetch sandbox-<name>` in each repo (not tags). Review them before you
   merge, and check fetched objects with `git -c fetch.fsckObjects=true fetch`.
+- A folder that overlaps smolbento's own config, data, cache or smolvm state (your home directory,
+  for example) can't be mounted into a new sandbox, not even read-only: the agent could read stored
+  secrets or change its own policy. `mounts.allowSensitiveState` lifts this.
+- A sandbox doesn't start when a folder it mounts was replaced by a link since create. The agent
+  could otherwise swap a mounted subfolder for a link and read any host folder after a restart.
 - smolvm maps only a mounted directory's owner and group to the agent. A subdirectory owned by
   another of your groups keeps that group, so the agent can't write it through the group.
 - With `--clone`, the agent can read each cloned repo's whole `.git`, including `.git/config`, as

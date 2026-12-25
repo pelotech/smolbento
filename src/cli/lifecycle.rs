@@ -17,7 +17,7 @@ use super::{
 use crate::provision;
 use crate::sandbox::{self, CreateRequest, Event, Sandbox, name, session};
 use crate::smolvm::Runner;
-use crate::workspace::{Workspace, clone};
+use crate::workspace::{self, Workspace, clone};
 
 #[tracing::instrument(name = "bento_create", skip_all)]
 pub fn create<R: Runner>(ctx: &mut Ctx<R>, a: &CreateArgs) -> Result<i32> {
@@ -41,6 +41,7 @@ pub(crate) fn create_reported<R: Runner>(
     workload: Workload,
     opts: &SandboxOpts,
 ) -> Result<Sandbox> {
+    check_sensitive(ctx, req)?;
     resolve_clone(req, opts)?;
     provision::check_free(ctx, &req.name)?;
     provision::check_ports_free(ctx, req.ports.iter().copied())?;
@@ -65,6 +66,30 @@ pub(crate) fn create_reported<R: Runner>(
     );
     steps.end(created.is_ok());
     created
+}
+
+/// Refuses a workspace or `--mount` folder that overlaps smolbento's own files, as sbx does its
+/// own, read-only ones too.
+fn check_sensitive<R: Runner>(ctx: &Ctx<R>, req: &CreateRequest) -> Result<()> {
+    if ctx.settings.bool("mounts.allowSensitiveState")? {
+        return Ok(());
+    }
+    let p = &ctx.paths;
+    let own = [&p.config, &p.data, &p.cache, &ctx.smolvm.home].map(|d| d.as_path());
+    let paths =
+        (req.workspaces.iter().map(|w| &w.path)).chain(req.host_mounts.iter().map(|m| &m.0));
+    for path in paths {
+        if let Some(hit) = workspace::overlap(path, &own) {
+            bail!(
+                "mounting {} would give the sandbox smolbento's own files ({}), such as secrets \
+                 and policy\n  try: a narrower folder, or bento settings set \
+                 mounts.allowSensitiveState true",
+                path.display(),
+                hit.display()
+            );
+        }
+    }
+    Ok(())
 }
 
 /// The `SANDBOX` section, before any kit loads: a workload kit's image is known only once it
@@ -328,6 +353,18 @@ fn remaining_forks<'a>(sb: &Sandbox, all: &'a [Sandbox], removing: &[&str]) -> V
         .collect()
 }
 
+/// `rm` and `env rm` take running sandboxes only with `--force`, as sbx 0.55.
+pub(super) fn check_stopped(running: &[&str], force: bool) -> Result<()> {
+    if force || running.is_empty() {
+        return Ok(());
+    }
+    bail!(
+        "still running: {}\n  try: bento stop {}, or --force to remove while running",
+        running.join(", "),
+        running.join(" ")
+    )
+}
+
 pub fn rm<R: Runner>(ctx: &mut Ctx<R>, a: &RmArgs) -> Result<i32> {
     // First, so it happens even when a name isn't found: that is how leftovers of a sandbox
     // deleted with `smolvm machine delete` get cleaned by naming it.
@@ -361,6 +398,10 @@ pub fn rm<R: Runner>(ctx: &mut Ctx<R>, a: &RmArgs) -> Result<i32> {
     for sb in &targets {
         check_no_forks(sb, &all, &names)?;
     }
+    let running: Vec<&str> = (targets.iter().filter(|sb| sb.is_running()))
+        .map(|sb| sb.name())
+        .collect();
+    check_stopped(&running, a.force)?;
     let question = format!("Remove {}?{}", names.join(", "), clone_note(&targets));
     confirm(ctx, &question, a.force)?;
     let result = forks_first(targets).into_iter().try_for_each(|sb| {

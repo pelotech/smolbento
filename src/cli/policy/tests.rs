@@ -1252,7 +1252,7 @@ sandbox:chk-pol    local    sandbox:chk-pol   network: 1 allow
         "\
 POLICY             SOURCE   APPLIES TO   SUMMARY
 default-deny-all   local    all          network: deny when no rule decides
-local-policy       local    all          network: 199 allow
+local-policy       local    all          network: 200 allow
 "
     );
 }

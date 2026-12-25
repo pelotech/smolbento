@@ -212,6 +212,12 @@ pub const SETTINGS: &[SettingDef] = &[
         help: "Allow sandboxed processes to open URLs in the host browser. Disabling it also prevents in-sandbox OAuth logins that redirect to localhost.",
     },
     SettingDef {
+        key: "mounts.allowSensitiveState",
+        env: "SMOLBENTO_MOUNTS_ALLOW_SENSITIVE_STATE",
+        default: "false",
+        help: "Allow new sandboxes to mount folders that overlap smolbento's own config, data, cache or smolvm state, read-only mounts included",
+    },
+    SettingDef {
         key: "network.egress",
         env: "SMOLBENTO_NETWORK_EGRESS",
         default: "hosted",

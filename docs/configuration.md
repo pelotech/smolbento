@@ -40,6 +40,7 @@ An environment variable beats the config file, which beats the default. Booleans
 | `ssh.agentSocketPath` | `SMOLBENTO_SSH_AGENT_SOCKET` | empty | Fixed host SSH agent socket. Empty uses the user session's `SSH_AUTH_SOCK` (the `bento` client's, while attached). It must name an existing socket; smolbento never starts an agent itself. |
 | `ssh.knownHostsFile` | `SMOLBENTO_SSH_KNOWN_HOSTS_FILE` | `~/.ssh/known_hosts` | `known_hosts` file whose host keys decide which servers a kit's `ssh-agent@1` `authenticate` list admits. Read at each login; a missing or unreadable file trusts no server. smolbento-only. See [SSH agent grant](kits.md#ssh-agent-grant). |
 | `env.rememberHostCommands` | `SMOLBENTO_ENV_REMEMBER_HOST_COMMANDS` | `false` | Keep an approval of an environment file's host commands until they change. Otherwise `bento env create` and `bento env run` ask every time. |
+| `mounts.allowSensitiveState` | `SMOLBENTO_MOUNTS_ALLOW_SENSITIVE_STATE` | `false` | Let new sandboxes mount folders that overlap smolbento's own config, data, cache or smolvm state, such as your home directory. The agent could then read stored secrets or change its own policy |
 | `skills.defaultMode` | `SMOLBENTO_SKILLS_DEFAULT_MODE` | `readonly` | Default for a sandbox created without `--skills`: `off`, `readonly` or `readwrite`. See [Skills](kits.md#sharing-the-store-with-a-sandbox). |
 
 The `SMOLBENTO_*` names are smolbento's own; sbx has no per-setting variables.

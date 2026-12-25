@@ -439,7 +439,7 @@ json|yaml`).
 # keeps the disk
 bento stop claude-myrepo
 bento start claude-myrepo
-# asks first; -f to skip; --all for every sandbox
+# asks first, and refuses a running sandbox; -f to skip both; --all for every sandbox
 bento rm claude-myrepo
 # remove all stopped sandboxes, and leftover host services
 bento prune

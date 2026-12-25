@@ -12,7 +12,7 @@ and saves the answer:
 | Mode | Meaning |
 |---|---|
 | `allow-all` | Open network |
-| `balanced` | Default deny, plus Docker Sandboxes' baseline of 195 rules (AI APIs, package registries, code hosts, container registries, cloud services, OS packages, certificate checks, Nix caches) |
+| `balanced` | Default deny, plus Docker Sandboxes' baseline of 196 rules (AI APIs, package registries, code hosts, container registries, cloud services, OS packages, certificate checks, Nix caches) |
 | `deny-all` | Nothing, unless you allow it |
 
 Until a mode is chosen, or if `policy.toml` is lost, everything is denied, also in running

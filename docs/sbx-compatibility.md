@@ -58,6 +58,8 @@ smolbento-only:
 | `mcp add --disable-http2/--skip-ssrf-check/--callback-port/--scope/--no-scope` | Not implemented |
 | `diagnose --upload` | Never: sbx sends the report to Docker support, and smolbento has no support service. Nothing is sent |
 | `tui` | Later |
+| `mount`, `umount` (hidden in sbx) | Not implemented (unrecognized): add folders at create |
+| `volume ls\|rm` | Not supported: a kit's `volume@1` data goes with its sandbox (sbx keeps it since 0.56). The rest of `volume` is Docker Cloud only |
 | `exec -d`, `--detach-keys` | Not supported (sbx doesn't support `exec -d` either) |
 | `secret set-custom\|ls\|rm --placeholder` | Not supported: smolvm chooses the placeholder |
 | `template load --cpus/--memory-mib`, `secret set-custom --name/--format` | Accepted, no effect: in sbx they need `--cloud` |
@@ -66,7 +68,7 @@ smolbento-only:
 
 ## Never (Docker Cloud only, exit 2)
 
-`login`, `logout`, `move`, `ttl`, `attach`, `volume`, `template inspect`, `policy init --sandbox`,
+`login`, `logout`, `move`, `ttl`, `attach`, `template inspect`, `policy init --sandbox`,
 the global `--cloud` flag, and the cloud-only `run`/`create` flags (`--allow-network`, `--image-ref`,
 `--platform`, `--ttl`, `--on-timeout`, `-v/--volume`, `--new`; `env create` and `env run` take
 `--ttl` and `--on-timeout` too).
@@ -99,6 +101,9 @@ take effect only with `--cloud`.
 |---|---|---|
 | A workspace folder whose name contains `:/` | Read as `PATH:TARGET`: the part after the last `:/` is the target | Same, so such a folder can't be given as a workspace. Targets are normalised (`/opt/d/` is `/opt/d`) before duplicates are checked |
 | A read-only single file (`PATH:ro` naming a file, sbx 0.54) | Mounted read-only over that one path, also outside any workspace | Refused: `workspace X is a file; smolvm can only mount directories`. `PATH:TARGET[:ro]` for extra paths matches sbx, including refusing a target on the primary |
+| Folders with its own files (sbx 0.55) | A new mount that overlaps sbx's config, state or credentials is refused unless `mounts.allowSensitiveState` is `true` | Same setting, for smolbento's config, data, cache and smolvm home, at create. A clone of such a folder is refused too |
+| A mounted folder replaced by a link (sbx 0.54, CVE-2026-126139) | The start is refused until `sbx umount` | The start is refused until the folder is back; there is no `umount` |
+| `rm` and `env rm` of a running sandbox (sbx 0.55) | Refused without `--force` | Same, in smolbento's words. `rm` of several removes none when one is running |
 | A clone's source in `ls --json` `mounts` and `inspect` | `<repo>:/run/sandbox/source:ro`, the repo's folder | Same string, but the folder smolbento mounts there is the repo's `.git` |
 | Sandbox names | 2 to 124 characters | 2 to 113: smolvm allows a container ID 128 characters and adds its own to the name. A name that differs only in case from an existing sandbox's is refused, as macOS file systems ignore case |
 | Default name held by another directory | `create` refuses (`sandbox name … is already used by workspace …; pass --name …`); `run` reattaches to the current directory's sandbox (0.53) | Same, and the refusal suggests a name (`such as --name <agent>-<parent>-<directory>`). smolbento-only `sandbox.autoName` takes it instead of refusing. `run` finds this directory's sandbox by its workspace and agent |
@@ -127,7 +132,7 @@ Every sandbox gets the variables below, the set sbx sets plus `IS_SANDBOX`. They
   `sbx@1/environment-authoritative`). The sandbox's values win over the image's `Env`, kit exports,
   and every `-e` or `--env-file` value of `create`, `exec` and `run` (an environment file's `env:`
   too, empty values included). A value you give for one is ignored with a warning naming it. sbx
-  0.54 lets yours win, and sets `IS_SANDBOX` only from the `claude` kit's image.
+  does the same since 0.56.
 - `SANDBOX_ID` is a UUID made at create and kept in the `sbx.id` label: the same after a restart,
   new for a new sandbox (also one created after `rm` under the same name). A `fork` gets its own
   name and id. `${{ kit.env.* }}` expands the four to the sandbox's values, at create and on `kit add`.
@@ -230,7 +235,7 @@ Where they differ:
 
 | Area | sbx | smolbento |
 |---|---|---|
-| Network | Default-deny policy | Same modes and rule syntax. A hosted sandbox (the default) enforces host rules and ports by the name each connection sends, and method, path and query rules per request ([Hosted egress](network-and-secrets.md#hosted-egress), [Request rules](network-and-secrets.md#request-rules)). A denied request gets sbx's `403`; a denied connection is reset after it opens. With `network.egress=smolvm`, and for unnamed connections, rules are looser: `*.x.com` matches any depth (sbx: one label), wildcards inside a label (`crl*.x.com`, `?`, `[..]`) widen to `*.x.com`, and ports aren't enforced (`policy ls --wide` shows which, in STATUS). With `network.egress=smolvm`, request rules aren't enforced either, and a request deny acts on its whole host. `balanced` is sbx's 195 rules plus Nix caches, on any port |
+| Network | Default-deny policy | Same modes and rule syntax. A hosted sandbox (the default) enforces host rules and ports by the name each connection sends, and method, path and query rules per request ([Hosted egress](network-and-secrets.md#hosted-egress), [Request rules](network-and-secrets.md#request-rules)). A denied request gets sbx's `403`; a denied connection is reset after it opens. With `network.egress=smolvm`, and for unnamed connections, rules are looser: `*.x.com` matches any depth (sbx: one label), wildcards inside a label (`crl*.x.com`, `?`, `[..]`) widen to `*.x.com`, and ports aren't enforced (`policy ls --wide` shows which, in STATUS). With `network.egress=smolvm`, request rules aren't enforced either, and a request deny acts on its whole host. `balanced` is sbx's 196 rules plus Nix caches, on any port |
 | Host deny rules | Always enforced | A hosted sandbox enforces them by name, under allow-all and inside a broader allow too, ports included; IP and CIDR denies apply live. With `network.egress=smolvm`: not enforced under allow-all, nor where a broader allow covers the host. Only deny CIDRs are enforced (at create). A deny with a port isn't enforced, because smolvm can't filter by port. The exception: a deny with the same text as an allow cancels that allow. `policy check` and `policy deny` say so |
 | Policy changes | Live everywhere | Live, except: switching a running sandbox between allow-all and a restricted mode reaches smolvm's allow list on its next start (a hosted sandbox's egress process applies the new mode to named connections at once), and with `network.egress=smolvm` deny-CIDR rules apply only to sandboxes created afterwards |
 | Approvals | Queue | Derived from smolvm's blocked-request (egress) log; the host is the approval id. A connection a hosted sandbox's egress process denies is in `policy log`, not in approvals |
@@ -301,7 +306,7 @@ for an optional entry.
 | `network-policy@1`, `@2` | Yes | Yes, source `kit`. Install-phase rules apply while they're in the policy: from create (or `kit add`) until its install steps are done, when they're removed, before the workload's entrypoint starts. A start removes any an interrupted create or `kit add` left. An install-phase CIDR deny stays enforced for the sandbox's life (smolvm takes CIDR denies only at create; create prints a note), though `policy ls` doesn't show it after install. `@2` method and path rules are enforced on hosted sandboxes ([Request rules](network-and-secrets.md#request-rules)), with paths matched in exact case. Where a sandbox won't be hosted (`network.egress=smolvm`, install-only credentials, no service manager), a kit requiring them is refused. Optional ones there: allow rules cover the whole host, and deny rules with methods or paths are dropped (the skipped line says how many) |
 | `credential@1` | Yes | API keys: yes, through your secrets. OAuth with `passthrough: true`: yes (the agent's own login keeps its tokens in the sandbox). OAuth without passthrough: a sentinel-token credential (`claude`'s claude.ai login) binds its API key; without one, the login happens inside the sandbox and its tokens stay there. sbx also has sentinel tokens, which need smolvm support. An inject-only credential (no `name`) adds no variable on a hosted sandbox; with `network.egress=smolvm`, and during install for an install-only one, `SBX_KIT_<SERVICE>` holds smolvm's placeholder (smolvm's CLI gives every credential a variable) |
 | `port@1` | Yes | Yes, on `127.0.0.1` |
-| `volume@1` | Yes, removed with the sandbox; no retained volume storage to list or remove | Differs from the spec, which keeps volumes across delete and create: smolbento keeps them on the sandbox's disk, so `rm` and `reset` remove them, and `size` is ignored. Kept across stop and start; each fork gets a copy. The path is cleaned (`.`, `..`, doubled `/`); one holding `:` is refused, because smolvm reads it as host:guest (the spec allows it) |
+| `volume@1` | Yes. Since 0.56 kept after `rm` for a sandbox of the same name (`volume ls`, `volume rm`) | Differs from the spec, which keeps volumes across delete and create: smolbento keeps them on the sandbox's disk, so `rm` and `reset` remove them, and `size` is ignored. Kept across stop and start; each fork gets a copy. The path is cleaned (`.`, `..`, doubled `/`); one holding `:` is refused, because smolvm reads it as host:guest (the spec allows it) |
 | `resources@1` | Limited (no GPU) | CPUs and memory: the largest any kit states, so a mixin never lowers the workload's; your `--cpus` and `--memory` still win. GPU ignored |
 | `lifecycle@1` | Yes | Yes: install steps on first start, startup steps on every start. `interactive` ignored, but two entries declaring it are refused, as are two writing one file path (`kit A … and kit B … both declare file PATH`, naming each entry; spec `lifecycle@1/shared-paths-avoided`, selected groups included). A v3 install step's clean environment also keeps `USER`, the proxy variables and the CA-bundle variables (when set), as sbx's does, so downloads work behind a proxy and with smolvm's CA; the spec's baseline (`lifecycle@1/hook-env-restricted`) has only `PATH`, `HOME`, `HOSTNAME`, `TERM`, `PWD`, `OLDPWD`, `SHLVL` and `_` |
 | `agent-context@1`, `@2` | Yes. In 0.54 a mixin's `@2` text is listed in the index, as for `@1` | Yes, in the same places (see below) |

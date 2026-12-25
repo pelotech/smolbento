@@ -836,7 +836,7 @@ pub(crate) fn clone_round_trip() {
 #[ignore = "boots real VMs; run with `just e2e`"]
 pub(crate) fn an_extra_workspace_mounts_at_its_target() {
     let e = E2e::new("wstarget");
-    let data = e.dir.path().join("data");
+    let data = e.dir.path().join("extra");
     std::fs::create_dir(&data).unwrap();
     std::fs::write(data.join("d.txt"), "from-host").unwrap();
     let archive = Image::alpine_agent_archive();

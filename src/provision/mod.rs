@@ -86,6 +86,13 @@ fn plan_for<R: Runner>(ctx: &Ctx<R>, meta: &Meta, install: bool) -> Result<Start
     if !install {
         drop_stale_kit_rules(ctx, sandbox, &meta.rec.kits)?;
     }
+    // Kit storage is smolbento's own, under a data directory that may itself be a link.
+    let kit_storage = ctx.paths.kit_host_mounts();
+    for host in meta.mounts().into_iter().filter_map(|m| m.host) {
+        if !host.starts_with(&kit_storage) {
+            crate::workspace::check_not_moved(&host)?;
+        }
+    }
     // Like create (and sbx after `policy reset`), a start needs a chosen policy.
     let policy = ensure_policy(ctx)?;
     let secrets = SecretsFile::load(&ctx.paths)?;

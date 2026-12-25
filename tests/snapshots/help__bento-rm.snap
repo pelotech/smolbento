@@ -18,7 +18,7 @@ Options:
           Enable debug logging: each smolvm call, and SMOLBENTO_LOG at info unless set
 
   -f, --force
-          Don't ask for confirmation
+          Remove running sandboxes too, and don't ask for confirmation
 
       --format <FORMAT>
           Output format: table, json or yaml
