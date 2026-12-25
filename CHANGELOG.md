@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.47.8](https://github.com/pelotech/smolbento/compare/v0.47.7...v0.47.8) (2026-12-25)
+
+
+### Bug Fixes
+
+* don't prune a sandbox that was started meanwhile, and five smaller audit findings ([#395](https://github.com/pelotech/smolbento/issues/395)) ([f5b6566](https://github.com/pelotech/smolbento/commit/f5b6566c05dd7fa922e92df6badc8c55779aefa9))
+* drop a false policy warning under allow-all, and say why sftp and scp fail ([#391](https://github.com/pelotech/smolbento/issues/391)) ([54631cf](https://github.com/pelotech/smolbento/commit/54631cf53a9c8658fa7180f3bd0be8945058d35a))
+* keep a run --rm sandbox whose commits weren't fetched, and four smaller audit findings ([#392](https://github.com/pelotech/smolbento/issues/392)) ([6273362](https://github.com/pelotech/smolbento/commit/6273362a26d59df9d1fa620035951a963be1eca4))
+* keep edited skills on update, trim the kit cache, and three smaller audit findings ([#390](https://github.com/pelotech/smolbento/issues/390)) ([a518719](https://github.com/pelotech/smolbento/commit/a5187192a6ae5f82aa9008c0f7736af563dc51da))
+* keep environment files read-only for the agent, and four smaller audit findings ([#388](https://github.com/pelotech/smolbento/issues/388)) ([4700899](https://github.com/pelotech/smolbento/commit/47008990fe3f640b32c411ef4f0c0b3c7dc06f90))
+* keep the network up while secrets are read, and four smaller audit findings ([#397](https://github.com/pelotech/smolbento/issues/397)) ([371e370](https://github.com/pelotech/smolbento/commit/371e370f5b5260daecdcb090f45f65b7bdae7fcd))
+* refuse a host port that's in use, and four smaller audit findings ([#396](https://github.com/pelotech/smolbento/issues/396)) ([14475e2](https://github.com/pelotech/smolbento/commit/14475e29693657992a76fa8b2f8878664b7bb5f3))
+* update smolvm to 1.45.5, in hosted egress too ([#393](https://github.com/pelotech/smolbento/issues/393)) ([727e2c1](https://github.com/pelotech/smolbento/commit/727e2c1debf149c508742716c33d9a71ece03be9))
+
+
+### Chores
+
+* **deps:** update dependency sigstore/cosign to v3.1.7 ([#394](https://github.com/pelotech/smolbento/issues/394)) ([e23a5a5](https://github.com/pelotech/smolbento/commit/e23a5a51944403ea07297d4ac316a28a5e3563b1))
+
 ## [0.47.7](https://github.com/pelotech/smolbento/compare/v0.47.6...v0.47.7) (2026-12-24)
 
 
