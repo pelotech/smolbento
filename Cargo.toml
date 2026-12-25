@@ -26,7 +26,7 @@ hmac = "0.13.0"
 humantime = "2.4.0"
 ipnet = "2.12.3"
 libc = "0.2.191"
-oci-client = { version = "0.19.0", default-features = false, features = ["rustls-tls-no-provider"] }
+oci-client = { version = "0.20.0", default-features = false, features = ["rustls-tls-no-provider"] }
 percent-encoding = "2.3.2"
 rand = "0.10.3"
 regex-lite = "0.1.9"
