@@ -344,6 +344,24 @@ fn a_kit_key_that_isnt_bound_leaves_the_service_variable() {
 }
 
 #[test]
+fn a_kit_that_says_how_to_send_the_users_key_gets_its_own_binding() {
+    // Codex's kit and most others name the variable and a `Bearer` header.
+    let mut bearer = inject("api.anthropic.com", Some("Authorization"));
+    bearer.format = Some("Bearer %s".into());
+    let c = cred("anthropic", Some("ANTHROPIC_API_KEY"), vec![bearer]);
+    let p = plan(vec![with(kit("k", Kind::Mixin), "credential@1", false, c)]);
+    let (s, mut req) = user_anthropic();
+    let before = credential_args(&req);
+    run_with(&p, &mut req, &mut Policy::default(), &s).unwrap();
+    let kits = "sbx_kit_anthropic=SBX_KIT_ANTHROPIC@api.anthropic.com:set-header=authorization";
+    assert_eq!(credential_args(&req), [before, vec![kits.into()]].concat());
+    // Only the kit's binding has the format, and the guest never sees its variable.
+    let formats: Vec<_> = req.rec.credential_formats.keys().collect();
+    assert_eq!(formats, ["SBX_KIT_ANTHROPIC"]);
+    assert_eq!(req.host_only_env, ["SBX_KIT_ANTHROPIC"]);
+}
+
+#[test]
 fn a_kit_that_takes_a_key_without_a_variable_gets_no_service_variable() {
     // Claude's kit: the key reaches the agent through its apiKeyHelper, never a variable.
     // `ANTHROPIC_API_KEY` from the user's secret would make Claude ask whether to use it.

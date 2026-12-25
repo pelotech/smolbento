@@ -527,26 +527,6 @@ fn a_kit_may_send_a_custom_secret_anywhere() {
     assert_eq!(c.hosts, vec!["ghe.corp.example"]);
 }
 
-#[test]
-fn a_kit_injecting_a_global_secrets_variable_differently_fails() {
-    let t = kit_env();
-    global_github_secret(&t);
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(
-            dir.path().join("spec.yaml"),
-            "schemaVersion: \"2\"\nkind: mixin\nname: gh\ncredentials:\n  - service: github\n    \
-             apiKey:\n      name: GH_TOKEN\n      inject:\n        - domain: api.github.com\n          \
-             header: x-token\n",
-        )
-        .unwrap();
-    let (mut req, plan) = kit_request(&t, &["create", "shell", "--kit"], dir.path());
-    let err = crate::provision::prepare_create(&t.ctx, &mut req, &[], plan.as_ref())
-        .unwrap_err()
-        .to_string();
-    assert!(err.contains("GH_TOKEN"), "{err}");
-    assert!(sandbox_rules(&t, "shell-proj").is_empty());
-}
-
 /// A mixin binding the github secret to `env` for api.github.com with `inject`.
 fn gh_kit(env: &str, inject: &str) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
@@ -562,35 +542,24 @@ fn gh_kit(env: &str, inject: &str) -> tempfile::TempDir {
 }
 
 #[test]
-fn a_kit_format_must_match_the_user_secret_of_its_variable() {
+fn a_kit_format_leaves_the_user_secret_of_its_variable_alone() {
     // The user's github secret records no format and no header for GH_TOKEN.
-    for (inject, ok) in [
-        ("", true),
-        ("          scheme: bearer\n", false),
+    for (inject, formatted) in [
+        ("", false),
+        ("          scheme: bearer\n", true),
         (
             "          scheme: basic\n          username: x-access-token\n",
-            false,
+            true,
         ),
     ] {
         let t = kit_env();
         global_github_secret(&t);
         let dir = gh_kit("GH_TOKEN", inject);
         let (mut req, plan) = kit_request(&t, &["create", "shell", "--kit"], dir.path());
-        let r = crate::provision::prepare_create(&t.ctx, &mut req, &[], plan.as_ref());
-        match ok {
-            true => {
-                r.unwrap();
-                assert!(req.rec.credential_formats.is_empty());
-            }
-            false => {
-                let err = r.unwrap_err().to_string();
-                assert_eq!(
-                    err,
-                    "kit gh: the github credential (GH_TOKEN) is injected differently by your \
-                         github secret"
-                );
-            }
-        }
+        crate::provision::prepare_create(&t.ctx, &mut req, &[], plan.as_ref()).unwrap();
+        let formats = &req.rec.credential_formats;
+        assert!(!formats.contains_key("GH_TOKEN"));
+        assert_eq!(formats.contains_key("SBX_KIT_GITHUB"), formatted);
     }
 }
 
