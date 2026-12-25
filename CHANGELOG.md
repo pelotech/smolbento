@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.48.0](https://github.com/pelotech/smolbento/compare/v0.47.10...v0.48.0) (2026-12-25)
+
+
+### Features
+
+* add mount and umount ([#411](https://github.com/pelotech/smolbento/issues/411)) ([62e77ac](https://github.com/pelotech/smolbento/commit/62e77ac5bb4e8208baaca178eaf3ccb200e51689))
+* **kits:** follow the kit spec at a09a310 ([#408](https://github.com/pelotech/smolbento/issues/408)) ([c312d04](https://github.com/pelotech/smolbento/commit/c312d048b5623f27ee1cad34939efb3e6745592d))
+* **kits:** judge install steps by the install network rules alone ([#410](https://github.com/pelotech/smolbento/issues/410)) ([768beda](https://github.com/pelotech/smolbento/commit/768beda88f61781187cbe82d90bea4eb5d526fbe))
+
 ## [0.47.10](https://github.com/pelotech/smolbento/compare/v0.47.9...v0.47.10) (2026-12-25)
 
 
