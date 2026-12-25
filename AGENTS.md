@@ -18,7 +18,7 @@ only some checkouts have it. If it's there, read the relevant section before cha
   it with `t.stdout()`. Errors and warnings stay `eprintln!`.
 - **Interactive exec inherits stdio.** `run` and `exec -it` exec `smolvm machine exec -it` directly.
   Never pipe a TTY through buffers.
-- **Secrets:** store sources only (keychain, `op://` or AWS ref, command). A hosted
+- **Secrets:** store sources only (keychain, `op://` or AWS ref, command, the host Codex's login). A hosted
   sandbox's egress process resolves them, at start and again on use once they're over their
   `--refresh`; otherwise resolve at `start` and pass as env to `smolvm machine start`. Never write values to disk, logs or argv. The one exception is
   the secret store itself, which on Linux without a Secret Service is a 0600 file.

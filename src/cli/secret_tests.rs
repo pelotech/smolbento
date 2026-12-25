@@ -585,8 +585,20 @@ fn set_errors() {
         t.sbt_err(&["secret", "set", "github", "-t", ""])
             .contains("empty value")
     );
-    let err = t.sbt(&["secret", "set", "github", "--oauth"]).unwrap_err();
-    assert_eq!(super::super::exit_code(&err), 2);
+    for service in ["github", "anthropic"] {
+        let err = t.sbt(&["secret", "set", service, "--oauth"]).unwrap_err();
+        assert_eq!(super::super::exit_code(&err), 2);
+    }
+    // Refused before anyone is asked to sign in.
+    for other in [
+        &["-t", "v"][..],
+        &["--command", "x"],
+        &["--ref", "op://a/b/c"],
+        &["--refresh", "4m"],
+    ] {
+        let e = t.sbt_err(&[&["secret", "set", "openai", "--oauth"], other].concat());
+        assert!(e.contains("can't be combined"), "{e}");
+    }
 }
 
 #[test]

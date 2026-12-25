@@ -521,6 +521,8 @@ fn service_env(
             || [
                 "HOME",
                 "PATH",
+                // Where a `--oauth` secret's login is.
+                "CODEX_HOME",
                 "DISPLAY",
                 "WAYLAND_DISPLAY",
                 "SSH_CONNECTION",

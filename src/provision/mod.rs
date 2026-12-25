@@ -25,7 +25,7 @@ use crate::kits::resolve::Plan;
 use crate::policy::{Decision, Mode, Policy, Rule, compile};
 use crate::sandbox::labels::KitRecord;
 use crate::sandbox::{self, CloneStep, CreateRequest, Meta, Sandbox, StartPlan, name};
-use crate::secrets::{SecretsFile, resolve::start_env};
+use crate::secrets::{SecretsFile, Source, resolve::start_env};
 use crate::smolvm::{Credential, NetworkSpec, PortMap, Runner};
 use crate::ssh_agent as agent;
 use crate::workspace::{Workspace, clone};
@@ -476,6 +476,33 @@ fn check_clone_overlaps(req: &CreateRequest) -> Result<()> {
     Ok(())
 }
 
+/// The services whose secret is a subscription login (`secret set --oauth`) that `kits` can use.
+/// Warns about a kit that only takes an API key: the service refuses the login there.
+fn logins(req: &CreateRequest, secrets: &SecretsFile, kits: Option<&Plan>) -> Vec<String> {
+    let mut able = Vec::new();
+    for c in kits.map_or(&[][..], |p| &p.merged.credentials) {
+        let service = &c.req.service;
+        let entry = secrets.entry_for(&req.name, None, service);
+        if entry.is_none_or(|e| e.source != Source::Login) {
+            continue;
+        }
+        // Codex's kit sends the secret to the login's own hosts. Others that take a login
+        // (OpenCode's) want a credential file, which we don't write.
+        let sent = |host: &String| c.req.inject.iter().any(|i| i.domain == *host);
+        if (c.req.oauth.iter()).any(|o| o.resource_hosts.iter().any(sent)) {
+            able.push(service.clone());
+            continue;
+        }
+        crate::warning!(
+            "kit {} needs an API key here, and your {service} secret is a subscription login; give \
+             this sandbox a key with `bento secret set {service} --sandbox {}`",
+            c.kit,
+            req.name
+        );
+    }
+    able
+}
+
 /// Fills a new sandbox's network, deny CIDRs and credentials from the policy and secrets, after
 /// adding its `--deny-network` rules, and applies the resolved `kits` on top: their credentials
 /// merge with the user's secrets and their rules join the policy, and their host mounts get a
@@ -530,7 +557,8 @@ pub fn prepare_create<R: Runner>(
             .unwrap_or_default();
         services.sort();
         services.dedup();
-        sandbox::env::apply(req, &services);
+        let logins = logins(req, &secrets, kits);
+        sandbox::env::apply(req, &services, &logins);
     }
     // Before the policy is saved or smolvm creates anything. A workload kit named like a built-in
     // agent isn't that agent.

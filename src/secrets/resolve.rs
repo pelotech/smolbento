@@ -89,6 +89,7 @@ pub fn resolve(entry: &SecretEntry, store: &dyn SecretStore) -> Result<String> {
             )?
         }
         Source::Command { command } => output("sh", &["-c", command], COMMAND_LIMIT)?,
+        Source::Login => super::login::token()?,
     };
     if value.is_empty() {
         bail!("the {} secret resolved to an empty value", entry.service);
