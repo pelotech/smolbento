@@ -62,7 +62,7 @@ fn start_plan_resolves_bound_secrets_into_env() {
     let NetworkSpec::Restricted(list) = plan.network else {
         panic!("restricted")
     };
-    assert!(list.hosts().contains(&"api.github.com".to_string()));
+    assert!(list.patterns().contains(&"api.github.com".to_string()));
 }
 
 #[test]
@@ -119,7 +119,10 @@ fn start_keeps_recorded_credential_hosts_after_the_service_is_gone() {
     let NetworkSpec::Restricted(list) = plan.network else {
         panic!("restricted")
     };
-    assert!(list.hosts().contains(&"api.internal.example".to_string()));
+    assert!(
+        list.patterns()
+            .contains(&"api.internal.example".to_string())
+    );
     assert!(plan.env.is_empty());
 }
 
@@ -159,7 +162,7 @@ fn prepare_create_binds_configured_services() {
     let NetworkSpec::Restricted(list) = &req.network else {
         panic!("restricted")
     };
-    assert!(list.hosts().contains(&"api.anthropic.com".to_string()));
+    assert!(list.patterns().contains(&"api.anthropic.com".to_string()));
     assert!(list.patterns().contains(&"registry.npmjs.org".to_string()));
     let p = Policy::load(&t.ctx.paths).unwrap();
     assert_eq!(added, vec![p.sandboxes["s1"].rules[0].id.clone()]);
@@ -270,7 +273,8 @@ fn push_updates_running_sandboxes_only() {
     assert_eq!(
         updates,
         vec![
-            "machine update -n sbx-a1 --reset-allow-list --allow-host api.x.example \
+            "machine update -n sbx-a1 --reset-allow-list --allow-host-pattern *.api.x.example \
+                 --allow-host-pattern api.x.example \
                  --allow-cidr 127.0.0.0/8 --allow-cidr ::1/128"
         ]
     );

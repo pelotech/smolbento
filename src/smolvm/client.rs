@@ -733,11 +733,7 @@ mod tests {
         let spec = CreateSpec {
             name: "sbx-a1".into(),
             image: "img".into(),
-            network: NetworkSpec::Restricted(AllowList::new(
-                vec!["api.x.com".into()],
-                vec![],
-                vec![],
-            )),
+            network: NetworkSpec::Restricted(AllowList::new(vec!["api.x.com".into()], vec![])),
             deny_cidrs: vec!["10.0.0.0/8".into()],
             credentials: vec![Credential {
                 env_var: "GH_TOKEN".into(),
@@ -749,7 +745,7 @@ mod tests {
         };
         assert_eq!(
             spec.to_args().join(" "),
-            "machine create -n sbx-a1 --image img --net-backend virtio-net --allow-host api.x.com \
+            "machine create -n sbx-a1 --image img --net-backend virtio-net --allow-host-pattern api.x.com \
              --allow-cidr 127.0.0.0/8 --allow-cidr ::1/128 --deny-cidr 10.0.0.0/8 \
              --credential gh_token=GH_TOKEN@github.com,api.github.com --gpu"
         );
@@ -872,7 +868,7 @@ mod tests {
     #[test]
     fn emptying_the_host_list_is_one_reset() {
         let vm = Smolvm::new(FakeRunner::new());
-        let deny_all = NetworkSpec::Restricted(AllowList::new(vec![], vec![], vec![]));
+        let deny_all = NetworkSpec::Restricted(AllowList::new(vec![], vec![]));
         vm.update_network("m", &deny_all).unwrap();
         assert_eq!(
             vm.runner().call_lines(),

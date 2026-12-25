@@ -199,7 +199,7 @@ impl Resource {
 }
 
 /// A host as smolvm reads it in an allow entry or a credential host: `x` covers x and its
-/// subdomains (`--allow-host`), `*.x` only the subdomains of x (a pattern).
+/// subdomains, `*.x` only the subdomains of x (a pattern).
 pub(crate) enum SmolvmHost<'a> {
     Exact(&'a str),
     Subdomains(&'a str),

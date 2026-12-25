@@ -48,8 +48,10 @@ fn deny_all_is_loopback_plus_rules_and_credentials() {
     p.allow(Some("s1"), "*.npmjs.org");
     let spec = network(&p, "s1", &["api.anthropic.com".to_string()], false, false);
     let l = list(&spec);
-    assert_eq!(l.hosts(), ["api.anthropic.com"]);
-    assert_eq!(l.patterns(), ["*.npmjs.org"]);
+    assert_eq!(
+        l.patterns(),
+        ["*.api.anthropic.com", "*.npmjs.org", "api.anthropic.com"]
+    );
     assert_eq!(l.cidrs(), ["127.0.0.0/8", "::1/128"]);
 }
 
@@ -75,7 +77,6 @@ fn a_list_without_hosts_or_addresses_still_filters_dns() {
 fn balanced_has_the_preset_and_widens_globs() {
     let spec = network(&policy(Mode::Balanced), "s1", &[], false, false);
     let l = list(&spec);
-    assert!(l.hosts().is_empty(), "rules never become --allow-host");
     assert!(l.patterns().contains(&"registry.npmjs.org".to_string()));
     assert!(
         l.patterns().contains(&"*.openai.com".to_string()),
@@ -383,7 +384,6 @@ fn check_reports_what_is_enforced() {
 #[test]
 fn admits_matches_the_way_smolvm_does() {
     let spec = NetworkSpec::Restricted(crate::smolvm::AllowList::new(
-        vec!["cred.example".to_string()],
         vec!["api.x.com".to_string(), "*.y.com".to_string()],
         vec![],
     ));
@@ -397,7 +397,6 @@ fn admits_matches_the_way_smolvm_does() {
         admits(&spec, "y.com", Mode::DenyAll).is_none(),
         "*.y.com excludes the apex"
     );
-    assert!(admits(&spec, "sub.cred.example", Mode::DenyAll).is_some());
 }
 
 #[test]
@@ -434,13 +433,14 @@ fn credential_hosts_cover_their_subdomains_as_smolvm_does() {
 }
 
 #[test]
-fn wildcard_credential_hosts_are_patterns() {
+fn an_exact_credential_host_opens_its_subdomains_and_a_wildcard_only_those() {
     let bound = ["*.notion.com".to_string(), "api.y.example".to_string()];
     let spec = network(&policy(Mode::DenyAll), "s1", &bound, false, false);
     let l = list(&spec);
-    assert_eq!(l.hosts(), ["api.y.example"]);
-    assert!(l.patterns().contains(&"*.notion.com".to_string()));
-    assert!(!l.hosts().iter().any(|h| h.contains('*')));
+    assert_eq!(
+        l.patterns(),
+        ["*.api.y.example", "*.notion.com", "api.y.example"]
+    );
 }
 
 #[test]
@@ -513,7 +513,7 @@ fn port_scoped_denies_never_reach_a_credential_host() {
 
 #[test]
 fn denies_under_an_exact_credential_host_reach_it() {
-    // An exact credential host is `--allow-host`, which smolvm widens to its subdomains.
+    // An exact credential host opens its subdomains too.
     let hits = |deny: &str| reaches(deny, "api.github.com");
     for deny in [
         "api.github.com",
@@ -555,7 +555,6 @@ fn localhost_rules_open_the_gateway_with_host_access_only() {
             assert!(has_gateway(&spec), "{rule} {sb}");
             let l = list(&spec);
             assert_eq!(l.patterns(), [NO_HOST], "{rule}");
-            assert!(l.hosts().is_empty(), "{rule}");
             // Created without host access: never the gateway.
             let spec = network(&p, sb, &[], false, false);
             assert!(!has_gateway(&spec), "{rule} {sb}");

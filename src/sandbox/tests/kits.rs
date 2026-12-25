@@ -301,7 +301,7 @@ fn create_runs_kit_steps_in_lifecycle_order() {
     });
     let update = position(&lines, "post-install update", |l| {
         l.starts_with("machine update")
-            && l.contains("--allow-host api.example.com")
+            && l.contains("--allow-host-pattern api.example.com")
             && !l.contains("registry.npmjs.org")
     });
     let files = position(&lines, "files", |l| *l == exec_line("root", "echo files-1"));
