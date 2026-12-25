@@ -92,7 +92,7 @@ take effect only with `--cloud`.
 | `df` | Disk usage of images, containers, volumes and the kit registry cache | Images are saved templates (active: a sandbox was made from it), containers are sandboxes (active: running; a stopped one's disks are reclaimable), and the kit cache; no volumes row. A `Kit Builder` row when [`_builder`](kits.md#the-builder-sandbox) exists. `--json` has `summaries` only |
 | `template prune` | Removes unused untagged images; `--all` also tagged ones | Every template is tagged, so only `--all` removes anything: the templates no sandbox was made from. smolvm's own image cache isn't pruned |
 | `policy check http` | The network check, then method, path and query rules | Same, through the matcher a hosted sandbox's egress process uses. The block's first line is `METHOD URL` with the port |
-| `secret set-custom --header` | The headers the proxy puts the secret in; default: `secret.custom.defaultHeaders` (`Authorization`, `X-Api-Key`, …) | The only headers its placeholder is swapped in; without `--header`, any header (no default list). Not enforced with `network.egress=smolvm` |
+| `secret set-custom --header` | The headers the proxy puts the secret in; default: the `secret.custom.defaultHeaders` setting (`Authorization`, `X-Api-Key`, …) | Same, with sbx's default list built in: there is no `secret.custom.defaultHeaders` setting, so name other headers per secret. Not enforced with `network.egress=smolvm` |
 | Command aliases | `ls`, `rm`/`delete`, `secret ls`/`rm`/`delete`/`unset`, `settings ls`, `template ls`/`list`, `template rm`/`remove`/`delete`, `policy ls`/`list`, `policy rm`/`remove`/`delete`, `mcp rm`/`remove`/`delete` | Implemented. `volume` aliases come with that command |
 
 ## Usage

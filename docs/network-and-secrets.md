@@ -161,9 +161,12 @@ bento secret rm github
   accepted, since smolvm has no public suffix list. It warns about a name that doesn't resolve:
   sandboxes can't reach it until it does. Removing a custom service's last secret removes the
   service too.
-- `set-custom --header X-Api-Key` (repeatable) swaps its placeholder only in those request
-  headers; in any other one a hosted sandbox's egress process refuses the request (403). Set again
-  without `--header`, a custom secret keeps the headers it has. With `network.egress=smolvm` it
+- A custom secret's placeholder is swapped only in the usual auth headers: `Authorization`,
+  `X-Api-Key`, `Api-Key`, `X-Auth-Token`, `Private-Token`, `X-Goog-Api-Key` and `DD-API-KEY`. In any
+  other header a hosted sandbox's egress process refuses the request (403: `this credential is not
+  allowed in this header`). `set-custom --header X-Custom-Key` (repeatable) names the headers
+  instead. Set again without `--header`, a secret keeps the headers it has. A sandbox keeps the
+  headers it was created with, so recreate it after a change. With `network.egress=smolvm` it
   isn't enforced, and a create warns.
 - A `--ref` or `--command` source has 60 seconds to answer; after that it counts as unresolved.
 - A `--command` source runs in a fresh temporary directory, so use an absolute path or a command on
