@@ -195,6 +195,22 @@ When things take effect:
   at once, or from the next start of one that booted with no secrets. A stopped sandbox gets it at
   its next start.
 
+### Codex with a ChatGPT subscription
+
+Codex can use your ChatGPT plan instead of an API key. Install Codex on the host, then:
+
+```sh
+bento secret set openai --oauth   # opens your browser if Codex isn't signed in yet
+bento run codex
+```
+
+- The host's Codex keeps the login and renews it. bento asks it for the current access token and
+  sends that outside the sandbox, which only sees a placeholder.
+- A sandbox is set up for the subscription when it's created, so recreate an existing one.
+- Only Codex can use it. For another agent that needs OpenAI, add an API key for its sandbox:
+  `bento secret set openai --sandbox NAME`.
+- With `network.egress=smolvm` the token is read only at a start, so it can expire in use.
+
 ### Hosted egress
 
 Every new sandbox with a network gets hosted egress unless `network.egress=smolvm` is set before

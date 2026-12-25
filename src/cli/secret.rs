@@ -14,7 +14,7 @@ use crate::sandbox::{self, labels, name};
 use crate::secrets::resolve::{bound_vars, resolve, with_value};
 use crate::secrets::services::Service;
 use crate::secrets::{
-    CustomService, RegistryEntry, SecretEntry, SecretsFile, Source, scope_for, services,
+    CustomService, RegistryEntry, SecretEntry, SecretsFile, Source, login, scope_for, services,
 };
 use crate::smolvm::{NetworkSpec, Runner};
 
@@ -38,10 +38,15 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, cmd: SecretCmd) -> Result<i32> {
             if a.username.is_some() || a.password_stdin || a.registry_auth_endpoint.is_some() {
                 bail!("--username, --password-stdin and --registry-auth-endpoint need --registry");
             }
-            super::refuse(&[(a.oauth, "--oauth"), (a.all_sandboxes, "--all-sandboxes")])?;
+            super::refuse(&[(a.all_sandboxes, "--all-sandboxes")])?;
             let service = a
                 .service
                 .context("specify a service, e.g. `bento secret set anthropic`")?;
+            if a.oauth {
+                check_oauth(&service, &a.source)?;
+                login::sign_in(ctx.can_prompt())?;
+                a.source.login = true;
+            }
             if service.starts_with("mcp:") {
                 let _lock = ready(ctx, &mut file, &service, &mut a.source)?;
                 set_mcp(ctx, &mut file, &service, a.source)?;
@@ -184,6 +189,24 @@ fn custom_hosts(raw: &[String]) -> Result<Vec<String>> {
         }
     }
     Ok(hosts)
+}
+
+/// Before anyone signs in.
+fn check_oauth(service: &str, src: &SecretSource) -> Result<()> {
+    match service {
+        "openai" => {}
+        "anthropic" | "claude" => bail!(super::Unsupported(
+            "--oauth is for openai only; for a Claude subscription, run `claude setup-token` and \
+             give its token to `bento secret set claude`"
+                .into()
+        )),
+        _ => bail!(super::Unsupported("--oauth is for openai only".into())),
+    }
+    let value = src.token.is_some() || src.value_stdin;
+    if value || src.reference.is_some() || src.command.is_some() || src.refresh.is_some() {
+        bail!("--oauth can't be combined with a value, --ref, --command or --refresh");
+    }
+    Ok(())
 }
 
 /// Only a warning: the user may be offline, or the host behind a VPN.
@@ -365,6 +388,8 @@ pub(crate) fn store<R: Runner>(
         (Source::Ref { reference: r }, None)
     } else if let Some(c) = src.command {
         (Source::Command { command: c }, None)
+    } else if src.login {
+        (Source::Login, None)
     } else {
         // `ready` has read a value given on the terminal or stdin.
         let value = src.token.unwrap_or_default();
@@ -682,7 +707,7 @@ fn ready<R: Runner>(
         bail!("--refresh needs --ref or --command");
     }
     // `store` refuses several sources at once.
-    if src.token.is_none() && src.reference.is_none() && src.command.is_none() {
+    if src.token.is_none() && src.reference.is_none() && src.command.is_none() && !src.login {
         let value = if std::mem::take(&mut src.value_stdin) {
             stdin_value(ctx)?
         } else {

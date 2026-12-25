@@ -2,6 +2,7 @@
 //! reference or command, read at start and again while in use (`--refresh`); this file never holds
 //! a value.
 
+pub mod login;
 pub mod resolve;
 pub mod services;
 pub mod store;
@@ -59,6 +60,8 @@ pub enum Source {
     },
     /// A host command whose trimmed stdout is the value.
     Command { command: String },
+    /// `--oauth`: the login the host's Codex holds (`login`).
+    Login,
 }
 
 impl Source {
@@ -67,6 +70,7 @@ impl Source {
             Source::Keychain => "stored value".into(),
             Source::Ref { reference } => reference.clone(),
             Source::Command { command } => format!("command: {command}"),
+            Source::Login => "Codex's ChatGPT login".into(),
         }
     }
 }
@@ -98,8 +102,13 @@ impl SecretEntry {
     /// How long its value is used before it's read again; none for a stored value, which changes
     /// only with `secret set`.
     pub fn refresh_after(&self) -> Option<Duration> {
-        let given = self.refresh.as_deref().and_then(|r| parse_refresh(r).ok());
-        (self.source != Source::Keychain).then_some(given.unwrap_or(REFRESH))
+        match self.source {
+            Source::Keychain => None,
+            Source::Login => Some(login::REFRESH),
+            _ => (self.refresh.as_deref())
+                .and_then(|r| parse_refresh(r).ok())
+                .or(Some(REFRESH)),
+        }
     }
 
     /// Key in the secret store.

@@ -55,15 +55,21 @@ pub fn drop_runtime_owned(env: &mut Vec<(String, String)>) {
 
 /// The other sandbox variables for `req` (after its secrets are bound). `services` are those its
 /// kits declare a credential for: each gets `SBX_CRED_<SVC>_MODE`, `apikey` when the service's
-/// secret is bound, else `none` (sbx 0.53: `claude` gets anthropic's, `shell` none). Never a
+/// secret is bound (`oauth` when it's one of `logins`), else `none` (sbx 0.53: `claude` gets anthropic's, `shell` none). Never a
 /// secret value.
-pub fn defaults(req: &CreateRequest, services: &[String]) -> Vec<(String, String)> {
+pub fn defaults(
+    req: &CreateRequest,
+    services: &[String],
+    logins: &[String],
+) -> Vec<(String, String)> {
     let mut env = vec![
         ("SANDBOX_VM_ID".to_string(), req.name.clone()),
         ("SBX_AGENT".to_string(), req.agent.clone()),
     ];
     for svc in services {
-        let mode = if req.rec.secrets.contains(svc) {
+        let mode = if logins.contains(svc) {
+            "oauth"
+        } else if req.rec.secrets.contains(svc) {
             "apikey"
         } else {
             "none"
@@ -81,10 +87,10 @@ pub fn defaults(req: &CreateRequest, services: &[String]) -> Vec<(String, String
 
 /// Adds the runtime-owned values to `req.env` (kit exports, added later behind them, lose), then
 /// the defaults behind what's there (the user's `-e` wins those).
-pub fn apply(req: &mut CreateRequest, services: &[String]) {
+pub fn apply(req: &mut CreateRequest, services: &[String], logins: &[String]) {
     let runtime = runtime(req);
     req.env.extend(runtime);
-    for (k, v) in defaults(req, services) {
+    for (k, v) in defaults(req, services, logins) {
         env_default(&mut req.env, &k, v);
     }
 }
@@ -150,7 +156,7 @@ mod tests {
     fn identity_and_the_kits_credential_modes() {
         let mut r = req("claude", &["anthropic"]);
         r.rec.id = Some("ID".into());
-        apply(&mut r, &svcs(&["anthropic"]));
+        apply(&mut r, &svcs(&["anthropic"]), &[]);
         let env = r.env;
         assert_eq!(get(&env, "SANDBOX_NAME"), Some("my-sb"));
         assert_eq!(get(&env, "SANDBOX_VM_ID"), Some("my-sb"));
@@ -180,16 +186,17 @@ mod tests {
         let env = defaults(
             &req("tool", &["anthropic", "github"]),
             &svcs(&["anthropic", "openai"]),
+            &[],
         );
         assert_eq!(get(&env, "SBX_CRED_ANTHROPIC_MODE"), Some("apikey"));
         assert_eq!(get(&env, "SBX_CRED_OPENAI_MODE"), Some("none"));
         // A bound secret no kit asks for gets no mode.
         assert_eq!(get(&env, "SBX_CRED_GITHUB_MODE"), None);
         // A custom service's `-` isn't valid in a shell variable name: it becomes `_`.
-        let env = defaults(&req("tool", &["my-api"]), &svcs(&["my-api"]));
+        let env = defaults(&req("tool", &["my-api"]), &svcs(&["my-api"]), &[]);
         assert_eq!(get(&env, "SBX_CRED_MY_API_MODE"), Some("apikey"));
         // No credential in any kit (sbx 0.53's shell): no modes at all.
-        let env = defaults(&req("shell", &["github"]), &[]);
+        let env = defaults(&req("shell", &["github"]), &[], &[]);
         assert!(
             env.iter().all(|(k, _)| !k.starts_with("SBX_CRED_")),
             "{env:?}"
@@ -200,7 +207,7 @@ mod tests {
     fn mountless_sandboxes_get_the_mountless_workdir() {
         let mut r = req("mykit", &[]);
         r.workspaces.clear();
-        apply(&mut r, &[]);
+        apply(&mut r, &[], &[]);
         let env = r.env;
         assert_eq!(get(&env, "SBX_AGENT"), Some("mykit"));
         assert_eq!(
@@ -213,7 +220,7 @@ mod tests {
     fn user_env_wins_and_values_are_never_secrets() {
         let mut r = req("claude", &["anthropic"]);
         r.env = vec![("SBX_AGENT".into(), "mine".into())];
-        apply(&mut r, &svcs(&["anthropic"]));
+        apply(&mut r, &svcs(&["anthropic"]), &[]);
         assert_eq!(get(&r.env, "SBX_AGENT"), Some("mine"));
         assert_eq!(r.env.iter().filter(|(k, _)| k == "SBX_AGENT").count(), 1);
         assert!(get(&r.env, "SANDBOX_ID").is_some());

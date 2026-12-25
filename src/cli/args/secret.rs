@@ -61,6 +61,9 @@ pub struct SecretSource {
     /// Only for this sandbox
     #[arg(long)]
     pub sandbox: Option<String>,
+    /// `secret set --oauth`, which `set-custom` doesn't have.
+    #[arg(skip)]
+    pub login: bool,
 }
 
 #[derive(Debug, Args)]
@@ -73,7 +76,8 @@ pub struct SecretSetArgs {
     /// Overwrite an existing secret without confirmation
     #[arg(short = 'f', long)]
     pub force: bool,
-    #[arg(long, hide = true)]
+    /// Use your ChatGPT subscription (openai only), through the Codex installed on this machine
+    #[arg(long)]
     pub oauth: bool,
     /// Store a pull credential for this container registry (host only, unless --sandbox or --all-sandboxes)
     #[arg(long, value_name = "HOST")]

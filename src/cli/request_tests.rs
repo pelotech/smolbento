@@ -542,6 +542,43 @@ fn gh_kit(env: &str, inject: &str) -> tempfile::TempDir {
 }
 
 #[test]
+fn a_subscription_login_sets_the_mode_of_a_kit_that_takes_one() {
+    let endpoint = "    oauth:\n      tokenEndpoint:\n        host: auth.openai.com\n";
+    for (oauth, mode) in [
+        // Codex's kit, OpenCode's (its login file isn't written), and one that takes only a key.
+        (
+            format!("{endpoint}      resourceHosts: [chatgpt.com]\n"),
+            "oauth",
+        ),
+        (
+            format!("{endpoint}      resourceHosts: [auth.openai.com]\n"),
+            "apikey",
+        ),
+        (String::new(), "apikey"),
+    ] {
+        let t = kit_env();
+        let mut f = crate::secrets::SecretsFile::default();
+        f.set(crate::secrets::SecretEntry {
+            service: "openai".into(),
+            scope: "global".into(),
+            source: crate::secrets::Source::Login,
+            refresh: None,
+        });
+        f.save(&t.ctx.paths).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let kit = format!(
+            "schemaVersion: \"2\"\nkind: mixin\nname: ai\ncredentials:\n  - service: openai\n    \
+             apiKey:\n      name: OPENAI_API_KEY\n      inject:\n        - domain: chatgpt.com\n{oauth}"
+        );
+        std::fs::write(dir.path().join("spec.yaml"), kit).unwrap();
+        let (mut req, plan) = kit_request(&t, &["create", "shell", "--kit"], dir.path());
+        crate::provision::prepare_create(&t.ctx, &mut req, &[], plan.as_ref()).unwrap();
+        let got = req.env.iter().find(|(k, _)| k == "SBX_CRED_OPENAI_MODE");
+        assert_eq!(got.unwrap().1, mode);
+    }
+}
+
+#[test]
 fn a_kit_format_leaves_the_user_secret_of_its_variable_alone() {
     // The user's github secret records no format and no header for GH_TOKEN.
     for (inject, formatted) in [

@@ -574,7 +574,7 @@ fn source<R: Runner>(
             sandbox,
             ..Default::default()
         },
-        Source::Keychain => unreachable!("built from a ref or command"),
+        Source::Keychain | Source::Login => unreachable!("built from a ref or command"),
     })
 }
 
