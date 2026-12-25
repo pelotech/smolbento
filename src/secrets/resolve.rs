@@ -1,4 +1,4 @@
-//! Turns a secret's source into its value, at sandbox start.
+//! Turns a secret's source into its value, at sandbox start and on each `--refresh`.
 
 use std::process::Command;
 use std::time::Duration;
@@ -9,6 +9,7 @@ use super::services::Service;
 use super::store::SecretStore;
 use super::{SecretEntry, SecretsFile, Source};
 use crate::sandbox::Meta;
+use crate::smolvm::Credential;
 use crate::util::{COMMAND_LIMIT, run_limited};
 
 /// Runs `program` from a fresh temporary directory (as sbx does), removed when it finishes.
@@ -215,12 +216,11 @@ pub fn start_env(
     (env, remove)
 }
 
-/// The ref and command secrets bound to `meta` that `env` (`start_env`'s, without install-only
-/// vars) has no value for: what a hosted sandbox's egress process reports, since it runs them
+/// The ref and command secrets bound to `meta` with none of their bindings in `bound`: what a hosted sandbox's egress process reports, since it runs them
 /// without the shell's environment. Names only.
-pub fn unresolved(secrets: &SecretsFile, meta: &Meta, env: &[(String, String)]) -> Vec<String> {
+pub fn unresolved(secrets: &SecretsFile, meta: &Meta, bound: &[String]) -> Vec<String> {
     let sandbox = meta.name.as_str();
-    let has = |v: &String| env.iter().any(|(k, _)| k == v);
+    let has = |v: &String| bound.contains(&Credential::binding(v));
     let not_stored = |e: Option<&SecretEntry>| e.is_some_and(|e| e.source != Source::Keychain);
     let services = meta.rec.secrets.iter().filter(|name| {
         let entry = secrets.entry_for(sandbox, meta.fork_of.as_deref(), name);
@@ -265,6 +265,7 @@ mod tests {
     fn start_env_passes_bound_values_and_removes_the_rest() {
         let store = MemoryStore::default();
         let entry = SecretEntry {
+            refresh: None,
             service: "github".into(),
             scope: crate::secrets::scope_for(None),
             source: Source::Keychain,
@@ -318,6 +319,7 @@ mod tests {
             ),
         ] {
             secrets.set(SecretEntry {
+                refresh: None,
                 service: service.into(),
                 scope: crate::secrets::scope_for(None),
                 source,
@@ -331,14 +333,15 @@ mod tests {
             name: "s".into(),
             ..Default::default()
         };
-        let env = [("GROQ_API_KEY".to_string(), "v".to_string())];
-        assert_eq!(unresolved(&secrets, &meta, &env), ["github"]);
+        let bound = ["groq_api_key".to_string()];
+        assert_eq!(unresolved(&secrets, &meta, &bound), ["github"]);
     }
 
     #[test]
     fn mcp_secrets_resolve_at_start_and_are_removed_when_gone() {
         let store = MemoryStore::default();
         let entry = SecretEntry {
+            refresh: None,
             service: "mcp:linear:api-key".into(),
             scope: crate::secrets::scope_for(None),
             source: Source::Keychain,
@@ -387,6 +390,7 @@ mod tests {
 
     fn e(source: Source) -> SecretEntry {
         SecretEntry {
+            refresh: None,
             service: "github".into(),
             scope: "global".into(),
             source,

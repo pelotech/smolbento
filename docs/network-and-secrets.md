@@ -138,9 +138,9 @@ variable: `claude` reads it through its `apiKeyHelper`.
 ```sh
 # prompts (hidden input; an empty line cancels)
 bento secret set anthropic
-# 1Password, read at each start
+# 1Password, read at each start, and again on use after 55 minutes
 bento secret set claude --ref op://Private/claude-sandbox/credential
-# run at each start
+# run at each start, and again on use after 55 minutes
 bento secret set github --command 'gh auth token'
 # one sandbox only
 bento secret set openai --sandbox claude-myrepo -t sk-…
@@ -169,6 +169,11 @@ bento secret rm github
   headers it was created with, so recreate it after a change. With `network.egress=smolvm` it
   isn't enforced, and a create warns.
 - A `--ref` or `--command` source has 60 seconds to answer; after that it counts as unresolved.
+- A running sandbox reads a `--ref` or `--command` source again when a request needs it and the
+  value is over 55 minutes old. `--refresh 5m` changes that time, and `--refresh on-demand` reads it
+  for every request. If it can't be read, the last value stays in use and it's tried again within a
+  minute, so to cut a sandbox off use `bento secret rm`. With `network.egress=smolvm` a source is
+  read only at a start.
 - A `--command` source runs in a fresh temporary directory, so use an absolute path or a command on
   `PATH` for helper scripts.
 - Built-in services: `anthropic`, `claude` (Claude Code's `claude setup-token` token), `cursor`,

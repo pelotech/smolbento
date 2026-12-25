@@ -49,12 +49,15 @@ pub struct SecretSource {
     /// Read the value from stdin (one trailing newline is dropped)
     #[arg(long = "value-stdin")]
     pub value_stdin: bool,
-    /// op://vault/item/field (1Password) or an AWS Secrets Manager ARN, read at each start
+    /// op://vault/item/field (1Password) or an AWS Secrets Manager ARN, read on the host
     #[arg(long = "ref")]
     pub reference: Option<String>,
-    /// Host command whose output is the value, run at each start
+    /// Host command whose output is the value
     #[arg(long)]
     pub command: Option<String>,
+    /// When to read a --ref or --command again: after a duration, or on-demand (default: 55m)
+    #[arg(long)]
+    pub refresh: Option<String>,
     /// Only for this sandbox
     #[arg(long)]
     pub sandbox: Option<String>,
@@ -84,8 +87,6 @@ pub struct SecretSetArgs {
     /// Trust this exact HTTPS URL as the registry's Bearer authentication endpoint
     #[arg(long = "registry-auth-endpoint", value_name = "URL")]
     pub registry_auth_endpoint: Option<String>,
-    #[arg(long, hide = true)]
-    pub refresh: Option<String>,
     /// With --registry: also add the login to every sandbox's registry requests
     #[arg(long = "all-sandboxes")]
     pub all_sandboxes: bool,
@@ -101,8 +102,6 @@ pub struct SecretCustomArgs {
     pub no_verify: bool,
     #[arg(long = "show-error", hide = true)]
     pub show_error: bool,
-    #[arg(long, hide = true)]
-    pub refresh: Option<String>,
     /// Hosts the secret is sent to (repeatable)
     #[arg(long = "host", required = true)]
     pub hosts: Vec<String>,

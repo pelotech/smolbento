@@ -294,6 +294,18 @@ fn sources_are_verified_unless_no_verify() {
 }
 
 #[test]
+fn a_ref_and_a_command_keep_their_refresh() {
+    let t = test_env(&[]);
+    for (kind, from) in [("ref", "op://a/b/c"), ("command", "printf x")] {
+        // `noVerify`, or it runs the source, and `op` may be installed here.
+        let decl = serde_json::json!({kind: from, "refresh": "4m", "noVerify": true});
+        let decl = serde_json::from_value(decl).unwrap();
+        let source = super::source(&t.ctx, "github", "sandbox:s", &decl).unwrap();
+        assert_eq!(source.refresh.as_deref(), Some("4m"), "{kind}");
+    }
+}
+
+#[test]
 fn run_of_an_existing_sandbox_attaches_with_the_files_env() {
     // tck: sbx@1/environment-authoritative: the session's runtime-owned names are the sandbox's.
     let mut t = with_file(&FILE.replace("X: one", "X: two\n  SANDBOX_NAME: mine"));

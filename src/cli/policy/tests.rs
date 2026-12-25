@@ -96,6 +96,7 @@ fn deny_refuses_a_bound_secret_host() {
     )]);
     let mut f = crate::secrets::SecretsFile::default();
     f.set(SecretEntry {
+        refresh: None,
         service: "github".into(),
         scope: "global".into(),
         source: Source::Keychain,

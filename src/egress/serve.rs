@@ -5,18 +5,21 @@ use super::log::{deny_line, shown};
 use super::rules;
 use super::{load_ca, policy, token};
 use crate::cli::Ctx;
+use crate::config::Paths;
 use crate::sandbox;
-use crate::secrets::{SecretsFile, resolve::start_env};
+use crate::secrets::resolve::{bound_vars, resolve, unresolved, with_value};
+use crate::secrets::{SecretEntry, SecretsFile};
 use crate::smolvm::{Credential, Runner};
 use anyhow::{Context, Result, anyhow, bail};
 use egress_front::{
     CredentialRequest, CredentialResolver, Decision, Flow, InterceptorConfig, ResolveError,
-    StaticResolver, Zeroizing, activated_listener, serve,
+    Zeroizing, activated_listener, serve,
 };
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::os::fd::AsFd;
-use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
 
 /// macOS's per-process cap (`OPEN_MAX`); setrlimit refuses a soft limit above it.
 const FD_CAP: u64 = 10240;
@@ -151,40 +154,39 @@ pub fn run<R: Runner>(ctx: &Ctx<R>, name: &str) -> Result<()> {
         }
         decision
     });
-    let values = Arc::new(OnceLock::new());
-    let resolver = Arc::new(Late(values.clone()));
-    // Serves while the secrets are read: a slow one holds up only the requests that use a secret.
-    let server = std::thread::spawn(move || serve(listener, token, config, resolver, decide));
-    let pairs = read_secrets(ctx, name, &secrets, &sb.meta);
-    let _ = values.set(
-        registries
-            .values
-            .into_iter()
-            .fold(resolver_of(pairs), |r, (name, value)| r.with(name, value)),
-    );
+    let meta = Arc::new(sb.meta);
+    let mut live = live_secrets(ctx, &secrets, &meta);
+    let logins: Values = (registries.values.into_iter())
+        .map(|(name, value)| (name, Zeroizing::new(value)))
+        .collect();
+    live.push(LiveSecret {
+        bindings: logins.keys().cloned().collect(),
+        after: None,
+        read: Box::new(move || logins.clone()),
+        held: Mutex::default(),
+    });
+    let live = Arc::new(Live(live));
+    // Serves while the secrets are read: a slow one holds up only the requests that use it.
+    let serving = live.clone();
+    let server = std::thread::spawn(move || serve(listener, token, config, serving, decide));
+    let bound: Vec<String> = (live.0.iter())
+        .flat_map(|s| s.values().into_keys())
+        .collect();
+    report_unresolved(&ctx.paths, name, &unresolved(&secrets, &meta, &bound));
     server
         .join()
         .map_err(|_| anyhow!("the egress interceptor panicked"))?
         .context("egress interceptor failed to start")
 }
 
-/// The sandbox's secrets by env var, read now. Reports those without a value in the log (the
-/// unit's stderr) and in `unresolved_file`: names only, never values.
-fn read_secrets<R: Runner>(
-    ctx: &Ctx<R>,
-    name: &str,
-    secrets: &SecretsFile,
-    meta: &sandbox::Meta,
-) -> Vec<(String, String)> {
-    let (pairs, missing) = start_env(secrets, meta, ctx.store.as_ref(), false);
-    for var in missing {
-        eprintln!("egress: no value for {var}; requests using it will fail");
-    }
-    // For the start that started this process to tell the user (`provision::egress_warnings`).
-    let unresolved = crate::secrets::resolve::unresolved(secrets, meta, &pairs);
-    let text: String = unresolved.iter().map(|n| format!("{n}\n")).collect();
-    let file = super::unresolved_file(&ctx.paths, name);
-    // Only a report: the process serves without it.
+/// Values by binding name; one without a value is absent, so its requests fail.
+type Values = BTreeMap<String, Zeroizing<String>>;
+
+/// Writes which secrets have no value, by name, for the start that started this process to tell
+/// the user (`provision::egress_warnings`). Only a report: the process serves without it.
+fn report_unresolved(paths: &Paths, sandbox: &str, secrets: &[String]) {
+    let text: String = secrets.iter().map(|n| format!("{n}\n")).collect();
+    let file = super::unresolved_file(paths, sandbox);
     if let Err(e) = crate::config::write_atomic(
         &file,
         text.as_bytes(),
@@ -193,30 +195,111 @@ fn read_secrets<R: Runner>(
     ) {
         eprintln!("egress: writing {}: {e:#}", file.display());
     }
-    pairs
 }
 
-/// The values once they're read; a request that needs one waits until then.
-struct Late(Arc<OnceLock<StaticResolver>>);
+/// Each of the sandbox's secrets, read separately: a slow or `on-demand` one holds up no other.
+fn live_secrets<R: Runner>(
+    ctx: &Ctx<R>,
+    secrets: &SecretsFile,
+    meta: &Arc<sandbox::Meta>,
+) -> Vec<LiveSecret> {
+    let services = meta.rec.secrets.iter().map(|name| {
+        let entry = secrets.entry_for(&meta.name, meta.fork_of.as_deref(), name);
+        let service = secrets.service(name);
+        let vars = (service.iter()).flat_map(|s| bound_vars(s, meta, name, false).into_iter());
+        (name, entry, vars.cloned().collect())
+    });
+    let mcp = (meta.rec.mcp_secrets.iter())
+        .map(|(var, name)| (name, secrets.global_entry(name), vec![var.clone()]));
+    let live = |(name, entry, vars): (&String, Option<&SecretEntry>, Vec<String>)| {
+        let Some(entry) = entry.cloned() else {
+            eprintln!("egress: the {name} secret is no longer set; requests using it will fail");
+            return None;
+        };
+        // Such as one only the install steps get.
+        if vars.is_empty() {
+            return None;
+        }
+        let (meta, paths, env) = (meta.clone(), ctx.paths.clone(), ctx.env.clone());
+        Some(LiveSecret {
+            bindings: vars.iter().map(|v| Credential::binding(v)).collect(),
+            after: entry.refresh_after(),
+            read: Box::new(move || {
+                let store = crate::secrets::store::platform(&paths, &env);
+                match resolve(&entry, store.as_ref()) {
+                    Ok(value) => (with_value(&meta, vars.iter().collect(), &value).into_iter())
+                        .map(|(var, value)| (Credential::binding(&var), Zeroizing::new(value)))
+                        .collect(),
+                    Err(e) => {
+                        eprintln!("egress: {} secret: {e:#}", entry.service);
+                        Values::new()
+                    }
+                }
+            }),
+            held: Mutex::default(),
+        })
+    };
+    services.chain(mcp).filter_map(live).collect()
+}
 
-impl CredentialResolver for Late {
+/// How soon a secret that couldn't be read is tried again, unless its own time is shorter.
+const RETRY: Duration = Duration::from_secs(60);
+
+/// One secret's values as last read. They're read again on use, not on a timer: a password
+/// manager may ask the user each time.
+struct LiveSecret {
+    bindings: Vec<String>,
+    /// How long a value is used; none: until this process restarts.
+    after: Option<Duration>,
+    read: Box<dyn Fn() -> Values + Send + Sync>,
+    held: Mutex<Option<Held>>,
+}
+
+struct Held {
+    values: Values,
+    /// When they're read again; none: never. Wall time: a Mac's monotonic clock stops in sleep.
+    until: Option<SystemTime>,
+}
+
+impl LiveSecret {
+    /// The values, read again when they're too old. When that fails, the last ones stay in use:
+    /// they may still work. Waits for a read in progress.
+    fn values(&self) -> Values {
+        let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(h) = &*held
+            && h.until.is_none_or(|t| SystemTime::now() < t)
+        {
+            return h.values.clone();
+        }
+        let mut values = (self.read)();
+        let mut after = self.after;
+        if values.is_empty() {
+            after = after.map(|a| a.min(RETRY));
+            values = held.take().map(|h| h.values).unwrap_or_default();
+        }
+        *held = Some(Held {
+            values: values.clone(),
+            until: after.and_then(|a| SystemTime::now().checked_add(a)),
+        });
+        values
+    }
+}
+
+/// The sandbox's secrets, asked for a value on every request that uses one.
+struct Live(Vec<LiveSecret>);
+
+impl CredentialResolver for Live {
     fn resolve(&self, request: &CredentialRequest) -> Result<Zeroizing<String>, ResolveError> {
-        self.0.wait().resolve(request)
+        (self.0.iter())
+            .find(|s| s.bindings.contains(&request.binding))
+            .and_then(|s| s.values().remove(&request.binding))
+            .ok_or(ResolveError::Unknown)
     }
 }
 
 /// The flow's name, or its address.
 fn host(f: &Flow) -> String {
     f.name.clone().unwrap_or_else(|| f.ip.to_string())
-}
-
-/// Values keyed by binding name; a variable with no value stays absent, so its requests fail.
-fn resolver_of(pairs: Vec<(String, String)>) -> StaticResolver {
-    pairs
-        .into_iter()
-        .fold(StaticResolver::new(), |r, (var, value)| {
-            r.with(Credential::binding(&var), value)
-        })
 }
 
 fn decode_token(hex: &str) -> Result<[u8; 32]> {
@@ -259,7 +342,7 @@ mod tests {
         assert_eq!(wanted_soft(20000, u64::MAX), None);
     }
 
-    fn ask(r: &dyn CredentialResolver, binding: &str) -> bool {
+    fn ask(live: &Live, binding: &str) -> Option<String> {
         let req = CredentialRequest {
             machine: "m".into(),
             binding: binding.into(),
@@ -268,25 +351,69 @@ mod tests {
             method: "GET".into(),
             path: "/".into(),
         };
-        r.resolve(&req).is_ok()
+        live.resolve(&req).ok().map(|v| v.to_string())
+    }
+
+    /// `a` gives `v1`, `v2`, …, but nothing on its `fails`th read.
+    fn live(after: Option<Duration>, fails: u32) -> Live {
+        let reads = std::sync::atomic::AtomicU32::new(0);
+        let read = move || {
+            let n = 1 + reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let value = (n != fails).then(|| ("a".into(), Zeroizing::new(format!("v{n}"))));
+            value.into_iter().collect()
+        };
+        Live(vec![LiveSecret {
+            bindings: vec!["a".into()],
+            after,
+            read: Box::new(read),
+            held: Mutex::default(),
+        }])
+    }
+
+    fn age(live: &Live, by: Duration) {
+        let mut held = live.0[0].held.lock().unwrap();
+        let until = &mut held.as_mut().unwrap().until;
+        *until = until.map(|t| t - by);
+    }
+
+    const HOUR: Duration = Duration::from_secs(3600);
+
+    #[test]
+    fn an_old_value_is_read_again_on_use() {
+        let live = live(Some(HOUR), 0);
+        assert_eq!(ask(&live, "a").unwrap(), "v1");
+        age(&live, HOUR / 2);
+        assert_eq!(ask(&live, "a").unwrap(), "v1");
+        age(&live, HOUR / 2);
+        assert_eq!(ask(&live, "a").unwrap(), "v2");
     }
 
     #[test]
-    fn bindings_resolve_by_their_variable() {
-        let r = resolver_of(vec![("GH_TOKEN".into(), "v".into())]);
-        assert!(ask(&r, "gh_token"));
-        assert!(!ask(&r, "other_token"));
+    fn a_failed_read_keeps_the_last_value_and_is_tried_again_soon() {
+        let live = live(Some(HOUR), 2);
+        assert_eq!(ask(&live, "a").unwrap(), "v1");
+        age(&live, HOUR);
+        assert_eq!(ask(&live, "a").unwrap(), "v1");
+        assert_eq!(ask(&live, "a").unwrap(), "v1");
+        age(&live, RETRY);
+        assert_eq!(ask(&live, "a").unwrap(), "v3");
     }
 
     #[test]
-    fn a_request_waits_for_the_secrets_to_be_read() {
-        let values = Arc::new(OnceLock::new());
-        let late = Late(values.clone());
-        let asked = std::thread::spawn(move || ask(&late, "gh_token"));
-        std::thread::sleep(Duration::from_millis(50));
-        assert!(!asked.is_finished());
-        let _ = values.set(resolver_of(vec![("GH_TOKEN".into(), "v".into())]));
-        assert!(asked.join().unwrap());
+    fn on_demand_reads_each_time_and_a_stored_value_once() {
+        let each = live(Some(Duration::ZERO), 0);
+        assert_eq!(ask(&each, "a").unwrap(), "v1");
+        assert_eq!(ask(&each, "a").unwrap(), "v2");
+        let stored = live(None, 0);
+        assert_eq!(ask(&stored, "a").unwrap(), "v1");
+        age(&stored, HOUR);
+        assert_eq!(ask(&stored, "a").unwrap(), "v1");
+    }
+
+    #[test]
+    fn a_binding_without_a_value_is_unknown() {
+        assert_eq!(ask(&live(None, 1), "a"), None);
+        assert_eq!(ask(&live(None, 0), "b"), None);
     }
 
     #[test]

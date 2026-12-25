@@ -1,12 +1,14 @@
 //! Secret sources in `secrets.toml`. Values live in the OS keychain (see `store`) or come from a
-//! reference or command at start; this file never holds a value.
+//! reference or command, read at start and again while in use (`--refresh`); this file never holds
+//! a value.
 
 pub mod resolve;
 pub mod services;
 pub mod store;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -76,9 +78,30 @@ pub struct SecretEntry {
     pub scope: String,
     #[serde(flatten)]
     pub source: Source,
+    /// `--refresh`: a duration, or `on-demand` for each request; none: `REFRESH`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh: Option<String>,
+}
+
+/// How long a running sandbox uses a ref's or command's value before it's read again.
+const REFRESH: Duration = Duration::from_secs(55 * 60);
+
+pub fn parse_refresh(text: &str) -> Result<Duration> {
+    match text {
+        "on-demand" => Ok(Duration::ZERO),
+        _ => humantime::parse_duration(text)
+            .with_context(|| format!("--refresh {text}: use on-demand or a duration, such as 30m")),
+    }
 }
 
 impl SecretEntry {
+    /// How long its value is used before it's read again; none for a stored value, which changes
+    /// only with `secret set`.
+    pub fn refresh_after(&self) -> Option<Duration> {
+        let given = self.refresh.as_deref().and_then(|r| parse_refresh(r).ok());
+        (self.source != Source::Keychain).then_some(given.unwrap_or(REFRESH))
+    }
+
     /// Key in the secret store.
     pub fn account(&self) -> String {
         format!("{}/{}", self.scope, self.service)
@@ -343,6 +366,7 @@ mod tests {
 
     fn entry(service: &str, scope: &str, source: Source) -> SecretEntry {
         SecretEntry {
+            refresh: None,
             service: service.into(),
             scope: scope.into(),
             source,
