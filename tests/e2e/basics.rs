@@ -864,6 +864,51 @@ pub(crate) fn an_extra_workspace_mounts_at_its_target() {
     assert!(!e.sh(&e.name, "touch /opt/data/x").status.success());
 }
 
+/// `bento mount` reaches a running sandbox and lasts across a restart; `umount` takes the folder
+/// away at once, and for good.
+#[test]
+#[ignore = "boots real VMs; run with `just e2e`"]
+pub(crate) fn a_mount_is_live_and_survives_a_restart() {
+    let e = E2e::new("mount");
+    let archive = Image::alpine_agent_archive();
+    let ws = e.workspace().display().to_string();
+    let dir = |name: &str| {
+        let d = e.dir.path().join(name);
+        std::fs::create_dir(&d).unwrap();
+        std::fs::write(d.join("f"), name).unwrap();
+        d.display().to_string()
+    };
+    let (rw, ro) = (
+        format!("{}:/opt/rw", dir("rw")),
+        format!("{}:/opt/ro:ro", dir("ro")),
+    );
+    let image = archive.to_str().unwrap();
+    e.ok(&[
+        "create", "-t", image, "shell", &ws, "--name", &e.name, "--cpus", "1", "-m", "1g",
+    ]);
+    e.ok(&["mount", &e.name, &rw]);
+    e.ok(&["mount", &e.name, &ro]);
+    for again in [false, true] {
+        if again {
+            e.ok(&["stop", &e.name]);
+            e.ok(&["start", &e.name]);
+        }
+        assert_eq!(e.sh_ok(&e.name, "cat /opt/ro/f").trim(), "ro", "{again}");
+        e.sh_ok(&e.name, "echo x >/opt/rw/new && rm /opt/rw/new");
+        assert!(!e.sh(&e.name, "touch /opt/ro/x").status.success());
+    }
+    e.ok(&["umount", &e.name, &rw]);
+    assert!(!e.sh(&e.name, "cat /opt/rw/f").status.success());
+    e.ok(&["stop", &e.name]);
+    e.ok(&["umount", &e.name, ro.trim_end_matches(":ro")]);
+    e.ok(&["start", &e.name]);
+    assert!(
+        !e.sh(&e.name, "cat /opt/ro/f || cat /opt/rw/f")
+            .status
+            .success()
+    );
+}
+
 #[test]
 #[ignore = "boots real VMs; run with `just e2e`"]
 pub(crate) fn a_clone_sandbox_clones_every_repo() {

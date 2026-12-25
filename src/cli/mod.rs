@@ -12,6 +12,7 @@ mod kit;
 pub(crate) mod lifecycle;
 mod ls;
 mod mcp;
+mod mount;
 mod policy;
 mod ports;
 pub(crate) mod progress;
@@ -207,6 +208,8 @@ fn dispatch_with<R: Runner>(
         Cmd::Template(t) => template::run(ctx, t),
         Cmd::Port(p) => ports::run(ctx, &ports::from_port(p)),
         Cmd::Ports(a) => ports::run(ctx, &a),
+        Cmd::Mount(a) => mount::mount(ctx, &a),
+        Cmd::Umount(a) => mount::umount(ctx, &a),
         Cmd::Kit(k) => kit::run(ctx, k),
         Cmd::Env(e) => env::run(ctx, e),
         Cmd::UploadPack { sandbox, path } => upload_pack::run(ctx, &sandbox, path.as_deref()),

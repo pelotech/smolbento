@@ -56,6 +56,8 @@ fn help_snapshots() {
         vec!["template", "prune"],
         vec!["ports"],
         vec!["port"],
+        vec!["mount"],
+        vec!["umount"],
         vec!["port", "ls"],
         vec!["port", "publish"],
         vec!["port", "unpublish"],

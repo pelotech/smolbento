@@ -62,6 +62,9 @@ delete --all -f
 prune --dry-run --filter until=24h
 reset -f --preserve-secrets
 cp ./file my-sandbox:/tmp/file
+mount my-sandbox ./data
+mount my-sandbox /srv/data:/workspace/data:ro
+umount my-sandbox /srv/data:/workspace/data
 cp -L my-sandbox:/etc/hosts ./hosts
 # Network policy
 policy init balanced

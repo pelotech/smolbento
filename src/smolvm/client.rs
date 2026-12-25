@@ -459,6 +459,20 @@ impl<R: Runner> Smolvm<R> {
         self.call(a).map(drop)
     }
 
+    /// Mounts a host folder in the running machine, until it stops.
+    pub fn mount_add(&self, name: &str, mount: &Mount) -> Result<()> {
+        let mut a = args(&["machine", "mount", "add", "-n", name]);
+        flag(&mut a, "-v", mount.arg());
+        self.call(a).map(drop)
+    }
+
+    /// Unmounts what `mount_add` mounted at `guest`; the machine loses access at once.
+    pub fn mount_remove(&self, name: &str, guest: &str) -> Result<()> {
+        let mut a = args(&["machine", "mount", "remove", "-n", name]);
+        flag(&mut a, "-t", guest.to_string());
+        self.call(a).map(drop)
+    }
+
     /// Sets one label; works running or stopped.
     pub fn set_label(&self, name: &str, key: &str, value: &str) -> Result<()> {
         self.set_labels(name, &[(key, value.to_string())])

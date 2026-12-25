@@ -284,6 +284,18 @@ fn setup<R: Runner>(
     plan: &StartPlan,
     private: &dyn Fn(&Path) -> bool,
 ) -> Result<()> {
+    // First, so nothing in the sandbox runs without them. Fatal, as in sbx.
+    for m in &sb.meta.added_mounts {
+        let m = Workspace::from_label(m);
+        vm.mount_add(&sb.machine, &m.mount()).with_context(|| {
+            format!(
+                "mounting {0}, which bento mount added\n  try: put the folder back, or bento \
+                 umount {1} {0}",
+                m.label().trim_end_matches(":ro"),
+                sb.name()
+            )
+        })?;
+    }
     // Not fatal: an image without a writable /etc/hosts still works, just without the name.
     if let Err(e) = vm.exec_captured(&ExecSpec::sh(&sb.machine, "root", start_cmd())) {
         crate::warning!(

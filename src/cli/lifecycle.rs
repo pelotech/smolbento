@@ -41,7 +41,8 @@ pub(crate) fn create_reported<R: Runner>(
     workload: Workload,
     opts: &SandboxOpts,
 ) -> Result<Sandbox> {
-    check_sensitive(ctx, req)?;
+    let extra = req.host_mounts.iter().map(|m| &m.0);
+    check_sensitive(ctx, req.workspaces.iter().map(|w| &w.path).chain(extra))?;
     resolve_clone(req, opts)?;
     provision::check_free(ctx, &req.name)?;
     provision::check_ports_free(ctx, req.ports.iter().copied())?;
@@ -68,16 +69,17 @@ pub(crate) fn create_reported<R: Runner>(
     created
 }
 
-/// Refuses a workspace or `--mount` folder that overlaps smolbento's own files, as sbx does its
-/// own, read-only ones too.
-fn check_sensitive<R: Runner>(ctx: &Ctx<R>, req: &CreateRequest) -> Result<()> {
+/// Refuses to mount any of `paths` that overlaps smolbento's own files, as sbx does its own,
+/// read-only ones too.
+pub(super) fn check_sensitive<'a, R: Runner>(
+    ctx: &Ctx<R>,
+    paths: impl IntoIterator<Item = &'a std::path::PathBuf>,
+) -> Result<()> {
     if ctx.settings.bool("mounts.allowSensitiveState")? {
         return Ok(());
     }
     let p = &ctx.paths;
     let own = [&p.config, &p.data, &p.cache, &ctx.smolvm.home].map(|d| d.as_path());
-    let paths =
-        (req.workspaces.iter().map(|w| &w.path)).chain(req.host_mounts.iter().map(|m| &m.0));
     for path in paths {
         if let Some(hit) = workspace::overlap(path, &own) {
             bail!(

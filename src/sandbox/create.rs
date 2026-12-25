@@ -139,6 +139,7 @@ pub fn meta(req: &CreateRequest) -> Meta {
         // Internal sandboxes (`_builder`) never have a user attached.
         bridge: !req.no_bridge && !name::is_internal(&req.name),
         service: req.host_services.is_some() && !name::is_internal(&req.name),
+        added_mounts: Vec::new(),
         host_mounts: req
             .host_mounts
             .iter()

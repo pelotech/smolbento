@@ -8,6 +8,7 @@ use anyhow::{Context, Result, bail};
 pub mod clone;
 
 use crate::smolvm::Mount;
+use crate::util::clean_path;
 
 /// Working directory of a sandbox created without a workspace (sbx's choice).
 pub const MOUNTLESS_WORKDIR: &str = "/home/agent/workspace";
@@ -49,13 +50,7 @@ impl Workspace {
         Ok(Workspace {
             path,
             // Normalised (`/opt//d/` is `/opt/d`), so equal guest paths compare equal.
-            target: target.map(|t| {
-                Path::new(t)
-                    .components()
-                    .collect::<PathBuf>()
-                    .display()
-                    .to_string()
-            }),
+            target: target.map(|t| clean_path(Path::new(t)).display().to_string()),
             read_only,
         })
     }
@@ -123,7 +118,7 @@ pub fn overlap(path: &Path, own: &[&Path]) -> Option<PathBuf> {
 }
 
 /// `path` with links resolved, as far as it exists.
-fn resolved(path: &Path) -> PathBuf {
+pub fn resolved(path: &Path) -> PathBuf {
     match (path.canonicalize(), path.parent(), path.file_name()) {
         (Ok(p), _, _) => p,
         (Err(_), Some(parent), Some(name)) => resolved(parent).join(name),
@@ -137,7 +132,8 @@ pub fn check_not_moved(path: &Path) -> Result<()> {
     match path.canonicalize() {
         Ok(now) if now != path => bail!(
             "the mounted folder {} now leads to {}; refusing to mount it\n  try: put the folder \
-             back, or remove the sandbox and create it again",
+             back, remove the mount if you added it with bento mount (bento umount), or remove \
+             the sandbox and create it again",
             path.display(),
             now.display()
         ),
