@@ -78,7 +78,7 @@ sandbox. Each extra path can take an absolute `:TARGET`, where it's mounted insi
 and `:ro` makes it read-only. In an environment file, that's `target:` on an
 `additionalWorkspaces` entry.
 
-A path inside the sandbox can only have plain ASCII characters, without `"`. So a folder such as
+A path inside the sandbox can only have plain ASCII characters, without `"` or `:`. So a folder such as
 `~/projets/été` can't be the main workspace: rename it, or add it as an extra path with a
 `:TARGET`, after another folder (`bento create claude ~/empty ~/projets/été:/data`).
 

@@ -146,7 +146,7 @@ pub fn start<R: Runner>(ctx: &mut Ctx<R>, names: &[String]) -> Result<i32> {
                 return Err(e);
             }
         }
-        provision::print_egress_warnings(ctx, n, sb.meta.egress.is_some());
+        provision::print_egress_warnings(ctx, &sb);
     }
     Ok(0)
 }

@@ -7,11 +7,14 @@ use crate::cli::Ctx;
 use crate::sandbox;
 use crate::secrets::{SecretsFile, resolve::start_env};
 use crate::smolvm::{Credential, Runner};
-use anyhow::{Context, Result, bail};
-use egress_front::{Decision, Flow, InterceptorConfig, StaticResolver, activated_listener, serve};
+use anyhow::{Context, Result, anyhow, bail};
+use egress_front::{
+    CredentialRequest, CredentialResolver, Decision, Flow, InterceptorConfig, ResolveError,
+    StaticResolver, Zeroizing, activated_listener, serve,
+};
 use std::io::Write;
 use std::os::fd::AsFd;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 /// macOS's per-process cap (`OPEN_MAX`); setrlimit refuses a soft limit above it.
@@ -89,24 +92,6 @@ pub fn run<R: Runner>(ctx: &Ctx<R>, name: &str) -> Result<()> {
     let ca = load_ca(&ctx.paths, name)?;
     let token = decode_token(&token(&ctx.paths, name)?)?;
     let secrets = SecretsFile::load(&ctx.paths)?;
-    // The unit's stderr is its log. Resolution failures warn from `start_env`; names only, never values.
-    let (pairs, missing) = start_env(&secrets, &sb.meta, ctx.store.as_ref(), false);
-    for var in missing {
-        eprintln!("egress: no value for {var}; requests using it will fail");
-    }
-    // For the start that started this process to tell the user (`provision::egress_warnings`).
-    let unresolved = crate::secrets::resolve::unresolved(&secrets, &sb.meta, &pairs);
-    let text: String = unresolved.iter().map(|n| format!("{n}\n")).collect();
-    let file = super::unresolved_file(&ctx.paths, name);
-    // Only a report: the process serves without it.
-    if let Err(e) = crate::config::write_atomic(
-        &file,
-        text.as_bytes(),
-        None,
-        crate::config::Symlink::Replace,
-    ) {
-        eprintln!("egress: writing {}: {e:#}", file.display());
-    }
     let registries = super::registries::bindings(&secrets, name, ctx.store.as_ref());
     for line in &registries.skipped {
         eprintln!("egress: {line}");
@@ -165,12 +150,58 @@ pub fn run<R: Runner>(ctx: &Ctx<R>, name: &str) -> Result<()> {
         }
         decision
     });
-    let resolver = registries
-        .values
-        .into_iter()
-        .fold(resolver(pairs), |r, (name, value)| r.with(name, value));
-    serve(listener, token, config, Arc::new(resolver), decide)
+    let values = Arc::new(OnceLock::new());
+    let resolver = Arc::new(Late(values.clone()));
+    // Serves while the secrets are read: a slow one holds up only the requests that use a secret.
+    let server = std::thread::spawn(move || serve(listener, token, config, resolver, decide));
+    let pairs = read_secrets(ctx, name, &secrets, &sb.meta);
+    let _ = values.set(
+        registries
+            .values
+            .into_iter()
+            .fold(resolver_of(pairs), |r, (name, value)| r.with(name, value)),
+    );
+    server
+        .join()
+        .map_err(|_| anyhow!("the egress interceptor panicked"))?
         .context("egress interceptor failed to start")
+}
+
+/// The sandbox's secrets by env var, read now. Reports those without a value in the log (the
+/// unit's stderr) and in `unresolved_file`: names only, never values.
+fn read_secrets<R: Runner>(
+    ctx: &Ctx<R>,
+    name: &str,
+    secrets: &SecretsFile,
+    meta: &sandbox::Meta,
+) -> Vec<(String, String)> {
+    let (pairs, missing) = start_env(secrets, meta, ctx.store.as_ref(), false);
+    for var in missing {
+        eprintln!("egress: no value for {var}; requests using it will fail");
+    }
+    // For the start that started this process to tell the user (`provision::egress_warnings`).
+    let unresolved = crate::secrets::resolve::unresolved(secrets, meta, &pairs);
+    let text: String = unresolved.iter().map(|n| format!("{n}\n")).collect();
+    let file = super::unresolved_file(&ctx.paths, name);
+    // Only a report: the process serves without it.
+    if let Err(e) = crate::config::write_atomic(
+        &file,
+        text.as_bytes(),
+        None,
+        crate::config::Symlink::Replace,
+    ) {
+        eprintln!("egress: writing {}: {e:#}", file.display());
+    }
+    pairs
+}
+
+/// The values once they're read; a request that needs one waits until then.
+struct Late(Arc<OnceLock<StaticResolver>>);
+
+impl CredentialResolver for Late {
+    fn resolve(&self, request: &CredentialRequest) -> Result<Zeroizing<String>, ResolveError> {
+        self.0.wait().resolve(request)
+    }
 }
 
 /// The log line for a denied flow. The name is the guest's, so it's capped at a DNS name's length
@@ -188,7 +219,7 @@ fn shown(f: &Flow) -> String {
 }
 
 /// Values keyed by binding name; a variable with no value stays absent, so its requests fail.
-fn resolver(pairs: Vec<(String, String)>) -> StaticResolver {
+fn resolver_of(pairs: Vec<(String, String)>) -> StaticResolver {
     pairs
         .into_iter()
         .fold(StaticResolver::new(), |r, (var, value)| {
@@ -234,10 +265,9 @@ mod tests {
         assert_eq!(wanted_soft(4096, 4096), None);
         assert_eq!(wanted_soft(20000, u64::MAX), None);
     }
-    use egress_front::CredentialResolver;
 
-    fn ask(r: &StaticResolver, binding: &str) -> bool {
-        let req = egress_front::CredentialRequest {
+    fn ask(r: &dyn CredentialResolver, binding: &str) -> bool {
+        let req = CredentialRequest {
             machine: "m".into(),
             binding: binding.into(),
             host: "h".into(),
@@ -250,9 +280,20 @@ mod tests {
 
     #[test]
     fn bindings_resolve_by_their_variable() {
-        let r = resolver(vec![("GH_TOKEN".into(), "v".into())]);
+        let r = resolver_of(vec![("GH_TOKEN".into(), "v".into())]);
         assert!(ask(&r, "gh_token"));
         assert!(!ask(&r, "other_token"));
+    }
+
+    #[test]
+    fn a_request_waits_for_the_secrets_to_be_read() {
+        let values = Arc::new(OnceLock::new());
+        let late = Late(values.clone());
+        let asked = std::thread::spawn(move || ask(&late, "gh_token"));
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(!asked.is_finished());
+        let _ = values.set(resolver_of(vec![("GH_TOKEN".into(), "v".into())]));
+        assert!(asked.join().unwrap());
     }
 
     #[test]

@@ -92,6 +92,13 @@ pub fn resolve(entry: &SecretEntry, store: &dyn SecretStore) -> Result<String> {
     if value.is_empty() {
         bail!("the {} secret resolved to an empty value", entry.service);
     }
+    // Values are sent in request headers, which hold one line. Never quotes the value.
+    if value.contains(['\n', '\r']) {
+        bail!(
+            "the {} secret has more than one line, and only one fits in a request",
+            entry.service
+        );
+    }
     Ok(value)
 }
 
@@ -491,6 +498,17 @@ mod tests {
             )
             .is_err(),
             "empty value"
+        );
+        let two = resolve(
+            &e(Source::Command {
+                command: "echo tok-a; echo tok-b".into(),
+            }),
+            &store,
+        );
+        let err = two.unwrap_err().to_string();
+        assert!(
+            err.contains("more than one line") && !err.contains("tok-"),
+            "{err}"
         );
         assert!(
             resolve(

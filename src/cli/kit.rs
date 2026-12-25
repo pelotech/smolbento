@@ -517,6 +517,9 @@ fn add<R: Runner>(
     yes: bool,
 ) -> Result<i32> {
     let values = args.values()?;
+    sandbox::get(&ctx.vm, name)?;
+    // One add at a time: each writes the whole list of kits, from the one it read.
+    let _lock = crate::config::lock(&ctx.paths.cache.join("kit-adds").join(name))?;
     let mut sb = sandbox::get(&ctx.vm, name)?;
     let mut kit = load::load_with(ctx, reference, false)?;
     if kit.kind != Kind::Mixin {
