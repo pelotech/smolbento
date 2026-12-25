@@ -76,7 +76,7 @@ pub struct SecretSetArgs {
     /// Overwrite an existing secret without confirmation
     #[arg(short = 'f', long)]
     pub force: bool,
-    /// Use your ChatGPT subscription (openai only), through the Codex installed on this machine
+    /// Use your ChatGPT subscription (openai) or Google (antigravity) one, through codex or agy on this machine
     #[arg(long)]
     pub oauth: bool,
     /// Store a pull credential for this container registry (host only, unless --sandbox or --all-sandboxes)

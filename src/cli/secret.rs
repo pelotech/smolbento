@@ -44,7 +44,7 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, cmd: SecretCmd) -> Result<i32> {
                 .context("specify a service, e.g. `bento secret set anthropic`")?;
             if a.oauth {
                 check_oauth(&service, &a.source)?;
-                login::sign_in(ctx.can_prompt())?;
+                login::sign_in(&service, ctx.can_prompt())?;
                 a.source.login = true;
             }
             if service.starts_with("mcp:") {
@@ -194,13 +194,13 @@ fn custom_hosts(raw: &[String]) -> Result<Vec<String>> {
 /// Before anyone signs in.
 fn check_oauth(service: &str, src: &SecretSource) -> Result<()> {
     match service {
-        "openai" => {}
+        "openai" | "antigravity" => {}
         "anthropic" | "claude" => bail!(super::Unsupported(
-            "--oauth is for openai only; for a Claude subscription, run `claude setup-token` and \
+            "--oauth is for openai and antigravity only; for a Claude subscription, run `claude setup-token` and \
              give its token to `bento secret set claude`"
                 .into()
         )),
-        _ => bail!(super::Unsupported("--oauth is for openai only".into())),
+        _ => bail!(super::Unsupported("--oauth is for openai and antigravity only".into())),
     }
     let value = src.token.is_some() || src.value_stdin;
     if value || src.reference.is_some() || src.command.is_some() || src.refresh.is_some() {
@@ -486,6 +486,14 @@ fn explain_impact<R: Runner>(
         return Ok(());
     };
     let svc = file.service(service);
+    if service == "antigravity" {
+        writeln!(
+            &ctx.out,
+            "New sandboxes use it with a kit: bento create docker.io/sbx/antigravity:latest \
+             --kit antigravity-login"
+        )?;
+        return Ok(());
+    }
     // The sandboxes that use this entry: a sandbox's own secret wins over its original's (for a
     // fork), which wins over the global one. Internal ones (`_builder`) never get a secret.
     let own = scope_for(scope);

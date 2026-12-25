@@ -1,5 +1,8 @@
-//! `secret set openai --oauth`: a ChatGPT login held by the Codex installed on the host. Codex
-//! signs in, renews the login and keeps it; bento only asks it for the current access token.
+//! `secret set SERVICE --oauth`: a subscription login held by the agent installed on the host. That
+//! agent signs in, renews the login and keeps it; bento only takes the current access token.
+//! Here `openai`, Codex's ChatGPT login.
+
+mod antigravity;
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -9,8 +12,8 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 
-/// How long a token is used before Codex is asked again: it renews one only in the token's last 5
-/// minutes, so a longer time could leave a sandbox with an expired one.
+/// How long a token is used before the agent is asked again: Codex and agy renew one only in the
+/// token's last 5 minutes, so a longer time could leave a sandbox with an expired one.
 pub const REFRESH: Duration = Duration::from_secs(4 * 60);
 
 const LIMIT: Duration = Duration::from_secs(30);
@@ -21,8 +24,25 @@ const ASK: &str = r#"{"id":1,"method":"initialize","params":{"clientInfo":{"name
 {"id":2,"method":"getAuthStatus","params":{"includeToken":true}}
 "#;
 
-/// Signs in with `codex login` unless Codex is signed in already, then checks it gives a token.
-pub fn sign_in(can_prompt: bool) -> Result<()> {
+/// Signs in on the host unless `service`'s agent is signed in already, then checks for a token.
+pub fn sign_in(service: &str, can_prompt: bool) -> Result<()> {
+    match service {
+        "antigravity" => antigravity::sign_in(can_prompt)?,
+        _ => codex_sign_in(can_prompt)?,
+    }
+    token(service).map(drop)
+}
+
+/// The login's access token, renewed first when it's about to expire.
+pub fn token(service: &str) -> Result<String> {
+    match service {
+        "openai" => codex_token(),
+        "antigravity" => antigravity::token(),
+        _ => bail!("{service} has no subscription login"),
+    }
+}
+
+fn codex_sign_in(can_prompt: bool) -> Result<()> {
     let codex = Path::new("codex");
     let status = Command::new(codex)
         .args(["login", "status"])
@@ -37,11 +57,10 @@ pub fn sign_in(can_prompt: bool) -> Result<()> {
             bail!("`codex login` failed");
         }
     }
-    token().map(drop)
+    Ok(())
 }
 
-/// The login's access token, which Codex renews first when it's about to expire.
-pub fn token() -> Result<String> {
+fn codex_token() -> Result<String> {
     let home = match std::env::var_os("CODEX_HOME").filter(|h| !h.is_empty()) {
         Some(home) => PathBuf::from(home),
         None => std::env::home_dir()
