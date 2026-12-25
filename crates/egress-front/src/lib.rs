@@ -3,9 +3,10 @@
 pub use http::HeaderMap;
 pub use smolvm_credentials::{
     CredentialPolicy, CredentialRequest, CredentialResolver, InterceptorConfig, MachineCa,
-    RequestFilter, RequestInfo, StaticResolver, generate_placeholders,
+    RequestFilter, RequestInfo, ResolveError, StaticResolver, generate_placeholders,
 };
 pub use smolvm_protocol::credentials::host_matches;
+pub use zeroize::Zeroizing;
 
 mod ca;
 mod listener;

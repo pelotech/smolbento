@@ -78,6 +78,10 @@ fn relay_with_timeout(
     handshake: Duration,
 ) -> std::io::Result<()> {
     guest.set_read_timeout(Some(handshake))?;
+    // Closed without a byte: a connection made only to start the service.
+    if guest.peek(&mut [0])? == 0 {
+        return Ok(());
+    }
     let dest = front.read_preamble(&mut guest)?;
     let flow = |(name, kind)| Flow {
         name,
@@ -289,6 +293,16 @@ mod tests {
         );
         assert!(r.is_err());
         assert!(start.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_connection_closed_without_a_byte_is_no_error() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let (front, inner) = (endpoint(&l, 1), endpoint(&l, 2));
+        let (decide, _) = recording(|_| true);
+        let (client, server_side) = pair();
+        drop(client);
+        relay(server_side, &front, &inner, &decide).unwrap();
     }
 
     #[test]

@@ -190,8 +190,10 @@ When things take effect:
 Every new sandbox with a network gets hosted egress unless `network.egress=smolvm` is set before
 create. bento runs one socket-activated `bento _serve egress` process per sandbox (a launchd job on
 macOS, a `systemd --user` socket and service on Linux; see [Host services](usage.md#host-services)), and every byte the sandbox sends over TCP
-goes through it. It enforces the network rules and swaps the sandbox's secrets. It resolves secrets
-when it starts, and the guest sees placeholders as usual.
+goes through it. It enforces the network rules and swaps the sandbox's secrets. It reads the
+secrets when it starts, and the guest sees placeholders as usual. Until they're read, only requests
+that use a secret wait. `create` and `start` wait up to 5 seconds for `--ref` and `--command`
+secrets, and warn about each one that can't be read. A value must be a single line.
 
 The egress process doesn't get your shell's environment: only bento's own `SMOLBENTO_*` variables
 and a few of your session's (`HOME`, `PATH`, `DISPLAY`, `WAYLAND_DISPLAY`, `SSH_CONNECTION`, and

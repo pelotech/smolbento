@@ -173,15 +173,18 @@ pub fn drop_unsafe_bridge(
 }
 
 /// Refuses a guest path smolvm can't start a machine with: it passes them on the kernel's command
-/// line, which takes only printable ASCII, and a `"` ends a value there.
+/// line, which takes only printable ASCII, and a `"` ends a value there. A `:` ends the path in `-v`.
 pub fn check_guest_paths(spec: &CreateSpec) -> Result<()> {
-    let bad = |g: &&str| !g.bytes().all(|b| matches!(b, b' '..=b'~') && b != b'"');
+    let bad = |g: &&str| {
+        !g.bytes()
+            .all(|b| matches!(b, b' '..=b'~') && !b"\":".contains(&b))
+    };
     let Some(guest) = spec.mounts.iter().map(|m| m.guest.as_str()).find(bad) else {
         return Ok(());
     };
     bail!(
         "smolvm can't use the path {guest} inside a sandbox: only plain ASCII characters without \
-         '\"' work there\n  try: rename the folder, or give it another path in the sandbox as an \
+         '\"' or ':' work there\n  try: rename the folder, or give it another path in the sandbox as an \
          extra workspace: bento create AGENT OTHER_FOLDER FOLDER:/data"
     )
 }

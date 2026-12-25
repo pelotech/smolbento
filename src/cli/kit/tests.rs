@@ -1801,3 +1801,21 @@ fn kit_inspect_flags_request_rules_under_smolvm() {
     let l = np2_support(&mut t);
     assert!(l.ends_with("not supported"), "{l}");
 }
+
+/// Each add writes the whole list of kits, so a second one waits for the first.
+#[test]
+fn adds_to_one_sandbox_take_turns() {
+    let mut t = kit_env();
+    dev_sandbox(&t, &base());
+    v3_kit(&t, "net", NET_KIT, &[]);
+    let lock = crate::config::lock(&t.ctx.paths.cache.join("kit-adds").join("dev")).unwrap();
+    let held = std::time::Duration::from_millis(200);
+    let begun = std::time::Instant::now();
+    let first = std::thread::spawn(move || {
+        std::thread::sleep(held);
+        drop(lock);
+    });
+    t.sbt(&["kit", "add", "dev", "./net", "--yes"]).unwrap();
+    assert!(begun.elapsed() >= held);
+    first.join().unwrap();
+}

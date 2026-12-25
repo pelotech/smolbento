@@ -19,13 +19,16 @@ pub struct Mount {
 }
 
 impl Mount {
-    /// `HOST:GUEST[:ro]`, as smolvm's `-v` takes it.
+    /// `HOST:GUEST[:ro|:rw]`, as smolvm's `-v` takes it.
     pub fn arg(&self) -> String {
         match &self.host {
             Some(host) => {
                 let mut arg = format!("{}:{}", host.display(), self.guest);
                 if self.read_only {
                     arg.push_str(":ro");
+                } else if self.guest.contains('=') {
+                    // Else smolvm reads the guest path as its `uid=N` option.
+                    arg.push_str(":rw");
                 }
                 arg
             }
@@ -597,6 +600,18 @@ mod tests {
     use super::*;
     use crate::smolvm::fake::FakeRunner;
     use crate::smolvm::{AllowList, MachineState};
+
+    #[test]
+    fn a_guest_path_with_an_equals_sign_gets_an_explicit_mode() {
+        let mount = |guest: &str, read_only| Mount {
+            host: Some("/w".into()),
+            guest: guest.into(),
+            read_only,
+        };
+        assert_eq!(mount("/a=b", false).arg(), "/w:/a=b:rw");
+        assert_eq!(mount("/a=b", true).arg(), "/w:/a=b:ro");
+        assert_eq!(mount("/a", false).arg(), "/w:/a");
+    }
 
     #[test]
     fn start_is_branchable_only_when_asked() {

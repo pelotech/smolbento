@@ -1729,11 +1729,12 @@ fn egress_warnings_name_each_secret_the_egress_process_reported() {
     std::fs::write(&file, "github\n").unwrap();
     assert_eq!(
         egress_warnings(&t.ctx, "s"),
-        [
-            "the github secret resolved to nothing in s's egress process, which doesn't get your \
-          shell's environment; requests using it will fail. Use a source that doesn't need it, \
-          or create the sandbox with network.egress=smolvm"
-        ]
+        [format!(
+            "s's egress process couldn't read the github secret; requests using it will \
+                 fail. {} says why. The process doesn't get your shell's environment: use a \
+                 source that doesn't need it, or create the sandbox with network.egress=smolvm",
+            file.with_file_name("egress.log").display()
+        )]
     );
 }
 

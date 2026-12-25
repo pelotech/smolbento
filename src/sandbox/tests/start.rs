@@ -277,7 +277,12 @@ fn a_create_is_marked_unfinished_until_its_last_step() {
 
 #[test]
 fn a_guest_path_smolvm_cant_use_is_refused_before_the_machine_is_made() {
-    for (path, ok) in [("/w/a b'$", true), ("/w/\u{e9}", false), ("/w/a\"b", false)] {
+    for (path, ok) in [
+        ("/w/a b'$", true),
+        ("/w/\u{e9}", false),
+        ("/w/a\"b", false),
+        ("/w/a:b", false),
+    ] {
         let vm = created_vm();
         let req = CreateRequest {
             workspaces: vec![crate::workspace::Workspace {

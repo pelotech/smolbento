@@ -12,6 +12,7 @@ use services::{plan_services, sync_services};
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 
@@ -174,7 +175,7 @@ pub(crate) fn start_if_stopped<R: Runner>(
     }
     before_start(ctx, sb);
     sandbox::ensure_running(&ctx.vm, sb, plan)?;
-    print_egress_warnings(ctx, sb.name(), sb.meta.egress.is_some());
+    print_egress_warnings(ctx, sb);
     Ok(())
 }
 
@@ -252,13 +253,15 @@ pub(crate) fn before_start<R: Runner>(ctx: &Ctx<R>, sb: &Sandbox) {
 }
 
 /// Prints `egress_warnings` and `registry_warning`, as every start does after the sandbox is up.
-pub(crate) fn print_egress_warnings<R: Runner>(ctx: &Ctx<R>, sandbox: &str, hosted: bool) {
-    for w in egress_warnings(ctx, sandbox) {
+pub(crate) fn print_egress_warnings<R: Runner>(ctx: &Ctx<R>, sb: &Sandbox) {
+    let secrets = SecretsFile::load(&ctx.paths).unwrap_or_default();
+    if let Some(w) = wait_for_secrets(ctx, sb, &secrets) {
         crate::warning!("{w}");
     }
-    if let Ok(secrets) = SecretsFile::load(&ctx.paths)
-        && let Some(w) = registry_warning(&secrets, sandbox, hosted)
-    {
+    for w in egress_warnings(ctx, sb.name()) {
+        crate::warning!("{w}");
+    }
+    if let Some(w) = registry_warning(&secrets, sb.name(), sb.meta.egress.is_some()) {
         crate::warning!("{w}");
     }
 }
@@ -281,18 +284,50 @@ fn registry_warning(secrets: &SecretsFile, sandbox: &str, hosted: bool) -> Optio
     })
 }
 
-/// What the egress process of `sandbox` reported it couldn't resolve, as warnings. Read without
-/// waiting: nothing when it hasn't started or got that far yet.
+/// Starts `sb`'s egress process if it isn't running and gives it a moment to read the ref and
+/// command secrets, so `egress_warnings` has its report. A warning when they take longer.
+fn wait_for_secrets<R: Runner>(
+    ctx: &Ctx<R>,
+    sb: &Sandbox,
+    secrets: &SecretsFile,
+) -> Option<String> {
+    let port = sb.meta.egress.as_ref()?.port;
+    let names = crate::secrets::resolve::unresolved(secrets, &sb.meta, &[]);
+    if names.is_empty() {
+        return None;
+    }
+    let file = crate::egress::unresolved_file(&ctx.paths, sb.name());
+    // Its socket starts it on the first connection.
+    let up = std::net::TcpStream::connect(("127.0.0.1", port)).is_ok();
+    let end = Instant::now() + SECRETS_WAIT;
+    while up && !file.exists() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    (up && !file.exists()).then(|| {
+        format!(
+            "{}'s secrets are still being read ({}); requests using a secret wait until they are",
+            sb.name(),
+            names.join(", ")
+        )
+    })
+}
+
+/// How long a start waits for the egress process to read its secrets.
+const SECRETS_WAIT: Duration = Duration::from_secs(if cfg!(test) { 0 } else { 5 });
+
+/// What the egress process of `sandbox` reported it couldn't resolve, as warnings.
 fn egress_warnings<R: Runner>(ctx: &Ctx<R>, sandbox: &str) -> Vec<String> {
     let file = crate::egress::unresolved_file(&ctx.paths, sandbox);
+    let log = ctx.paths.egress(sandbox).join("egress.log");
     let text = std::fs::read_to_string(file).unwrap_or_default();
     text.lines()
         .filter(|l| !l.is_empty())
         .map(|name| {
             format!(
-                "the {name} secret resolved to nothing in {sandbox}'s egress process, which \
-                 doesn't get your shell's environment; requests using it will fail. Use a source \
-                 that doesn't need it, or create the sandbox with network.egress=smolvm"
+                "{sandbox}'s egress process couldn't read the {name} secret; requests using it \
+                 will fail. {} says why. The process doesn't get your shell's environment: use a \
+                 source that doesn't need it, or create the sandbox with network.egress=smolvm",
+                log.display()
             )
         })
         .collect()
@@ -1067,8 +1102,8 @@ pub fn create_with<R: Runner>(
             let _ = clone::remove_remote(repo, &req.name);
         }
     }
-    if result.is_ok() {
-        print_egress_warnings(ctx, &req.name, req.egress.is_some());
+    if let Ok(sb) = &result {
+        print_egress_warnings(ctx, sb);
     }
     result
 }
