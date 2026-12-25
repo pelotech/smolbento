@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.47.10](https://github.com/pelotech/smolbento/compare/v0.47.9...v0.47.10) (2026-12-25)
+
+
+### Bug Fixes
+
+* refuse mounts that expose host files, and rm of a running sandbox ([#406](https://github.com/pelotech/smolbento/issues/406)) ([ac0d5fb](https://github.com/pelotech/smolbento/commit/ac0d5fb0cd6c85950b7fbf6cc5b0df8164630cca))
+* send custom secrets only in the usual auth headers by default ([#407](https://github.com/pelotech/smolbento/issues/407)) ([cad3f44](https://github.com/pelotech/smolbento/commit/cad3f446920291b8875b990afc31c946c34c32c4))
+
+
+### Refactors
+
+* use library code for hex, URL decoding and networks ([#404](https://github.com/pelotech/smolbento/issues/404)) ([c8f165d](https://github.com/pelotech/smolbento/commit/c8f165d57694d837ea587e0e12629350853bb333))
+
 ## [0.47.9](https://github.com/pelotech/smolbento/compare/v0.47.8...v0.47.9) (2026-12-25)
 
 
