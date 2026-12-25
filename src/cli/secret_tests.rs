@@ -1743,7 +1743,9 @@ fn a_new_service_is_bound_to_a_running_hosted_sandbox_live() {
     // The allow list reaches the new host, and the guest gets its placeholder.
     let updates = t.calls_of("machine update -n sbx-h1");
     assert!(
-        updates.iter().any(|l| l.contains("--allow-host x.example")),
+        updates
+            .iter()
+            .any(|l| l.contains("--allow-host-pattern x.example")),
         "{updates:#?}"
     );
     let label = |k: &str| {

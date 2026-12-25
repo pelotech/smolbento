@@ -178,7 +178,7 @@ fn custom_headers(raw: &[String]) -> Result<Vec<String>> {
 }
 
 /// `--host`s of `secret set-custom`, trimmed, lowercased and deduped. smolvm takes them as
-/// `--credential NAME=ENV@HOST,…` and `--allow-host`, so each must be a plain DNS host name.
+/// `--credential NAME=ENV@HOST,…` and `--allow-host-pattern`, so each must be a plain DNS host name.
 fn custom_hosts(raw: &[String]) -> Result<Vec<String>> {
     let mut hosts: Vec<String> = Vec::new();
     for r in raw {
@@ -190,16 +190,14 @@ fn custom_hosts(raw: &[String]) -> Result<Vec<String>> {
     Ok(hosts)
 }
 
-/// smolvm resolves credential hosts when it creates a sandbox, so one that doesn't resolve fails
-/// that create. Only a warning here: the user may be offline.
+/// Only a warning: the user may be offline, or the host behind a VPN.
 fn warn_unresolved(hosts: &[String]) {
     use std::net::ToSocketAddrs;
     // `*.x` names no single host to look up.
     for host in hosts.iter().filter(|h| !h.starts_with("*.")) {
         if (host.as_str(), 443).to_socket_addrs().is_err() {
             crate::warning!(
-                "{host} doesn't resolve right now; sandboxes created with this secret \
-                 will fail to start until it does"
+                "{host} doesn't resolve right now; sandboxes can't reach it until it does"
             );
         }
     }

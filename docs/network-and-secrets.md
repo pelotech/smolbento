@@ -158,8 +158,8 @@ bento secret rm github
   `-t` values go to your OS keychain ([Configuration](configuration.md#secret-values)).
 - `set-custom` takes bare host names (no scheme, port, path or IP; repeat `--host`), or
   `*.example.com` for every subdomain. `*.com` is refused, as smolvm refuses it; `*.co.uk` is
-  accepted, since smolvm has no public suffix list. It warns about a name that doesn't resolve, and
-  the create fails while one doesn't resolve. Removing a custom service's last secret removes the
+  accepted, since smolvm has no public suffix list. It warns about a name that doesn't resolve:
+  sandboxes can't reach it until it does. Removing a custom service's last secret removes the
   service too.
 - `set-custom --header X-Api-Key` (repeatable) swaps its placeholder only in those request
   headers; in any other one a hosted sandbox's egress process refuses the request (403). Set again

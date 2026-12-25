@@ -118,7 +118,6 @@ pub(super) fn restricted(hosts: &[&str]) -> NetworkSpec {
     NetworkSpec::Restricted(crate::smolvm::AllowList::new(
         hosts.iter().map(|h| h.to_string()),
         vec![],
-        vec![],
     ))
 }
 

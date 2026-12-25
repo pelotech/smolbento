@@ -15,7 +15,7 @@ use crate::policy::rules::{SmolvmHost, check_host};
 use services::Service;
 
 /// Validates and normalizes one credential host (bare DNS name or `*.domain` below the TLD).
-/// smolvm takes them as `--credential NAME=ENV@HOST,…` and `--allow-host`, so schemes, ports,
+/// smolvm takes them as `--credential NAME=ENV@HOST,…` and `--allow-host-pattern`, so schemes, ports,
 /// commas, IPs and arbitrary globs are refused.
 pub fn check_credential_host(raw: &str) -> Result<String> {
     let host = raw.trim().to_ascii_lowercase();

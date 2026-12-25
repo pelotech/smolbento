@@ -20,7 +20,6 @@ pub enum NetworkSpec {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AllowList {
-    hosts: Vec<String>,
     patterns: Vec<String>,
     cidrs: Vec<String>,
 }
@@ -36,19 +35,13 @@ fn sorted(items: impl IntoIterator<Item = String>) -> Vec<String> {
 impl AllowList {
     /// Sorted and de-duplicated, with loopback always included.
     pub fn new(
-        hosts: impl IntoIterator<Item = String>,
         patterns: impl IntoIterator<Item = String>,
         cidrs: impl IntoIterator<Item = String>,
     ) -> AllowList {
         AllowList {
-            hosts: sorted(hosts),
             patterns: sorted(patterns),
             cidrs: sorted(cidrs.into_iter().chain(LOOPBACK.map(String::from))),
         }
-    }
-
-    pub fn hosts(&self) -> &[String] {
-        &self.hosts
     }
 
     pub fn patterns(&self) -> &[String] {
@@ -62,7 +55,6 @@ impl AllowList {
     fn flags(&self) -> Vec<String> {
         let mut a = Vec::new();
         for (flag, items) in [
-            ("--allow-host", &self.hosts),
             ("--allow-host-pattern", &self.patterns),
             ("--allow-cidr", &self.cidrs),
         ] {
@@ -125,14 +117,10 @@ mod tests {
 
     #[test]
     fn allow_list_sorts_dedupes_and_keeps_loopback() {
-        let l = AllowList::new(
-            s(&["b.com", "a.com", "a.com"]),
-            s(&["*.x.com"]),
-            s(&["10.0.0.0/8"]),
-        );
-        assert_eq!(l.hosts(), s(&["a.com", "b.com"]));
+        let l = AllowList::new(s(&["b.com", "a.com", "a.com"]), s(&["10.0.0.0/8"]));
+        assert_eq!(l.patterns(), s(&["a.com", "b.com"]));
         assert_eq!(l.cidrs(), s(&["10.0.0.0/8", "127.0.0.0/8", "::1/128"]));
-        let empty = AllowList::new(vec![], vec![], vec![]);
+        let empty = AllowList::new(vec![], vec![]);
         assert_eq!(empty.cidrs(), s(&["127.0.0.0/8", "::1/128"]));
     }
 
@@ -144,22 +132,22 @@ mod tests {
         );
         let update = |n: &NetworkSpec| n.update_args().join(" ");
         assert_eq!(update(&NetworkSpec::Open), "--net --reset-allow-list");
-        let r = NetworkSpec::Restricted(AllowList::new(s(&["a.com"]), s(&["*.x.com"]), vec![]));
+        let r = NetworkSpec::Restricted(AllowList::new(s(&["a.com", "*.x.com"]), vec![]));
         assert_eq!(
             r.create_args().join(" "),
-            "--net-backend virtio-net --allow-host a.com --allow-host-pattern *.x.com \
+            "--net-backend virtio-net --allow-host-pattern *.x.com --allow-host-pattern a.com \
              --allow-cidr 127.0.0.0/8 --allow-cidr ::1/128"
         );
         assert_eq!(
             update(&r),
-            "--reset-allow-list --allow-host a.com --allow-host-pattern *.x.com \
+            "--reset-allow-list --allow-host-pattern *.x.com --allow-host-pattern a.com \
              --allow-cidr 127.0.0.0/8 --allow-cidr ::1/128"
         );
     }
 
     #[test]
     fn a_list_without_hosts_is_sent_as_its_cidrs() {
-        let r = NetworkSpec::Restricted(AllowList::new(vec![], vec![], s(&["10.0.0.0/8"])));
+        let r = NetworkSpec::Restricted(AllowList::new(vec![], s(&["10.0.0.0/8"])));
         assert_eq!(
             r.update_args().join(" "),
             "--reset-allow-list --allow-cidr 10.0.0.0/8 --allow-cidr 127.0.0.0/8 \

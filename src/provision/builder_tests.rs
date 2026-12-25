@@ -575,7 +575,7 @@ fn the_builder_binds_stored_registry_logins_and_starts_with_a_fresh_token() {
         ),
         "{create}"
     );
-    assert!(create.contains("--allow-host dhi.io"), "{create}");
+    assert!(create.contains("--allow-host-pattern dhi.io"), "{create}");
     assert!(create.contains("--label sbx.registries=dhi.io"), "{create}");
     // The create's own first start, then a fresh start that carries the token.
     let starts: Vec<usize> = (0..lines.len())

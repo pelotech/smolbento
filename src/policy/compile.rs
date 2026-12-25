@@ -155,33 +155,34 @@ fn network_for(
             Allow::Everything => {}
         }
     }
-    // Exact credential hosts are `--allow-host`: they must resolve for the secret to work. A
-    // `*.x` one can't be resolved, so it's the pattern smolvm wants for it.
-    let (wild, hosts): (Vec<String>, Vec<String>) = credential_hosts
-        .iter()
-        .cloned()
-        .partition(|h| h.starts_with("*."));
-    patterns.extend(wild);
+    // An exact credential host opens its subdomains too. Not `--allow-host`, which does the same:
+    // smolvm looks that name up at create, so one that's unreachable then (a VPN's) would fail it.
+    for host in credential_hosts {
+        if !host.starts_with("*.") {
+            patterns.insert(format!("*.{host}"));
+        }
+        patterns.insert(host.clone());
+    }
     // smolvm answers every DNS lookup until the list names a host, and a lookup can carry data out.
     // An address rule keeps DNS open: it also admits names that resolve to it.
-    if hosts.is_empty() && patterns.is_empty() && cidrs.is_empty() {
+    if patterns.is_empty() && cidrs.is_empty() {
         patterns.insert(NO_HOST.into());
     }
     if host_access && user_host_services(policy, sandbox) {
         cidrs.insert(format!("{HOST_GATEWAY}/32"));
     }
-    NetworkSpec::Restricted(AllowList::new(hosts, patterns, cidrs))
+    NetworkSpec::Restricted(AllowList::new(patterns, cidrs))
 }
 
-/// Whether a bound credential host admits `host`: an exact one (`--allow-host`) the host and its
+/// Whether a bound credential host admits `host`: an exact one the host and its
 /// subdomains, a `*.x` one (a pattern) only the subdomains of x.
 fn credential_admits(cred: &str, host: &str) -> bool {
     SmolvmHost::parse(&cred.to_ascii_lowercase()).covers(host)
 }
 
 /// Whether `deny` names a host a bound credential host keeps reachable, so it can't be honoured.
-/// For `*.x`, any deny that matches some host under x does. An exact one is `--allow-host`, which
-/// smolvm widens to its subdomains: a deny matching the host or any host under it does (a deny
+/// For `*.x`, any deny that matches some host under x does. An exact one opens its subdomains
+/// too: a deny matching the host or any host under it does (a deny
 /// of a parent domain alone doesn't reach it). A deny with a port is never applied (see
 /// `denied`), so it reaches nothing.
 pub fn deny_reaches_credential_host(deny: &Resource, cred: &str) -> bool {
@@ -331,19 +332,13 @@ fn admits(spec: &NetworkSpec, host: &str, mode: Mode) -> Option<String> {
         );
     };
     let entry = list
-        .hosts()
+        .patterns()
         .iter()
-        .find(|h| host == h.as_str() || is_under(host, h))
-        .cloned()
-        .or_else(|| {
-            list.patterns()
-                .iter()
-                .find(|p| match p.strip_prefix("*.") {
-                    Some(d) => is_under(host, d),
-                    None => host == p.as_str(),
-                })
-                .cloned()
+        .find(|p| match p.strip_prefix("*.") {
+            Some(d) => is_under(host, d),
+            None => host == p.as_str(),
         })
+        .cloned()
         .or_else(|| {
             list.cidrs()
                 .iter()
