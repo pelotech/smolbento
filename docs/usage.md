@@ -147,7 +147,9 @@ set github`. A remote the agent changed is reset to your URL. The agent can stil
 - `run` fetches `sandbox-<name>` on exit and prints git's summary. Turn it off with `bento settings
   set clone.fetch-on-exit false`. A failed fetch only warns, and `--rm` then keeps the sandbox, as it
   has the only copy of the commits. The automatic fetch checks objects (`fetch.fsckObjects`) and
-  doesn't recurse into submodules.
+  doesn't recurse into submodules. When the agent left no branch checked out (a detached `HEAD`, or
+  a rebase that stopped), its last commit comes as `sandbox-<name>/detached-head`. A `git fetch` of
+  your own brings only branches: add `HEAD` to it for that commit (`git fetch sandbox-<name> HEAD`).
 - Any fetch from a stopped clone sandbox starts it, fetches, and stops it again. That includes `git
   fetch --all`, `git remote update` and an IDE's background fetch. If a fetch overlaps a `run` exit
   and leaves the sandbox running, `bento stop <name>` stops it.

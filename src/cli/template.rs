@@ -277,6 +277,13 @@ fn save<R: Runner>(ctx: &Ctx<R>, a: &TemplateSaveArgs) -> Result<()> {
         confirm(ctx, &q, false).map_err(|_| refused())?;
         stop_sandbox(ctx, &sb)?;
     }
+    // Held to the end: a start would change the disk while it's read.
+    let Some(_lock) = crate::provision::lock_stopped(ctx, sb.name())? else {
+        bail!(
+            "another command is starting or removing {0}; stop it first with:\n  try: bento stop {0}",
+            sb.name()
+        );
+    };
     let store = Store::new(&ctx.paths);
     let p = Progress::for_ctx(ctx, false);
     let step = p.step(&format!("image in sandbox {}", sb.name()), "snapshotting");
@@ -306,6 +313,13 @@ fn save<R: Runner>(ctx: &Ctx<R>, a: &TemplateSaveArgs) -> Result<()> {
         writeln!(&ctx.out, "Exported image to {f}")?;
     }
     writeln!(&ctx.out, "Saved template {}", entry.full())?;
+    if !sb.meta.rec.env_names.is_empty() {
+        eprintln!(
+            "note: the template holds the values of {}, which anyone you give it to can read; for a \
+             secret, use `bento secret set` instead of -e",
+            sb.meta.rec.env_names.join(", ")
+        );
+    }
     Ok(())
 }
 
@@ -363,6 +377,15 @@ mod tests {
         assert_eq!(std::fs::read_to_string(store.pack(&e)).unwrap(), "packed");
         // Only the index and the pack are left: the stub and temp dir are gone.
         assert_eq!(std::fs::read_dir(&store.dir).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_sandbox_being_started_is_not_saved() {
+        let mut t = env_with_sandbox("stopped", &[]);
+        let _start = crate::config::lock(&t.ctx.paths.cache.join("starts").join("a")).unwrap();
+        let err = t.sbt_err(&["template", "save", "a", "t:1"]);
+        assert!(err.starts_with("another command is starting"), "{err}");
+        assert!(!t.made("pack"));
     }
 
     #[test]

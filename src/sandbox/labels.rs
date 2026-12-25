@@ -20,6 +20,8 @@ pub const REGISTRIES: &str = "sbx.registries";
 /// The published ports whose host port was picked (`-p PORT`, a kit's ports), as `HOST:PORT[/udp]`:
 /// a start picks new ones, as sbx does.
 pub const AUTO_PORTS: &str = "sbx.auto-ports";
+/// Names of the variables `-e` and `--env-file` set at create, never their values.
+pub const ENV_NAMES: &str = "sbx.env-names";
 pub const CLONE: &str = "sbx.clone";
 /// `--clone`'s extra repos, beyond the primary (`sbx.clone`): JSON `[{top, dir}]`.
 pub const CLONES: &str = "sbx.clones";
@@ -162,6 +164,8 @@ pub struct Recorded {
     pub registries: Vec<String>,
     /// Published ports a start picks a new host port for (`sbx.auto-ports`), as `HOST:PORT[/udp]`.
     pub auto_ports: Vec<String>,
+    /// The variables set by the user at create (`sbx.env-names`): a template keeps their values.
+    pub env_names: Vec<String>,
     /// Applied kits in dependency order (a preset agent isn't a kit), as `kit add` added to them
     /// (`sbx.kits`).
     pub kits: Vec<KitRecord>,
@@ -338,6 +342,7 @@ impl Meta {
             (CREDENTIAL_ENV, list(&self.rec.credential_env)),
             (REGISTRIES, list(&self.rec.registries)),
             (AUTO_PORTS, list(&self.rec.auto_ports)),
+            (ENV_NAMES, list(&self.rec.env_names)),
             (CLONE, self.clone_repo.clone()),
             (
                 CLONES,
@@ -439,6 +444,7 @@ impl Meta {
                 credential_env: list(labels.get(CREDENTIAL_ENV)),
                 registries: list(labels.get(REGISTRIES)),
                 auto_ports: list(labels.get(AUTO_PORTS)),
+                env_names: list(labels.get(ENV_NAMES)),
                 kits: json(labels, KITS).unwrap_or_default(),
                 command: json(labels, COMMAND),
                 user: text(USER),

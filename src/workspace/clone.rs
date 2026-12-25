@@ -343,6 +343,38 @@ pub fn fetch(repo: &Path, sandbox: &str) -> Result<()> {
     if !status.success() {
         bail!("git fetch {} failed", remote_name(sandbox));
     }
+    fetch_detached(repo, sandbox)
+}
+
+/// Fetches the commit the clone has checked out when that's on no branch (a detached HEAD, or a
+/// rebase that stopped), as `sandbox-<name>/detached-head`: a plain fetch brings only branches.
+fn fetch_detached(repo: &Path, sandbox: &str) -> Result<()> {
+    let remote = remote_name(sandbox);
+    let head = git(repo, &["ls-remote", "--symref", &remote, "HEAD"])?;
+    // On a branch the first line is `ref: refs/heads/…`; without any commit there is none.
+    let Some(commit) = head.split_whitespace().next().filter(|w| *w != "ref:") else {
+        return Ok(());
+    };
+    // Fails for a commit this repo doesn't have.
+    if git(repo, &["for-each-ref", "--count=1", "--contains", commit])
+        .is_ok_and(|refs| !refs.is_empty())
+    {
+        return Ok(());
+    }
+    let to = format!("{remote}/detached-head");
+    git(
+        repo,
+        &[
+            "-c",
+            "fetch.fsckObjects=true",
+            "fetch",
+            "--no-tags",
+            "--no-recurse-submodules",
+            &remote,
+            &format!("+HEAD:refs/remotes/{to}"),
+        ],
+    )?;
+    eprintln!("the sandbox had no branch checked out; its last commit is in {to}");
     Ok(())
 }
 
@@ -611,6 +643,28 @@ mod tests {
             "",
             "the half-added remote was left"
         );
+    }
+
+    #[test]
+    fn fetch_brings_a_commit_that_is_on_no_branch() {
+        let (_d, root) = temp_repo();
+        let d = tempfile::tempdir().unwrap();
+        let clone = d.path().join("c");
+        let (from, to) = (root.to_str().unwrap(), clone.to_str().unwrap());
+        git(&root, &["clone", "-q", from, to]);
+        git(&root, &["remote", "add", "sandbox-box", to]);
+        let fetched = "refs/remotes/sandbox-box/detached-head";
+        let has = || super::git(&root, &["rev-parse", "-q", "--verify", fetched]).ok();
+
+        fetch(&root, "box").unwrap();
+        assert_eq!(has(), None, "on a branch");
+        git(&clone, &["checkout", "-q", "--detach"]);
+        fetch(&root, "box").unwrap();
+        assert_eq!(has(), None, "a commit the repo has");
+        git(&clone, &["commit", "-q", "--allow-empty", "-m", "agent"]);
+        fetch(&root, "box").unwrap();
+        let head = super::git(&clone, &["rev-parse", "HEAD"]).unwrap();
+        assert_eq!(has(), Some(head));
     }
 
     #[test]

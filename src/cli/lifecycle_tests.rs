@@ -135,6 +135,28 @@ fn a_failed_clone_create_keeps_a_remote_it_didnt_add() {
     );
 }
 
+/// Names only, each once: `template save` lists them.
+#[test]
+fn create_records_the_names_of_the_users_variables() {
+    let mut t = test_env(&[]);
+    creatable_as(&t, "claude-proj");
+    std::fs::write(t.ctx.cwd.join("vars"), "KEY=file\nB=2\n").unwrap();
+    let file = t.ctx.cwd.join("vars").display().to_string();
+    t.sbt(&[
+        "create",
+        "claude",
+        ".",
+        "-e",
+        "KEY=arg",
+        "--env-file",
+        &file,
+    ])
+    .unwrap();
+    let calls = t.ctx.vm.runner().calls();
+    let create = calls.iter().find(|c| c[1] == "create").unwrap();
+    assert!(create.contains(&"sbx.env-names=B,KEY".to_string()));
+}
+
 #[test]
 fn create_builds_the_machine_from_the_preset() {
     let mut t = test_env(&[]);

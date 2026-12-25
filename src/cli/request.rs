@@ -3,6 +3,7 @@
 
 use crate::kits::registry::Pull;
 use anyhow::{Context, Result, bail};
+use std::collections::BTreeSet;
 
 use super::progress::Progress;
 use super::{Ctx, DiskSizes, SandboxOpts};
@@ -67,6 +68,9 @@ fn base_request<R: Runner>(
         .filter(|(spec, _)| options::picks_host(spec))
         .map(|(_, p)| p.arg())
         .collect();
+    // A set: -e may override a name from an --env-file.
+    let env_names: BTreeSet<_> = env.iter().map(|(name, _)| name.clone()).collect();
+    let env_names = env_names.into_iter().collect();
     // Before any smolvm call, so a bad value fails early.
     let skills_mode = crate::skills::resolve_mode(opts.skills.as_deref(), &ctx.settings)?;
 
@@ -76,6 +80,7 @@ fn base_request<R: Runner>(
             no_fuse: opts.no_fuse,
             read_only_files: opts.read_only_files.clone(),
             auto_ports,
+            env_names,
             ..Default::default()
         },
         name,
