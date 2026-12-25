@@ -75,8 +75,9 @@ network --id`), `--json` the same rules as `{"rules": [...]}`, and `-q` only the
   or start asks for a mode again.
 - Policy and secret changes reach only the sandboxes this setup (its data directory) created, even when another
   setup shares the same `smolvm.home`.
-- `policy log` and `policy approval` show what smolvm blocked. A hosted sandbox's egress process logs
-  its own denials (by port or name) to `egress.log` instead. `policy approval` lists hosts with no
+- `policy log` shows blocked connections, and requests refused by a [request rule](#request-rules),
+  with the reason. For a hosted sandbox it also reads its `egress.log`, where its egress process logs
+  what it refused (never a request's path or headers). `policy approval` lists hosts smolvm blocked with no
   rule yet, and the host is the approval ID (`IP:PORT` for an address). `--option dismiss` adds no
   rule and hides the host until it is blocked again.
 - `policy check network` takes a URL too: `https://example.com/x` checks `example.com:443`. The

@@ -118,6 +118,12 @@ impl Filter {
         // can carry a token.
         let rule = result.as_ref().err().and_then(|e| e.rule.as_deref());
         tracing::debug!(host = ?host, port, method = ?method, denied = result.is_err(), rule, "egress request");
+        if result.is_err() {
+            let why = rule.map_or("no rule allows the request".into(), |id| {
+                format!("request refused by rule {id}")
+            });
+            eprintln!("{}", super::log::deny_line(host, port, &why));
+        }
         result.map_err(|e| e.message)
     }
 }
@@ -127,6 +133,9 @@ impl RequestFilter for Filter {
         self.judge(r.host, r.port, r.method, r.target, r.headers)
     }
 }
+
+/// Why plain HTTP to a host with request rules is refused: the interceptor judges only HTTPS.
+pub const PLAIN_HTTP: &str = "plain HTTP to a host with request rules";
 
 /// The request-rule step of a flow's decision, once the connection rules have allowed it; `None`
 /// when no request rule names its host. `terminated` is what the interceptor decrypts.
@@ -144,10 +153,7 @@ pub fn connection(
     };
     let uninspectable = policy.inspection(host, flow.port)?;
     Some(match flow.kind {
-        FlowKind::Http => (
-            Decision::Deny,
-            "plain HTTP to a host with request rules".into(),
-        ),
+        FlowKind::Http => (Decision::Deny, PLAIN_HTTP.into()),
         FlowKind::Tls if !gateway && terminated.iter().any(|p| host_matches(p, host)) => {
             (Decision::Allow, "decrypted for request rules".into())
         }

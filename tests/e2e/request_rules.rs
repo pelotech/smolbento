@@ -102,6 +102,9 @@ pub(crate) fn hosted_request_rule_refuses_post() {
         log.contains("deny httpbin.org:80: plain HTTP to a host with request rules"),
         "{log}"
     );
+    let shown = e.ok(&["policy", "log", &e.name]);
+    assert!(shown.contains("httpbin.org:80 "), "{shown}");
+    assert!(shown.contains("httpbin.org:443 "), "{shown}");
 }
 
 #[test]

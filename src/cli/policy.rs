@@ -19,7 +19,7 @@ use crate::provision;
 use crate::provision::builder::BUILDER;
 use crate::sandbox::{self, name};
 use crate::secrets::SecretsFile;
-use crate::smolvm::{NetworkSpec, Runner};
+use crate::smolvm::{EgressEvent, NetworkSpec, Runner};
 use ls::ls;
 
 /// Stops every running sandbox of this setup, as sbx's `policy reset` does. Failures are warnings: the reset
@@ -123,7 +123,11 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, cmd: PolicyCmd) -> Result<i32> {
             if a.kind.as_deref().is_some_and(|k| k == "filesystem") {
                 bail!(Unsupported("smolbento has no filesystem policy".into()));
             }
-            let rows = blocked_rows(ctx, a.sandbox.as_deref(), a.limit)?;
+            let mut events = blocked_events(ctx, a.sandbox.as_deref(), a.limit)?;
+            for (sandbox, list) in &mut events {
+                list.extend(crate::egress::log::denied(&ctx.paths, sandbox, a.limit)?);
+            }
+            let rows = log::rows(&events);
             let text = a.output.structured(&rows)?;
             write!(&ctx.out, "{}", text.unwrap_or_else(|| render_log(&rows)))?;
         }
@@ -417,11 +421,12 @@ fn guard_bound_secrets<R: Runner>(
     Ok(())
 }
 
-fn blocked_rows<R: Runner>(
+/// What smolvm blocked, by sandbox. A hosted sandbox's egress process refuses more, in its own log.
+fn blocked_events<R: Runner>(
     ctx: &Ctx<R>,
     only: Option<&str>,
     limit: usize,
-) -> Result<Vec<log::LogRow>> {
+) -> Result<Vec<(String, Vec<EgressEvent>)>> {
     let mut events = Vec::new();
     for sb in sandbox::list(&ctx.vm)?
         .into_iter()
@@ -432,7 +437,7 @@ fn blocked_rows<R: Runner>(
             ctx.vm.egress_events(&sb.machine, limit)?,
         ));
     }
-    Ok(log::rows(&events))
+    Ok(events)
 }
 
 pub fn render_log(rows: &[log::LogRow]) -> String {
@@ -455,7 +460,7 @@ pub fn render_log(rows: &[log::LogRow]) -> String {
             "network".into(),
             r.host.clone(),
             "-".into(),
-            "no allow rule".into(),
+            r.reason.clone(),
             r.last_seen.clone(),
             r.count.to_string(),
         ]);
@@ -523,7 +528,7 @@ impl<'a> Approval<'a> {
 
 /// Approvals are blocked hosts no rule mentions yet; the host is the id.
 fn approval<R: Runner>(ctx: &Ctx<R>, policy: &mut Policy, cmd: ApprovalCmd) -> Result<i32> {
-    let blocked = || blocked_rows(ctx, None, APPROVAL_EVENTS);
+    let blocked = || blocked_events(ctx, None, APPROVAL_EVENTS).map(|e| log::rows(&e));
     match cmd {
         ApprovalCmd::Ls { quiet, output } => {
             let rows = blocked()?;
@@ -816,7 +821,14 @@ fn check_http<R: Runner>(ctx: &Ctx<R>, policy: &Policy, a: &CheckHttpArgs) -> Re
         let rules = crate::egress::request_rules::request_policy(policy, scope.unwrap_or(""));
         let host = url.host_str().unwrap_or_default();
         let port = url.port_or_known_default().unwrap_or(443);
-        if let Err(refused) = rules.request(host, port, &method, &path, &Default::default()) {
+        if url.scheme() == "http" && rules.inspection(host, port).is_some() {
+            v = compile::Verdict {
+                allowed: false,
+                reason: crate::egress::filter::PLAIN_HTTP.into(),
+                implicit: false,
+            };
+        } else if let Err(refused) = rules.request(host, port, &method, &path, &Default::default())
+        {
             v = compile::Verdict {
                 allowed: false,
                 reason: refused.message,
