@@ -87,6 +87,8 @@ pub struct CreateRequest {
     pub ssh_agent: Option<AgentLabel>,
     /// `--skills` resolved (Phase 5c); the directories come from `prepare_create`.
     pub skills_mode: crate::skills::Mode,
+    /// `skills_mode` was asked for, not a default: say so when it has no effect.
+    pub skills_asked: bool,
     /// The store mount and `sbx.skills` label; `None` without skills directories.
     pub skills: Option<crate::skills::Setup>,
     /// `-t` named a saved template (`rec.template`): its pack, created with `--from` in place of

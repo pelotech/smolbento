@@ -218,9 +218,18 @@ pub fn clone_index(path: Option<&str>, sandbox: &str) -> Option<usize> {
     }
 }
 
+/// Makes `bento` commands take turns changing REPO's git config: git fails, rather than waits, when
+/// two change it at once. Locks the git directory itself, so it leaves no file there.
+fn lock_config(repo: &Path) -> Result<std::fs::File> {
+    let dir = source(repo)?.git_dir;
+    let locked = std::fs::File::open(&dir).and_then(|f| f.lock().map(|()| f));
+    locked.with_context(|| format!("locking {}", dir.display()))
+}
+
 /// Adds and configures the `sandbox-<name>` remote for clone `n` (0: the primary); `true` when it
 /// created it (rather than reusing one an earlier sandbox of this name left).
 pub fn add_remote(repo: &Path, sandbox: &str, n: usize) -> Result<bool> {
+    let _lock = lock_config(repo)?;
     let remote = remote_name(sandbox);
     let added = remote_owner(repo, sandbox)? == Remote::Absent;
     let url = format!("file://{}", clone_path(sandbox, n));
@@ -256,6 +265,7 @@ pub fn add_remote(repo: &Path, sandbox: &str, n: usize) -> Result<bool> {
 
 /// Removes the sandbox's remote if smolbento made it; a foreign one is left alone.
 pub fn remove_remote(repo: &Path, sandbox: &str) -> Result<()> {
+    let _lock = lock_config(repo)?;
     if remote_owner(repo, sandbox)? == Remote::Ours {
         git(repo, &["remote", "remove", &remote_name(sandbox)])?;
     }
@@ -567,6 +577,20 @@ mod tests {
         // An unset key is still just absent.
         let (_d, root) = temp_repo();
         assert_eq!(remote_owner(&root, "box").unwrap(), Remote::Absent);
+    }
+
+    #[test]
+    fn remotes_added_and_removed_at_once_all_succeed() {
+        let (_d, root) = temp_repo();
+        let each = |f: &(dyn Fn(&str) + Sync)| {
+            std::thread::scope(|s| {
+                for n in ["a", "b", "c", "d", "e", "f"] {
+                    s.spawn(move || f(n));
+                }
+            });
+        };
+        each(&|n| assert!(add_remote(&root, n, 0).unwrap()));
+        each(&|n| remove_remote(&root, n).unwrap());
     }
 
     #[test]

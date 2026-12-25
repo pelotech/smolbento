@@ -369,6 +369,12 @@ pub(super) fn ls<R: Runner>(ctx: &Ctx<R>, policy: &Policy, a: &PolicyLsArgs) -> 
     {
         eprintln!("{note}");
     }
+    if policy.mode.is_none() {
+        eprintln!(
+            "note: no network policy chosen yet, so everything is denied; choose one with \
+             `bento policy init allow-all|balanced|deny-all`"
+        );
+    }
     Ok(())
 }
 

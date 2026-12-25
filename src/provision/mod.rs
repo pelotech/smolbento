@@ -798,6 +798,9 @@ fn plan_skills<R: Runner>(
         bundled.clear();
     }
     let label = crate::skills::plan(req.skills_mode, &wants, !bundled.is_empty());
+    if let Some(note) = skills_note(req, &wants) {
+        eprintln!("{note}");
+    }
     // A stored skill takes its name in every linking directory before bundled skills are linked
     // (agent-skill@1/host-conflict), so a required one's clash is known now: refuse it before
     // anything is made. Image content can clash too, which only the first start sees.
@@ -834,6 +837,18 @@ fn plan_skills<R: Runner>(
         }
     });
     Ok((label, step))
+}
+
+/// For a `--skills` that nothing in the sandbox can use.
+fn skills_note(req: &CreateRequest, wants: &[crate::skills::Want]) -> Option<String> {
+    let unused =
+        req.skills_asked && req.skills_mode != crate::skills::Mode::Off && wants.is_empty();
+    unused.then(|| {
+        format!(
+            "note: --skills has no effect: agent {} has no skills directory",
+            req.agent
+        )
+    })
 }
 
 /// A built-in agent's own `agent-skills@1` directories as read-write requests whatever its kit

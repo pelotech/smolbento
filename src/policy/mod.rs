@@ -259,10 +259,10 @@ impl Policy {
         crate::config::update_toml(&paths.policy_file(), f)
     }
 
-    /// The mode sandboxes run under. Before any mode was chosen, sandboxes stay open as they
-    /// were before policies existed.
+    /// The mode sandboxes run under. Without one (a start asks for it first), policy.toml was lost
+    /// while a sandbox runs: deny, as its deny rules are gone too.
     pub fn current_mode(&self) -> Mode {
-        self.mode.unwrap_or(Mode::AllowAll)
+        self.mode.unwrap_or(Mode::DenyAll)
     }
 
     fn rules_mut(&mut self, sandbox: Option<&str>) -> &mut Vec<Rule> {
@@ -688,9 +688,9 @@ mod tests {
     }
 
     #[test]
-    fn without_a_mode_sandboxes_stay_open() {
+    fn without_a_mode_everything_is_denied() {
         let mut p = Policy::default();
-        assert_eq!(p.current_mode(), Mode::AllowAll);
+        assert_eq!(p.current_mode(), Mode::DenyAll);
         p.mode = Some(Mode::Balanced);
         assert_eq!(p.current_mode(), Mode::Balanced);
     }
