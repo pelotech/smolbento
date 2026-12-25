@@ -60,7 +60,7 @@ pub enum Source {
     },
     /// A host command whose trimmed stdout is the value.
     Command { command: String },
-    /// `--oauth`: the login the host's Codex holds (`login`).
+    /// `--oauth`: the login the agent on the host holds (`login`).
     Login,
 }
 
@@ -70,7 +70,7 @@ impl Source {
             Source::Keychain => "stored value".into(),
             Source::Ref { reference } => reference.clone(),
             Source::Command { command } => format!("command: {command}"),
-            Source::Login => "Codex's ChatGPT login".into(),
+            Source::Login => "login on this machine".into(),
         }
     }
 }

@@ -32,6 +32,17 @@ const BUILTIN: &[(&str, &[&str], &[&str])] = &[
             "mcp-proxy.anthropic.com",
         ],
     ),
+    // No variable: only the `antigravity-login` kit uses it.
+    (
+        "antigravity",
+        &[],
+        &[
+            "aicode.googleapis.com",
+            "cloudcode-pa.googleapis.com",
+            "daily-cloudcode-pa.googleapis.com",
+            "www.googleapis.com",
+        ],
+    ),
     (
         "claude",
         &["CLAUDE_CODE_OAUTH_TOKEN"],
@@ -137,7 +148,7 @@ mod tests {
 
     #[test]
     fn table() {
-        assert_eq!(builtin_names().len(), 12);
+        assert_eq!(builtin_names().len(), 13);
         assert_eq!(
             builtin("github").unwrap().env_vars,
             vec!["GH_TOKEN", "GITHUB_TOKEN"]

@@ -483,7 +483,8 @@ fn logins(req: &CreateRequest, secrets: &SecretsFile, kits: Option<&Plan>) -> Ve
     for c in kits.map_or(&[][..], |p| &p.merged.credentials) {
         let service = &c.req.service;
         let entry = secrets.entry_for(&req.name, None, service);
-        if entry.is_none_or(|e| e.source != Source::Login) {
+        // An inject-only credential has no mode: its kit is made for the login.
+        if c.req.inject_only() || entry.is_none_or(|e| e.source != Source::Login) {
             continue;
         }
         // Codex's kit sends the secret to the login's own hosts. Others that take a login
@@ -684,7 +685,8 @@ fn bind_user_secrets(req: &mut CreateRequest, secrets: &SecretsFile) -> Result<(
         secrets
             .services_for(&req.name)
             .into_iter()
-            .filter(|s| secrets.service(s).is_some())
+            // One without a variable is only for the kits that ask for it.
+            .filter(|s| secrets.service(s).is_some_and(|v| !v.env_vars.is_empty()))
             .collect()
     };
     req.credentials = credentials(secrets, &services)?;

@@ -7,7 +7,7 @@
   "packages": {
     ".": {
       "exclude-paths": ["kits/nix"],
-      "extra-files": [{ "type": "generic", "path": "kits/git-signing/git-signing.yaml" }]
+      "extra-files": [{ "type": "generic", "path": "kits/git-signing/git-signing.yaml" }, { "type": "generic", "path": "kits/antigravity-login/antigravity-login.yaml" }]
     },
     "kits/nix": {
       "release-type": "simple",

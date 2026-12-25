@@ -37,6 +37,7 @@ finish. If it exits, the machine stays up. `bento run` still starts its own sess
 |---|---|
 | `docker` | The shipped Docker kit |
 | `git-signing` | The shipped [git-signing kit](#the-git-signing-kit) |
+| `antigravity-login` | Signs [Antigravity in with your Google subscription](network-and-secrets.md#antigravity-with-a-google-subscription) |
 | `nix` | smolbento's [Nix kit](#the-nix-kit), pulled from `ghcr.io/pelotech/smolbento/kits/nix:latest` |
 | `docker.io/acme/kit:1`, `ghcr.io/acme/kit@sha256:…` | A published kit, pulled from its registry |
 | `./my-kit` (a directory with one `*.yaml` that has `schemaVersion: "3"` or starts `# syntax=docker/sandbox-kit:3`), or that file | A local v3 kit, built in the builder sandbox (below) |
@@ -47,8 +48,8 @@ v2 and v3 kits can't share a sandbox. The built-in agents are v3 kits; `docker` 
 go with either.
 
 A local kit is always a path (`./my-kit`, `../kits/my-kit`, `.`, or absolute). A bare word is never
-a local kit, even if a directory has that name; only `docker`, `git-signing` and `nix` are bare kit
-names. `bento create my-kit` is an unknown agent and `--kit my-kit` an error. Write
+a local kit, even if a directory has that name; only `antigravity-login`, `docker`,
+`git-signing` and `nix` are bare kit names. `bento create my-kit` is an unknown agent and `--kit my-kit` an error. Write
 `docker.io/library/alpine` for the alpine image.
 
 Kits declare versions with `provides: [postgres@16.2.0]` and `requires: ["postgres >= 16"]`. A

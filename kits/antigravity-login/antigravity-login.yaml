@@ -1,0 +1,54 @@
+# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+kind: mixin
+displayName: Antigravity login
+description: Signs Antigravity in with the Google login of the host's agy, which stays on the host.
+# x-release-please-start-version
+version: "0.48.0"
+# x-release-please-end
+provides: [antigravity-login]
+
+capabilities:
+  - type: com.docker.sandbox/network-policy@1
+    config:
+      runtime:
+        allow:
+          - aicode.googleapis.com
+          - cloudcode-pa.googleapis.com
+          - daily-cloudcode-pa.googleapis.com
+          - www.googleapis.com
+
+  # `bento secret set antigravity --oauth`. Sent whatever the sandbox sends, so the file below only
+  # has to look like a login.
+  - type: com.docker.sandbox/credential@1
+    config:
+      service: antigravity
+      phase: runtime
+      apiKey:
+        # Every host agy sends the login to: a 401 from any of them makes it try to renew.
+        inject:
+          - domain: aicode.googleapis.com
+            header: Authorization
+            format: "Bearer %s"
+          - domain: cloudcode-pa.googleapis.com
+            header: Authorization
+            format: "Bearer %s"
+          - domain: daily-cloudcode-pa.googleapis.com
+            header: Authorization
+            format: "Bearer %s"
+          - domain: www.googleapis.com
+            header: Authorization
+            format: "Bearer %s"
+
+  - type: com.docker.sandbox/lifecycle@1
+    config:
+      startup:
+        # Never expires, so agy doesn't try to renew it here.
+        - command: |
+            dir="$HOME/.gemini/antigravity-cli"
+            mkdir -p "$dir"
+            cat > "$dir/antigravity-oauth-token" <<'X'
+            {"token":{"access_token":"proxy-managed","token_type":"Bearer","refresh_token":"proxy-managed","expiry":"2099-01-01T00:00:00Z"},"auth_method":"consumer","id_token_email":"host-login@localhost"}
+            X
+          user: "1000"
+          description: Give agy a stand-in for the host's login

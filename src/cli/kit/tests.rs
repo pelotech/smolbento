@@ -125,6 +125,7 @@ fn reference_kinds_know_every_shipped_kit() {
     for (reference, kind) in [
         ("docker", "builtin"),
         ("git-signing", "builtin"),
+        ("antigravity-login", "builtin"),
         ("nix", "registry"),
         ("docker.io/acme/kit:1", "registry"),
         ("./my-kit", "directory"),

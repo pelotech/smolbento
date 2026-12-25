@@ -211,6 +211,21 @@ bento run codex
   `bento secret set openai --sandbox NAME`.
 - With `network.egress=smolvm` the token is read only at a start, so it can expire in use.
 
+### Antigravity with a Google subscription
+
+The host's `agy` keeps and renews the login, as Codex does above:
+
+```sh
+bento secret set antigravity --oauth   # runs `agy login` if agy isn't signed in yet
+bento create --name my-agy --kit antigravity-login docker.io/sbx/antigravity:latest .
+bento run --name my-agy
+```
+
+- **Check Google's terms first.** They forbid using Antigravity's login tokens in third-party tools
+  outside its official runtime, which may include this, and Google may suspend your access.
+- Remove a `google` secret first (or don't set one): with an API key the kit uses that instead.
+- On Linux it works only when `agy` keeps its login in a file, not in a keyring.
+
 ### Hosted egress
 
 Every new sandbox with a network gets hosted egress unless `network.egress=smolvm` is set before
