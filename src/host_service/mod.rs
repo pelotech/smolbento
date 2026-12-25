@@ -22,7 +22,6 @@ use sha2::{Digest, Sha256};
 
 use crate::config::Paths;
 use crate::smolvm::locate::MACOS_SOCKET_LIMIT;
-use crate::util::hex;
 
 /// What a unit serves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,7 +107,7 @@ pub struct HostServices {
 
 /// A short hash of the data dir: the namespace of this setup's units.
 pub fn namespace(paths: &Paths) -> String {
-    hex(&Sha256::digest(paths.data.as_os_str().as_encoded_bytes()))[..8].to_string()
+    hex::encode(Sha256::digest(paths.data.as_os_str().as_encoded_bytes()))[..8].to_string()
 }
 
 /// Connections a unit serves at once per sandbox and kind (`_serve` holds one `flock`ed slot file
@@ -232,7 +231,7 @@ impl HostServices {
 
     fn socket_path(&self, name: &str, kind: Kind) -> PathBuf {
         // Short: the isolated setups of the conformance adapter put the directory near the limit.
-        let id = &hex(&Sha256::digest(name.as_bytes()))[..10];
+        let id = &hex::encode(Sha256::digest(name.as_bytes()))[..10];
         self.sock_dir
             .join(format!("{}{id}.{}.sock", self.ns, kind.as_str()))
     }

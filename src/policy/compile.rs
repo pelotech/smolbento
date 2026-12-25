@@ -47,7 +47,7 @@ fn denied(allow: &Resource, denies: &[Resource]) -> bool {
                 Pattern::Exact(h) => d.matches(h),
                 Pattern::Subdomains(h) => covers(d, h, true),
                 Pattern::OneLabel(h) | Pattern::Glob { parent: h, .. } => covers(d, h, false),
-                Pattern::Everything | Pattern::Cidr { .. } => false,
+                Pattern::Everything | Pattern::Cidr(_) => false,
             }
     })
 }
@@ -203,7 +203,7 @@ fn reaches_under(deny: &Resource, x: &str) -> bool {
         Pattern::Exact(h) => is_under(h, x),
         Pattern::Subdomains(p) => p == x || is_under(p, x) || is_under(x, p),
         Pattern::OneLabel(p) | Pattern::Glob { parent: p, .. } => p == x || is_under(p, x),
-        Pattern::Cidr { .. } => false,
+        Pattern::Cidr(_) => false,
     }
 }
 
@@ -472,8 +472,7 @@ pub fn verdict_for(
         })
     };
     // A CIDR deny without a port is enforced (at create); report it before any other deny.
-    let enforced =
-        |res: &Resource| matches!(res.pattern, Pattern::Cidr { .. }) && res.port.is_none();
+    let enforced = |res: &Resource| matches!(res.pattern, Pattern::Cidr(_)) && res.port.is_none();
     let spec = || network_for(policy, sandbox, credential_hosts, false, false);
     let mut denies: Vec<_> = hits(Decision::Deny).collect();
     denies.sort_by_key(|(_, _, res)| !enforced(res));

@@ -9,6 +9,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
+use percent_encoding::percent_decode_str;
 
 use super::listener::{DEADLINE, Deadline, POLL, Server, Stream, spawn};
 
@@ -235,7 +236,7 @@ fn callback_port(url: &str) -> Option<u16> {
     let value = query
         .split('&')
         .find_map(|p| p.strip_prefix("redirect_uri="))?;
-    let uri = percent_decode(value);
+    let uri = percent_decode_str(value).decode_utf8_lossy();
     if !uri.get(..7)?.eq_ignore_ascii_case("http://") {
         return None;
     }
@@ -250,27 +251,6 @@ fn callback_port(url: &str) -> Option<u16> {
         return None;
     }
     port.parse().ok().filter(|&p| p != 0)
-}
-
-/// `%XX` decoding; anything else (an invalid escape too) is kept.
-fn percent_decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    let digit = |j: usize| b.get(j).and_then(|&c| (c as char).to_digit(16));
-    while i < b.len() {
-        match (b[i], digit(i + 1), digit(i + 2)) {
-            (b'%', Some(hi), Some(lo)) => {
-                out.push((hi * 16 + lo) as u8);
-                i += 3;
-            }
-            (c, ..) => {
-                out.push(c);
-                i += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// `204` for a handler that worked, else `502` with its error.

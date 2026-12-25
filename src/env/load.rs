@@ -143,7 +143,6 @@ fn arg_values(
             let at = decls.entry(name).or_default();
             at.default = d.default.or(at.default.take());
             at.required = d.required.or(at.required);
-            at.description = d.description.or(at.description.take());
             at.pattern = d.pattern.or(at.pattern.take());
             match (d.r#enum, &mut at.r#enum) {
                 (Some(new), Some(old)) => old.extend(new),

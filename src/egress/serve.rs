@@ -220,7 +220,8 @@ fn resolver_of(pairs: Vec<(String, String)>) -> StaticResolver {
 }
 
 fn decode_token(hex: &str) -> Result<[u8; 32]> {
-    crate::util::unhex(hex)
+    hex::decode(hex)
+        .ok()
         .and_then(|b| b.try_into().ok())
         .context("the egress token is not 64 hex digits")
 }

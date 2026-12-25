@@ -13,8 +13,6 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use crate::util::hex;
-
 pub use host::{Allowed, attach, handlers, has_display};
 pub use http::{Handlers, serve, serve_connection};
 pub use listener::Server;
@@ -53,7 +51,7 @@ fn agent_socket_in(uid: u32, name: &str) -> PathBuf {
 }
 
 fn socket_id(name: &str) -> String {
-    hex(&Sha256::digest(name.as_bytes()))[..16].to_string()
+    hex::encode(Sha256::digest(name.as_bytes()))[..16].to_string()
 }
 
 /// Whether `dir` is private to this user, for a sandbox's socket (checked at create and at every
@@ -110,7 +108,7 @@ mod tests {
         assert!(file.bytes().all(|c| c.is_ascii_hexdigit()));
         assert_eq!(
             file,
-            &hex(&Sha256::digest(b"claude-myrepo"))[..16],
+            &hex::encode(Sha256::digest(b"claude-myrepo"))[..16],
             "first 16 hex of sha256(name)"
         );
         assert_ne!(p, socket_in(501, "other"));
@@ -122,7 +120,7 @@ mod tests {
 
     #[test]
     fn the_agent_socket_sits_beside_the_bridge_socket() {
-        let id = &hex(&Sha256::digest(b"claude-myrepo"))[..16];
+        let id = &hex::encode(Sha256::digest(b"claude-myrepo"))[..16];
         assert_eq!(
             agent_socket_in(501, "claude-myrepo"),
             PathBuf::from(format!("/tmp/sbt-501/{id}.agent.sock"))

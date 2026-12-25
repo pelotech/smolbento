@@ -4,6 +4,7 @@
 use std::net::IpAddr;
 
 use anyhow::{Result, anyhow, bail};
+use ipnet::IpNet;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pattern {
@@ -19,7 +20,7 @@ pub enum Pattern {
     /// first dot.
     Glob { pattern: String, parent: String },
     /// An address or CIDR range.
-    Cidr { addr: IpAddr, prefix: u8 },
+    Cidr(IpNet),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,8 +74,8 @@ impl Resource {
         if host.is_empty() {
             bail!("empty host in '{raw}'");
         }
-        let pattern = if let Some((addr, prefix)) = parse_cidr(&host)? {
-            Pattern::Cidr { addr, prefix }
+        let pattern = if let Some(net) = parse_cidr(&host)? {
+            Pattern::Cidr(net)
         } else if let Some(rest) = host.strip_prefix("**.")
             && !has_glob(rest)
         {
@@ -142,9 +143,7 @@ impl Resource {
                 host.split_once('.').is_some_and(|(_, rest)| rest == parent)
                     && glob(pattern.as_bytes(), host.as_bytes())
             }
-            Pattern::Cidr { addr, prefix } => host
-                .parse::<IpAddr>()
-                .is_ok_and(|ip| in_cidr(ip, *addr, *prefix)),
+            Pattern::Cidr(net) => host.parse::<IpAddr>().is_ok_and(|ip| in_cidr(ip, net)),
         }
     }
 
@@ -157,7 +156,7 @@ impl Resource {
             Pattern::Subdomains(d) | Pattern::OneLabel(d) | Pattern::Glob { parent: d, .. } => {
                 Allow::Pattern(format!("*.{d}"))
             }
-            Pattern::Cidr { addr, prefix } => Allow::Cidr(format!("{addr}/{prefix}")),
+            Pattern::Cidr(net) => Allow::Cidr(net.to_string()),
         }
     }
 
@@ -297,47 +296,19 @@ fn parse_port(p: &str, s: &str) -> Result<u16> {
         .ok_or_else(|| anyhow!("invalid port in '{s}'"))
 }
 
-fn parse_cidr(s: &str) -> Result<Option<(IpAddr, u8)>> {
-    let (addr, prefix) = match s.split_once('/') {
-        Some((a, p)) => (a, Some(p)),
-        None => (s, None),
+fn parse_cidr(s: &str) -> Result<Option<IpNet>> {
+    let Some((addr, prefix)) = s.split_once('/') else {
+        return Ok(s.parse::<IpAddr>().ok().map(IpNet::from));
     };
-    let Ok(addr) = addr.parse::<IpAddr>() else {
-        return if prefix.is_some() {
-            Err(anyhow!("invalid CIDR '{s}'"))
-        } else {
-            Ok(None)
-        };
-    };
-    let max = if addr.is_ipv4() { 32 } else { 128 };
-    let prefix = match prefix {
-        Some(p) => p
-            .parse::<u8>()
-            .ok()
-            .filter(|p| *p <= max)
-            .ok_or_else(|| anyhow!("invalid prefix in '{s}'"))?,
-        None => max,
-    };
-    Ok(Some((addr, prefix)))
+    let addr: IpAddr = addr.parse().map_err(|_| anyhow!("invalid CIDR '{s}'"))?;
+    let net = prefix.parse().ok().and_then(|p| IpNet::new(addr, p).ok());
+    net.map(Some)
+        .ok_or_else(|| anyhow!("invalid prefix in '{s}'"))
 }
 
 /// An IPv4 network also matches the IPv4-mapped IPv6 form of its addresses, as in smolvm.
-fn in_cidr(ip: IpAddr, net: IpAddr, prefix: u8) -> bool {
-    let ip = match (ip, net) {
-        (IpAddr::V6(a), IpAddr::V4(_)) => a.to_ipv4_mapped().map_or(ip, IpAddr::V4),
-        _ => ip,
-    };
-    match (ip, net) {
-        (IpAddr::V4(a), IpAddr::V4(b)) => {
-            let mask = u32::MAX.checked_shl(32 - u32::from(prefix)).unwrap_or(0);
-            u32::from(a) & mask == u32::from(b) & mask
-        }
-        (IpAddr::V6(a), IpAddr::V6(b)) => {
-            let mask = u128::MAX.checked_shl(128 - u32::from(prefix)).unwrap_or(0);
-            u128::from(a) & mask == u128::from(b) & mask
-        }
-        _ => false,
-    }
+fn in_cidr(ip: IpAddr, net: &IpNet) -> bool {
+    net.contains(&ip) || matches!(net, IpNet::V4(_)) && net.contains(&ip.to_canonical())
 }
 
 /// Matches one host label: `*`, `?`, and `[abc]`, `[!abc]` and `[a-z]` classes. It only ever goes
@@ -626,5 +597,37 @@ mod tests {
         assert_eq!(r("*.x.com.").to_allow(), Allow::Pattern("*.x.com".into()));
         assert!(r("crl*.digicert.com.").matches("crl1.digicert.com."));
         assert_eq!(r("localhost.").pattern, Pattern::Exact("localhost".into()));
+    }
+
+    #[test]
+    fn networks_match_their_addresses() {
+        for (rule, host, want) in [
+            ("10.1.2.3/8", "10.255.0.1", true),
+            ("10.0.0.0/8", "11.0.0.1", false),
+            ("0.0.0.0/0", "255.255.255.255", true),
+            ("0.0.0.0/0", "::1", false),
+            ("192.168.1.5", "192.168.1.6", false),
+            // An IPv4 network takes the mapped form too, and not the other way round.
+            ("10.0.0.0/8", "::ffff:10.0.0.1", true),
+            ("10.0.0.0/8", "::ffff:11.0.0.1", false),
+            ("::ffff:10.0.0.0/104", "10.0.0.1", false),
+            ("::/0", "10.0.0.1", false),
+            ("::/0", "ffff::1", true),
+            ("fd00::/8", "fe00::1", false),
+            ("10.0.0.0/8", "example.com", false),
+        ] {
+            assert_eq!(r(rule).matches(host), want, "{rule} {host}");
+        }
+        // The address is kept as written.
+        assert_eq!(r("10.1.2.3/8").to_allow(), Allow::Cidr("10.1.2.3/8".into()));
+        for (bad, want) in [
+            ("10.0.0.0/33", "invalid prefix in '10.0.0.0/33'"),
+            ("::/129", "invalid prefix in '::/129'"),
+            ("10.0.0.0/x", "invalid prefix in '10.0.0.0/x'"),
+            ("nope/8", "invalid CIDR 'nope/8'"),
+        ] {
+            let e = Resource::parse(bad).unwrap_err().to_string();
+            assert!(e.contains(want), "{bad}: {e}");
+        }
     }
 }

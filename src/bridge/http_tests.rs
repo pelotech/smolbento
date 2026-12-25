@@ -206,19 +206,15 @@ fn finds_a_loopback_redirect_uris_port() {
             "https://a.example/o#redirect_uri=http://localhost:8085/",
             None,
         ),
+        // An invalid escape is kept and doesn't stop the relay.
+        (
+            "https://a.example/o?redirect_uri=http%3A%2f%2flocalhost%3a8085/%zz%4",
+            Some(8085),
+        ),
         ("https://a.example/o", None),
     ] {
         assert_eq!(callback_port(url), port, "{url}");
     }
-}
-
-#[test]
-fn percent_decoding_keeps_what_isnt_an_escape() {
-    assert_eq!(percent_decode("a%3A%2fb"), "a:/b");
-    assert_eq!(percent_decode("100%"), "100%");
-    assert_eq!(percent_decode("%zz%4"), "%zz%4");
-    assert_eq!(percent_decode("%+1%-f"), "%+1%-f");
-    assert_eq!(percent_decode("%C3%A9+x"), "é+x");
 }
 
 #[test]

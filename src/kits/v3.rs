@@ -12,7 +12,7 @@ use regex_lite::Regex;
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::descriptor::{self, ApiKeyCfg, ResourcesCfg, TokenEndpoint};
+use super::descriptor::{self, ApiKeyCfg, OAuthCfg, ResourcesCfg};
 use crate::kits::model::*;
 use crate::kits::{CAP_NS, args, capability};
 use crate::skills::Mode;
@@ -755,25 +755,12 @@ enum OneOrMany {
     Many(Vec<String>),
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-// Some fields are only accepted, so published descriptors parse.
-#[allow(dead_code)]
-struct OAuthCfg {
-    token_endpoint: Option<TokenEndpoint>,
-    #[serde(default)]
-    resource_hosts: Vec<String>,
-    #[serde(default)]
-    passthrough: bool,
-    // Sentinel and credential-file plumbing is the proxy's business; accepted and ignored.
-    sentinels: Option<Value>,
-    credential_file: Option<Value>,
-    response_fields: Option<Value>,
-}
-
 fn credential(c: CredCfg) -> Result<CredReq> {
     if c.api_key.is_none() && c.oauth.is_none() {
         bail!("one of apiKey or oauth is required");
+    }
+    if c.oauth.as_ref().is_some_and(|o| o.skip_if_env.is_some()) {
+        bail!("oauth: unknown field `skipIfEnv`");
     }
     // `split` gives one empty word for an empty name, so that's refused too.
     let kebab = |s: &str| {
@@ -792,18 +779,13 @@ fn credential(c: CredCfg) -> Result<CredReq> {
     let phases = phases(c.phase)?;
     let (env, inject) =
         descriptor::api_key(c.api_key, |n, e| e.context(format!("apiKey.inject[{n}]")))?;
-    let oauth = c.oauth.map(|o| OAuthReq {
-        passthrough: o.passthrough,
-        token_host: o.token_endpoint.map(|t| t.host),
-        resource_hosts: o.resource_hosts,
-    });
     Ok(CredReq {
         service: c.service,
         install: phases.contains(&SshPhase::Install),
         runtime: phases.contains(&SshPhase::Runtime),
         env,
         inject,
-        oauth,
+        oauth: c.oauth.map(OAuthCfg::into_req),
     })
 }
 

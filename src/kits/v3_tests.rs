@@ -842,6 +842,20 @@ fn v3_and_v2_injects(inject: &str) -> (Result<Vec<Inject>>, Result<Vec<Inject>>)
 /// presentation, e.g. `basic` with `username` (credential as password)"). The row has no `tck:`
 /// id at the pinned SPEC_COMMIT. v3 presents a scheme as v2 does: `basic` is smolvm's basic-auth
 /// format for the username, `bearer` an `Authorization: Bearer %s` header.
+/// v2 accepts and ignores it; the struct is shared.
+#[test]
+fn credential_oauth_refuses_v2_s_skip_if_env() {
+    let e = one_cap(
+        r#"{"type":"com.docker.sandbox/credential@1","config":{"service":"a","phase":"runtime",
+            "oauth":{"passthrough":true,"skipIfEnv":"X"}}}"#,
+    )
+    .unwrap_err();
+    assert!(
+        format!("{e:#}").contains("unknown field `skipIfEnv`"),
+        "{e:#}"
+    );
+}
+
 #[test]
 fn credential_inject_scheme_is_presented_as_in_v2() {
     let (v3, v2) = v3_and_v2_injects(

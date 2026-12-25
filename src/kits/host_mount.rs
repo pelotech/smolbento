@@ -9,7 +9,6 @@ use sha2::{Digest, Sha256};
 
 use super::model::{Kit, Source};
 use super::resolve::HostMount;
-use crate::util::hex;
 
 /// What keys a kit's host mounts (sbx): a local kit's canonical path; a published kit's
 /// `<registry>/<repository>`, without tag or digest so updates keep its directories.
@@ -31,7 +30,7 @@ pub fn identity(kit: &Kit) -> Result<String> {
 
 /// `<root>/<sha256hex(identity)>/<sha256hex(path)>`, sbx's layout.
 pub fn managed_dir(root: &Path, identity: &str, path: &str) -> PathBuf {
-    let sha = |s: &str| hex(&Sha256::digest(s.as_bytes()));
+    let sha = |s: &str| hex::encode(Sha256::digest(s.as_bytes()));
     root.join(sha(identity)).join(sha(path))
 }
 
@@ -261,7 +260,7 @@ mod tests {
             d.file_name().unwrap(),
             "54af5215c37c9f50db44fb188fc377d30009e718b59d6136e8a17deabe54de8c"
         );
-        let id = hex(&Sha256::digest(b"/private/tmp/k"));
+        let id = hex::encode(Sha256::digest(b"/private/tmp/k"));
         assert_eq!(d.parent().unwrap(), Path::new("/data").join(id));
     }
 

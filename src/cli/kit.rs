@@ -71,11 +71,18 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, cmd: KitCmd) -> Result<i32> {
                     .map(signing::Match::Exact)
                     .or(regexp.map(signing::Match::Regexp))
             };
+            published(&reference)?;
             let policy = match key {
-                Some(k) => VerifyPolicy::Key(k),
-                None => VerifyPolicy::Keyless {
-                    identity: pick(certificate_identity, certificate_identity_regexp),
-                    issuer: pick(certificate_oidc_issuer, certificate_oidc_issuer_regexp),
+                Some(k) => signing::Policy::Key(k),
+                None => signing::Policy::Keyless {
+                    identity: pick(certificate_identity, certificate_identity_regexp).context(
+                        "keyless verification requires --certificate-identity or \
+                         --certificate-identity-regexp (or --key for a key-based signature)",
+                    )?,
+                    issuer: pick(certificate_oidc_issuer, certificate_oidc_issuer_regexp).context(
+                        "keyless verification requires --certificate-oidc-issuer or \
+                         --certificate-oidc-issuer-regexp",
+                    )?,
                     ignore_tlog: insecure_ignore_tlog,
                 },
             };
@@ -197,16 +204,6 @@ fn sign<R: Runner>(ctx: &Ctx<R>, reference: &str, opts: &SignOpts) -> Result<i32
     Ok(0)
 }
 
-/// `kit verify`'s policy before its keyless parts are checked.
-enum VerifyPolicy {
-    Key(std::path::PathBuf),
-    Keyless {
-        identity: Option<signing::Match>,
-        issuer: Option<signing::Match>,
-        ignore_tlog: bool,
-    },
-}
-
 /// `kit verify --format json|yaml`: sbx's result.
 #[derive(serde::Serialize)]
 struct Verified<'a> {
@@ -225,28 +222,9 @@ struct Verified<'a> {
 fn verify<R: Runner>(
     ctx: &Ctx<R>,
     reference: &str,
-    policy: VerifyPolicy,
+    policy: signing::Policy,
     format: Format,
 ) -> Result<i32> {
-    published(reference)?;
-    let policy = match policy {
-        VerifyPolicy::Key(k) => signing::Policy::Key(k),
-        VerifyPolicy::Keyless {
-            identity,
-            issuer,
-            ignore_tlog,
-        } => signing::Policy::Keyless {
-            identity: identity.context(
-                "keyless verification requires --certificate-identity or \
-                 --certificate-identity-regexp (or --key for a key-based signature)",
-            )?,
-            issuer: issuer.context(
-                "keyless verification requires --certificate-oidc-issuer or \
-                 --certificate-oidc-issuer-regexp",
-            )?,
-            ignore_tlog,
-        },
-    };
     let checked = (|| {
         let cosign = signing::cosign()?;
         load::with_logins(ctx, None, |logins| {
