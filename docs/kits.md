@@ -466,6 +466,10 @@ bento template prune --all
   would pull it if missing); a saved template, an agent's kit or a local archive works.
 - The agent must match: a `claude` template can't start a `codex` sandbox.
 - `/tmp` and the workspace (mounted, not on the disk) aren't kept.
+- Everything else on the disk is, logins made inside the sandbox included, and so are the values of
+  `-e` and `--env-file`. Anyone you give the file to can read them (saving names the variables). For
+  a secret, use [`bento secret set`](network-and-secrets.md#secrets): the sandbox and its template
+  hold only a placeholder.
 - A template keeps the sandbox's kits (pinned) and their args (not secret). A create from it loads
   them again and reruns their install and startup steps, under the same kit settings as any create:
   `kit.allowedSources`, `kit.allowLocalKits`, and `kit.requireSignature` (which needs the registry,
