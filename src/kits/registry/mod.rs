@@ -479,8 +479,14 @@ async fn fetch(
     // The config comes first.
     let blobs = blob_digests(&manifest)?;
     let wanted = if layers { blobs.len() } else { 1 };
-    for d in &blobs[..wanted] {
+    for (i, d) in blobs[..wanted].iter().enumerate() {
         fetch_blob(client, &r, d, cache).await?;
+        // A v2 kit's config is its spec, not an image's.
+        if i == 0 && require_kit && v2_spec(&manifest, &r.whole())?.is_none() {
+            let config = fs::read(blob_path(cache, d)?)?;
+            let config = serde_json::from_slice(&config).context("reading the image config")?;
+            check_platform(&config, host_arch()?, &r.whole())?;
+        }
     }
     Ok(Fetched {
         manifest: bytes,
@@ -530,6 +536,16 @@ fn pick_platform(index: &Value, arch: &str) -> Result<String> {
         }
     }
     bail!("the image has no linux/{arch} manifest")
+}
+
+/// Refuses a kit image built for another platform than `linux/<arch>`: its files can't run here.
+fn check_platform(config: &Value, arch: &str, what: &str) -> Result<()> {
+    let field = |k: &str| config[k].as_str().unwrap_or_default();
+    let (os, built_for) = (field("os"), field("architecture"));
+    if os != "linux" || built_for != arch {
+        bail!("{what} is built for {os}/{built_for}; sandboxes on this machine run linux/{arch}");
+    }
+    Ok(())
 }
 
 /// Config, then layer digests, of an image manifest.

@@ -1135,6 +1135,24 @@ fn docker_disabled_skips_a_whole_optional_group_with_dockerd() {
     assert!(p.skipped.is_empty(), "{:?}", p.skipped);
 }
 
+/// tck: fuse@1/device-granted (every sandbox has the device), fuse@1/withdrawal
+#[test]
+fn fuse_is_granted_unless_the_sandbox_has_none() {
+    let kit = |optional: bool| {
+        v3_mixin(&format!(
+            "  - type: com.docker.sandbox/fuse@1\n    optional: {optional}\n"
+        ))
+    };
+    let p = run(workload("w"), vec![kit(false)]).unwrap();
+    assert!(p.skipped.is_empty(), "{:?}", p.skipped);
+    let skipped = without_fuse(&mut kit(true)).unwrap();
+    assert_eq!(skipped, ["g: com.docker.sandbox/fuse@1"]);
+    assert_eq!(
+        without_fuse(&mut kit(false)).unwrap_err().to_string(),
+        "kit g: fuse@1: the environment file turns FUSE off (sandboxOptions.fuse: false)"
+    );
+}
+
 /// A required group holding `dockerd@1` refuses like a required `dockerd@1`, naming the group.
 /// tck: SPEC-v3 §7.1.1/atomic-selection
 #[test]

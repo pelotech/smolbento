@@ -1576,3 +1576,47 @@ fn a_clipboard_config_is_checked_though_unsupported() {
         assert!(format!("{e:#}").contains(why), "{bad}: {e:#}");
     }
 }
+
+/// gpu@1's driver and devices grammar, checked though smolbento doesn't provide it.
+#[test]
+fn a_gpu_config_is_checked_though_unsupported() {
+    let gpu = |v: serde_json::Value| body("com.docker.sandbox/gpu@1", Some(v));
+    for ok in [
+        serde_json::json!({"driver": "nvidia.com/gpu"}),
+        serde_json::json!({"driver": "mesa3d.org/venus", "devices": "all"}),
+        serde_json::json!({"driver": "nvidia.com/gpu", "devices": "12"}),
+        serde_json::json!({"driver": "nvidia.com/gpu", "devices": ""}),
+    ] {
+        assert!(matches!(gpu(ok.clone()), Ok(CapBody::Unsupported)), "{ok}");
+    }
+    for bad in [
+        serde_json::json!({}),
+        serde_json::json!({"driver": "nvidia"}),
+        serde_json::json!({"driver": "NVIDIA.com/gpu"}),
+        serde_json::json!({"driver": "nvidia.com/gpu/x"}),
+        serde_json::json!({"driver": "nvidia.com/gpu", "devices": "0"}),
+        serde_json::json!({"driver": "nvidia.com/gpu", "devices": "01"}),
+        serde_json::json!({"driver": "nvidia.com/gpu", "index": "0"}),
+    ] {
+        assert!(gpu(bad.clone()).is_err(), "{bad}");
+    }
+    assert!(body("com.docker.sandbox/gpu@1", None).is_err());
+}
+
+/// SPEC-v3 §11: these take no config.
+#[test]
+fn fuse_guest_pid_and_display_take_no_config() {
+    for ty in ["fuse@1", "guest-pid@1", "display@1"] {
+        let read = |v| body(&format!("com.docker.sandbox/{ty}"), v);
+        assert!(read(None).is_ok(), "{ty}");
+        assert!(read(Some(serde_json::json!({"x": 1}))).is_err(), "{ty}");
+    }
+}
+
+/// The spec moved GPUs from resources@1 to gpu@1.
+#[test]
+fn resources_no_longer_takes_a_gpu() {
+    let e = one_cap(r#"{"type":"com.docker.sandbox/resources@1","config":{"gpu":"1"}}"#);
+    let e = format!("{:#}", e.unwrap_err());
+    assert!(e.contains("gpu@1"), "{e}");
+}

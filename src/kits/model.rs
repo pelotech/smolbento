@@ -270,6 +270,8 @@ pub enum CapBody {
     GitIdentity,
     LongRunning,
     Privileged,
+    /// `fuse@1`: what every sandbox has, unless its environment file sets `fuse: false`.
+    Fuse,
     /// `dockerd@1`: an engine in the sandbox, as `privileged@1` plus a store at `/var/lib/docker`.
     Dockerd {
         auto_start: bool,

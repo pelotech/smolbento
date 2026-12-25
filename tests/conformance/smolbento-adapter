@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Conformance adapter: drives smolbento through docs/spec/conformance.md of docker/sandbox-kit-spec.
 # It claims com.docker.sandbox/ssh-agent@1, host-mount@1, lifecycle@1, network-policy@1/@2,
-# agent-context@1/@2, long-running@1, privileged@1 and resources@1, and implements the verbs those
-# checks call. Needs jq (`just conformance` provides it).
+# agent-context@1/@2, long-running@1, privileged@1, resources@1 and sbx@1, and implements the verbs
+# those checks call. Needs jq (`just conformance` provides it).
 #
 # Environment:
 #   SMOLBENTO_BIN      the binary to drive (default: smolbento on PATH)

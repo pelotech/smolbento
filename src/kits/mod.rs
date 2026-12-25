@@ -26,4 +26,4 @@ pub const CAP_NS: &str = "com.docker.sandbox/";
 pub const AGENT_HOME: &str = "/home/agent";
 
 /// Commit of docker/sandbox-kit-spec the parsers and test fixtures were written against.
-pub const SPEC_COMMIT: &str = "7c8b7cd53acc7271184b5c66ab0acb9613df56c7";
+pub const SPEC_COMMIT: &str = "a09a310bee80ce8d680437a04e5c0f0c889403f6";

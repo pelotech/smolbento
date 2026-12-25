@@ -263,7 +263,7 @@ Where they differ:
 ## Kits
 
 smolbento implements the [sandbox kit spec](https://github.com/docker/sandbox-kit-spec) at commit
-`7c8b7cd53acc7271184b5c66ab0acb9613df56c7` (`SPEC_COMMIT` in the code; `just conformance` runs the
+`a09a310bee80ce8d680437a04e5c0f0c889403f6` (`SPEC_COMMIT` in the code; `just conformance` runs the
 spec's suite at the same commit). What its adapter claims, and the checks that fail and why:
 [tests/conformance](../tests/conformance/README.md). v3 is still experimental upstream. v2
 `spec.yaml` kits and smolvm Smolfiles work too.
@@ -307,7 +307,7 @@ for an optional entry.
 | `credential@1` | Yes | API keys: yes, through your secrets. OAuth with `passthrough: true`: yes (the agent's own login keeps its tokens in the sandbox). OAuth without passthrough: a sentinel-token credential (`claude`'s claude.ai login) binds its API key; without one, the login happens inside the sandbox and its tokens stay there. sbx also has sentinel tokens, which need smolvm support. An inject-only credential (no `name`) adds no variable on a hosted sandbox; with `network.egress=smolvm`, and during install for an install-only one, `SBX_KIT_<SERVICE>` holds smolvm's placeholder (smolvm's CLI gives every credential a variable) |
 | `port@1` | Yes | Yes, on `127.0.0.1` |
 | `volume@1` | Yes. Since 0.56 kept after `rm` for a sandbox of the same name (`volume ls`, `volume rm`) | Differs from the spec, which keeps volumes across delete and create: smolbento keeps them on the sandbox's disk, so `rm` and `reset` remove them, and `size` is ignored. Kept across stop and start; each fork gets a copy. The path is cleaned (`.`, `..`, doubled `/`); one holding `:` is refused, because smolvm reads it as host:guest (the spec allows it) |
-| `resources@1` | Limited (no GPU) | CPUs and memory: the largest any kit states, so a mixin never lowers the workload's; your `--cpus` and `--memory` still win. GPU ignored |
+| `resources@1` | Limited (no GPU) | CPUs and memory: the largest any kit states, so a mixin never lowers the workload's; your `--cpus` and `--memory` still win. A `gpu` field is refused in a v3 kit (the spec moved it to `gpu@1`) and ignored in a v2 one |
 | `lifecycle@1` | Yes | Yes: install steps on first start, startup steps on every start. `interactive` ignored, but two entries declaring it are refused, as are two writing one file path (`kit A … and kit B … both declare file PATH`, naming each entry; spec `lifecycle@1/shared-paths-avoided`, selected groups included). A v3 install step's clean environment also keeps `USER`, the proxy variables and the CA-bundle variables (when set), as sbx's does, so downloads work behind a proxy and with smolvm's CA; the spec's baseline (`lifecycle@1/hook-env-restricted`) has only `PATH`, `HOME`, `HOSTNAME`, `TERM`, `PWD`, `OLDPWD`, `SHLVL` and `_` |
 | `agent-context@1`, `@2` | Yes. In 0.54 a mixin's `@2` text is listed in the index, as for `@1` | Yes, in the same places (see below) |
 | `sbx@1` | Yes | Yes: the workload's command is the agent (see below) |
@@ -321,6 +321,8 @@ for an optional entry.
 | `agent-skills@1`, `agent-skill@1` | Yes | Yes ([Skills](#skills)). `kit add` refuses a kit with either, as it does `host-mount@1`. `agent-skill@1` with `name: null` means no name |
 | `kit-registry@1` | Approved builder kits only | No |
 | `agent-interactive-sessions@1`, `usb-device@1` | No | No |
+| `fuse@1` | Not measured | Yes: every sandbox already has `/dev/fuse` and full capabilities inside its VM, whether a kit asks or not. So there is no separate consent, removing the kit doesn't take FUSE away, and the spec's `fuse@1/no-elevation` isn't met. An environment file's `fuse: false` takes it away: a required `fuse@1` is then refused, an optional one skipped |
+| `gpu@1`, `guest-pid@1`, `display@1` | Not measured | No, but their configs are checked as the spec reads them. `create --gpu` gives a sandbox Vulkan over virtio-gpu |
 | `kvm@1`, `auto-restart@1`, `open-url@1`, `docker-auth@1` | Not measured | No |
 | `clipboard@1` | Not measured | No, but its config is checked as the spec reads it. smolbento can't read the host clipboard or carry images, and its text copy stays behind `clipboard.textCopy` for every sandbox, as in sbx, where the spec ties both directions to the kit's grant ([Browser and clipboard](usage.md#browser-and-clipboard)) |
 
@@ -337,6 +339,12 @@ for an optional entry.
 - `${{ kit.env.HOME }}` is the image's `ENV HOME`, else root's `/root` or `agent`'s `/home/agent`.
   For any other image user it's an error: the spec expands it at create, on the host, and that
   user's home is only in the image's passwd file, which smolvm reads in the guest. sbx not measured.
+- The runtime network rules also apply while install steps run: a host only the runtime lists allow
+  is reachable, and a runtime deny blocks. The spec judges install steps by the install lists alone
+  (`network-policy@1/runtime-phase-scoped`; sbx not measured), so list a host a step needs under
+  `install` too.
+- A published v3 kit built for another platform than the sandbox's `linux/<arch>` is refused, naming
+  the platform it was built for (spec `SPEC-v3 §10.1/unsupported-refused`).
 - Install steps run as root, and one that names no user gets the image user's `HOME` (spec
   `sbx@1/honors-image-user`; sbx not measured). After the steps, kit files and agent context, at
   create and `kit add`, root's files in that home go to the image user and its group (not for a
@@ -440,6 +448,7 @@ for an optional entry.
 | A kit providing `docker` | n/a | Doesn't replace the shipped `docker` kit or stand in for the engine: declare `dockerd@1` (`autoStart: false` to start dockerd yourself) |
 | v3 mixins on built-in agents | Allowed since sbx 0.53 (earlier: `no workload kit in the set`) | Allowed |
 | v2 and v3 kits in one sandbox | Refused: `cannot mix v3 kits with v1/v2 kits in one sandbox; compositions are single-format (v3: …; v1/v2: …)` | Same message, at create and by `kit add`. |
+| v2 kits | Deprecated since sbx 0.57 | Deprecated: they work, and create and `kit add` warn |
 | v2 mixins on built-in agents | Refused, since the agents are v3 kits (sbx 0.53) | Refused, the same way. The shipped `docker` kit and Smolfiles go with either format |
 | Published v2 kits | OCI artifact: config is the spec, one layer is `files/` as tar.gz under `home/agent/` | A files-layer entry outside `home/agent/` is refused (other mappings unmeasured). The agent is named after the reference (`gemini-kit`), not the kit |
 | Retired agents | `gemini` (0.53) refused for new sandboxes, pointing to `antigravity` and `docker.io/sbx/gemini-kit` | Same wording |

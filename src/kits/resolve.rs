@@ -389,31 +389,47 @@ pub struct KitCred {
 /// working directory, so a kit validates the same way it applies to a mountless sandbox.
 pub const NO_SANDBOX_WORKDIR: &str = crate::workspace::MOUNTLESS_WORKDIR;
 
-/// For `docker.enabled=false`: `kit` without its `dockerd@1` requests. A required one (or one in a
-/// required group) refuses the create; an optional one is skipped, with its whole group
-/// (SPEC-v3 §7.1.1).
+/// For `docker.enabled=false`: `kit` without its `dockerd@1` requests.
 pub fn without_dockerd(kit: &mut Kit) -> Result<Vec<Skipped>> {
-    let ty = format!("{}dockerd@1", super::CAP_NS);
+    without(
+        kit,
+        "dockerd@1",
+        "Docker is disabled (docker.enabled=false); turn it on with `bento settings set \
+         docker.enabled true`",
+        "Docker is disabled: docker.enabled=false",
+    )
+}
+
+/// For a sandbox without `/dev/fuse`: `kit` without its `fuse@1` requests.
+pub fn without_fuse(kit: &mut Kit) -> Result<Vec<Skipped>> {
+    without(
+        kit,
+        "fuse@1",
+        "the environment file turns FUSE off (sandboxOptions.fuse: false)",
+        "FUSE is off: sandboxOptions.fuse: false",
+    )
+}
+
+/// `kit` without its requests for the capability `name`, which this sandbox doesn't have. A
+/// required one (or one in a required group) refuses the kit with `why`; an optional one is
+/// skipped with `reason`, with its whole group (SPEC-v3 §7.1.1).
+fn without(kit: &mut Kit, name: &str, why: &str, reason: &'static str) -> Result<Vec<Skipped>> {
+    let ty = format!("{}{name}", super::CAP_NS);
     if let Some(c) = kit.caps.iter().find(|c| c.ty == ty && !c.optional) {
         let group =
             (c.group.as_ref()).map_or(String::new(), |g| format!("group {}: ", group_label(g)));
-        bail!(
-            "kit {}: {group}dockerd@1: Docker is disabled (docker.enabled=false); turn it on with \
-             `bento settings set docker.enabled true`",
-            kit.name
-        );
+        bail!("kit {}: {group}{name}: {why}", kit.name);
     }
-    const REASON: &str = "Docker is disabled: docker.enabled=false";
     let mut skipped = Vec::new();
     if kit.caps.iter().any(|c| c.ty == ty && c.group.is_none()) {
         skipped.push(Skipped {
-            reason: REASON,
+            reason,
             ..Skipped::new(&kit.name, ty.clone())
         });
     }
     kit.caps.retain(|c| c.ty != ty || c.group.is_some());
     // Every required one bailed above, so this only skips: the why and the error go unused.
-    skipped.extend(drop_groups(kit, |c| (c.ty == ty).then_some(""), REASON)?);
+    skipped.extend(drop_groups(kit, |c| (c.ty == ty).then_some(""), reason)?);
     Ok(skipped)
 }
 
@@ -575,8 +591,8 @@ pub fn resolve_for(
                 CapBody::LongRunning => merged.long_running = true,
                 CapBody::Dockerd { auto_start } => merged.add_dockerd(&k.name, *auto_start)?,
                 // Nothing to merge; `privileged@1` because a machine already runs its startup
-                // steps as root.
-                CapBody::Privileged | CapBody::Sbx | CapBody::AgentSessions => {}
+                // steps as root, `fuse@1` because it has `/dev/fuse` (`without_fuse` if not).
+                CapBody::Privileged | CapBody::Fuse | CapBody::Sbx | CapBody::AgentSessions => {}
                 CapBody::Pending => unreachable!("expand_caps reads every pending config"),
             }
         }
@@ -617,6 +633,20 @@ pub fn mixing_format(k: &Kit) -> Option<Format> {
     match k.source {
         Source::Builtin(_) => None,
         _ => k.format(),
+    }
+}
+
+/// Says that a v2 kit's format is on its way out, as sbx does since 0.57.
+pub fn warn_v2<'a>(kits: impl IntoIterator<Item = &'a Kit>) {
+    let v2 = kits
+        .into_iter()
+        .filter(|k| mixing_format(k) == Some(Format::V2));
+    let v2: Vec<&str> = v2.map(|k| k.name.as_str()).collect();
+    if !v2.is_empty() {
+        crate::warning!(
+            "the v2 kit format is deprecated; move to v3: {}",
+            v2.join(", ")
+        );
     }
 }
 

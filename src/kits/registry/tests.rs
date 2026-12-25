@@ -290,6 +290,23 @@ fn layout_hard_links_the_shared_store() {
     build_layout(cache.path(), &manifest, &digest, "docker.io/acme/kit:2").unwrap();
 }
 
+/// tck: SPEC-v3 §10.1/unsupported-refused, SPEC-v3 §10.1/one-platform
+#[test]
+fn a_kit_for_another_platform_is_refused_by_name() {
+    let check = |os: &str, arch: &str| {
+        let config = serde_json::json!({"os": os, "architecture": arch});
+        check_platform(&config, "arm64", "ghcr.io/x/k").map_err(|e| e.to_string())
+    };
+    check("linux", "arm64").unwrap();
+    let e = check("darwin", "arm64").unwrap_err();
+    assert_eq!(
+        e,
+        "ghcr.io/x/k is built for darwin/arm64; sandboxes on this machine run linux/arm64"
+    );
+    assert!(check("linux", "amd64").unwrap_err().contains("linux/amd64"));
+    assert!(check("linux", "").is_err());
+}
+
 #[test]
 fn picks_the_host_platform_from_an_index() {
     let a = format!("sha256:{}", "a".repeat(64));
