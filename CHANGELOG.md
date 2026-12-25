@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.47.9](https://github.com/pelotech/smolbento/compare/v0.47.8...v0.47.9) (2026-12-25)
+
+
+### Bug Fixes
+
+* create sandboxes while a secret's host is unreachable ([#403](https://github.com/pelotech/smolbento/issues/403)) ([2b9853f](https://github.com/pelotech/smolbento/commit/2b9853ff4fe5a752f614e15000c853da40f0e967))
+* deny everything when policy.toml is lost, and four smaller audit findings ([#398](https://github.com/pelotech/smolbento/issues/398)) ([634f987](https://github.com/pelotech/smolbento/commit/634f9871bbe1311000094612c101159bfdfb7593))
+* keep commits on no branch from run --rm, and two smaller audit findings ([#400](https://github.com/pelotech/smolbento/issues/400)) ([d25b69e](https://github.com/pelotech/smolbento/commit/d25b69e0880b6fee07eaa16c8f9bb390c1fb5153))
+* say how to rescue a sandbox whose disk is full ([#401](https://github.com/pelotech/smolbento/issues/401)) ([6cfdf08](https://github.com/pelotech/smolbento/commit/6cfdf087c729a3456371bfc722a752e8f3d12c8a))
+* show what hosted egress refused in policy log ([#402](https://github.com/pelotech/smolbento/issues/402)) ([8492dfe](https://github.com/pelotech/smolbento/commit/8492dfe92652e1c7bef744c1e144791d3dc1afe5))
+
 ## [0.47.8](https://github.com/pelotech/smolbento/compare/v0.47.7...v0.47.8) (2026-12-25)
 
 

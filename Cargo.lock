@@ -787,7 +787,7 @@ dependencies = [
 
 [[package]]
 name = "egress-front"
-version = "0.47.8"
+version = "0.47.9"
 dependencies = [
  "anyhow",
  "http",
@@ -2949,7 +2949,7 @@ checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
 
 [[package]]
 name = "smolbento"
-version = "0.47.8"
+version = "0.47.9"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
