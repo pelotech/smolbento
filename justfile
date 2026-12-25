@@ -16,9 +16,13 @@ test:
 # it out and `e2e-dhi` runs it (set SMOLBENTO_E2E_DHI_USER and SMOLBENTO_E2E_DHI_TOKEN_FILE).
 needs_dhi := "test(local_kit_builds_from_a_registry_that_needs_a_login)"
 
+# The e2e tests' smolvm home (tests/e2e/common.rs reads the same variable). For a run overnight,
+# when macOS cleans /tmp: SMOLBENTO_E2E_HOME=~/.sbt-e2e just e2e
+e2e_home := env("SMOLBENTO_E2E_HOME", "/tmp/sbt-e2e-" + `id -u`)
+
 # Run end-to-end tests against real smolvm VMs (needs a hypervisor), `threads` VMs at a time;
 # further arguments go to nextest (e.g. `-E 'test(clone)'`). CI's shards pass 2 (`e2e-shard`).
-e2e threads="8" *args:
+e2e threads="8" *args: (_reset-cleaned e2e_home) _drop-overnight
     cargo nextest run --locked --run-ignored only --test-threads {{threads}} --no-fail-fast -E 'binary(e2e) & !({{needs_dhi}})' {{args}}
 
 # The slowest e2e tests (CI, two at a time), dealt to `e2e-shard`'s shards by hand: nextest's
@@ -51,8 +55,38 @@ e2e-shard shard threads="2" *args:
         -E "binary(e2e) & ($mine$rest)" {{args}}
 
 # Run the e2e test that builds from dhi.io (needs a Docker Hardened Images login; see needs_dhi)
-e2e-dhi *args:
+e2e-dhi *args: (_reset-cleaned e2e_home)
     cargo nextest run --locked --run-ignored only --no-fail-fast -E 'binary(e2e) & ({{needs_dhi}})' {{args}}
+
+# Remove a test HOME in /tmp that macOS has cleaned, so the run starts fresh. Every night macOS
+# deletes old empty folders there, then idle files: no VM boots without the release's empty
+# agent-rootfs/proc, and the kit builder loses its image.
+_reset-cleaned home:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    engine="{{home}}/engine/$(sed -n 's/^version = "\(.*\)"/\1/p' smolvm.lock)"
+    # Only in /tmp: anywhere else nothing cleans it, and it may hold someone's sandboxes.
+    [[ "{{home}}" == /tmp/* && -d "$engine" && ! -d "$engine/agent-rootfs/proc" ]] || exit 0
+    if pids=$(pgrep -f "{{home}}/"); then
+        echo "error: macOS cleaned {{home}}, and it must be removed, but these still use it:" $pids >&2
+        exit 1
+    fi
+    echo "macOS cleaned {{home}}; removing it to start fresh" >&2
+    rm -rf "{{home}}"
+
+# Remove the overnight e2e home when a run goes back to /tmp, unless an overnight run (which may be
+# between VMs) still uses it.
+_drop-overnight:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    overnight="$HOME/.sbt-e2e"
+    [[ "{{e2e_home}}" == /tmp/* && -d "$overnight" ]] || exit 0
+    if pgrep -f "$overnight/|nextest run .*--run-ignored" >/dev/null; then
+        echo "keeping $overnight: another e2e run or VM is using it" >&2
+        exit 0
+    fi
+    echo "removing $overnight, left by an overnight run" >&2
+    rm -rf "$overnight"
 
 # Pin smolvm VERSION: rewrite smolvm.lock from that release's checksums.sha256
 smolvm-pin version:
@@ -174,6 +208,7 @@ conformance *args:
     export SMOLBENTO_BIN="$PWD/target/debug/smolbento"
     adapter="$PWD/tests/conformance/smolbento-adapter"
     home=${SMOLBENTO_TCK_HOME:-/tmp/sbt-tck-$(id -u)}
+    just _reset-cleaned "$home"
     mkdir -p "$home" && : >"$home/adapter.log"
     echo "follow the run: tail -f $home/adapter.log" >&2
     cd "$spec"
@@ -205,6 +240,7 @@ demo:
     export SMOLBENTO_SMOLVM_HOME="/tmp/bento-demo-$(id -u)"
     cleanup() { bento rm -f claude-bento-demo >/dev/null 2>&1 || true; }
     trap 'cleanup; rm -rf "$DEMO_DIR"' EXIT
+    just _reset-cleaned "$SMOLBENTO_SMOLVM_HOME"
     # A run that was killed may have left its sandbox in the demo's smolvm home.
     cleanup
     # Off camera: boot once so the VM image is warm, then forget the policy so its prompt shows.

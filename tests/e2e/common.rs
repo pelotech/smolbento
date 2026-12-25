@@ -897,7 +897,8 @@ pub(crate) fn basic_auth_ok(e: &E2e, sb: &str, var: &str, pass: &str) -> bool {
 /// The smolvm home every e2e test shares (as they share smolvm's builder and image cache): short,
 /// so its sockets fit macOS's limit, and apart from your own `~/.smolbento`.
 pub(crate) fn smolvm_home() -> String {
-    format!("/tmp/sbt-e2e-{}", smolbento::util::host_uid())
+    std::env::var("SMOLBENTO_E2E_HOME")
+        .unwrap_or_else(|_| format!("/tmp/sbt-e2e-{}", smolbento::util::host_uid()))
 }
 
 /// `smolbento smolvm`: the pinned smolvm (downloaded on first use) on the tests' shared home, or

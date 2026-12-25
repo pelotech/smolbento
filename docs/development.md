@@ -90,6 +90,9 @@ e2e tests share the home `/tmp/sbt-e2e-<uid>`, apart from your own
   bumps the version; CI fails it until someone runs `just smolvm-pin` on that branch.
 - **Try a smolvm you built:** `SMOLBENTO_SMOLVM=../smolvm/target/release/smolvm just e2e`. Every
   test uses that binary except `the_pinned_smolvm_runs_from_smolbentos_home`.
+- **Run them overnight:** macOS cleans `/tmp` every night, so use a home it leaves alone:
+  `SMOLBENTO_E2E_HOME=~/.sbt-e2e just e2e`. The next plain `just e2e` removes it.
+  A home in `/tmp` that was cleaned is removed and built again on the next `just e2e`.
 - **Debug a test's VMs:** `SMOLBENTO_SMOLVM_HOME=/tmp/sbt-e2e-$(id -u) bento smolvm machine ls --json`.
 
 ### egress-front's smolvm crates
