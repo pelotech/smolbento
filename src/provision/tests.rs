@@ -1780,7 +1780,7 @@ fn header_note_names_custom_secrets_with_headers() {
     assert_eq!(
         header_note(&[c("A", &[]), c("B", &["x-api-key"])]).as_deref(),
         Some(
-            "B: --header isn't enforced with network.egress=smolvm; the secret is swapped in any header"
+            "B: header limits aren't enforced with network.egress=smolvm; the secret is swapped in any header"
         )
     );
 }

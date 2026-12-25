@@ -89,6 +89,13 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, cmd: SecretCmd) -> Result<i32> {
             {
                 headers = old.headers.clone();
             }
+            if headers.is_empty() {
+                eprintln!(
+                    "note: {} is only sent in these request headers: {}; name another with --header",
+                    a.env,
+                    services::DEFAULT_HEADERS.join(", ")
+                );
+            }
             file.custom.retain(|c| c.name != name);
             file.custom.push(CustomService {
                 name: name.clone(),

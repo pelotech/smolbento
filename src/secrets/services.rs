@@ -9,6 +9,18 @@ pub struct Service {
     pub headers: Vec<String>,
 }
 
+/// Where a custom secret stored without `--header` may go: sbx's default for its
+/// `secret.custom.defaultHeaders` setting, lowercased.
+pub const DEFAULT_HEADERS: [&str; 7] = [
+    "authorization",
+    "x-api-key",
+    "api-key",
+    "x-auth-token",
+    "private-token",
+    "x-goog-api-key",
+    "dd-api-key",
+];
+
 const BUILTIN: &[(&str, &[&str], &[&str])] = &[
     (
         "anthropic",

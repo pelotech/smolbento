@@ -668,7 +668,7 @@ fn bind_user_secrets(req: &mut CreateRequest, secrets: &SecretsFile) -> Result<(
 }
 
 /// smolvm's `--credential` can't limit a placeholder to some headers: say which custom secrets go
-/// without their `set-custom --header` on a `network.egress=smolvm` sandbox.
+/// without their header limit on a `network.egress=smolvm` sandbox.
 fn header_note(credentials: &[Credential]) -> Option<String> {
     let vars: Vec<&str> = (credentials.iter())
         .filter(|c| !c.headers.is_empty())
@@ -676,7 +676,7 @@ fn header_note(credentials: &[Credential]) -> Option<String> {
         .collect();
     (!vars.is_empty()).then(|| {
         format!(
-            "{}: --header isn't enforced with network.egress=smolvm; the secret is swapped in any header",
+            "{}: header limits aren't enforced with network.egress=smolvm; the secret is swapped in any header",
             vars.join(", ")
         )
     })

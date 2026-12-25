@@ -2003,6 +2003,38 @@ fn set_custom_takes_sbxs_cloud_only_flags() {
     assert_eq!(f.custom[0].env, "ONE_KEY");
 }
 
+/// As sbx 0.55: without `--header`, also for a secret stored before the limit, only the usual
+/// auth headers. Each must be one the egress process accepts, or it wouldn't start.
+#[test]
+fn a_custom_secret_without_a_header_goes_only_in_auth_headers() {
+    let mut t = test_env(&[]);
+    let base = [
+        "secret",
+        "set-custom",
+        "--host",
+        "api.one.com",
+        "--env",
+        "ONE_KEY",
+        "-t",
+        "v",
+    ];
+    t.sbt(&base).unwrap();
+    let file = SecretsFile::load(&t.ctx.paths).unwrap();
+    assert!(
+        file.custom[0].headers.is_empty(),
+        "the default isn't stored"
+    );
+    let creds = crate::provision::credentials(&file, &["one-key".to_string()]).unwrap();
+    assert_eq!(creds[0].headers, services::DEFAULT_HEADERS);
+    let named: Vec<&str> = services::DEFAULT_HEADERS
+        .iter()
+        .flat_map(|h| ["--header", h])
+        .collect();
+    t.sbt(&[&base[..], &named].concat()).unwrap();
+    // Built-in services only reach their own hosts, and keep any header.
+    assert!(file.service("github").unwrap().headers.is_empty());
+}
+
 #[test]
 fn set_custom_header_names_where_the_secret_goes() {
     let mut t = test_env(&[]);

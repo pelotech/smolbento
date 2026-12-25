@@ -707,7 +707,12 @@ fn bind_credential(
         None => req.credentials.push(Credential {
             env_var: env.clone(),
             hosts: hosts.clone(),
-            headers: Vec::new(),
+            // A kit that names no header leaves the placeholder to the guest, where the
+            // service's own limit holds.
+            headers: match (&set_header, &service) {
+                (None, Some(s)) => s.headers.clone(),
+                _ => Vec::new(),
+            },
             set_header,
         }),
     }

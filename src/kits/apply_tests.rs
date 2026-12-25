@@ -233,6 +233,24 @@ fn a_custom_service_binding_notes_where_the_secret_goes() {
     );
 }
 
+/// A kit that names no header can't widen where the user's custom secret goes.
+#[test]
+fn a_kits_custom_credential_keeps_the_services_headers() {
+    let mut s = secrets(&["my-api"]);
+    s.custom.push(crate::secrets::CustomService {
+        name: "my-api".into(),
+        env: "MY_API".into(),
+        hosts: vec!["api.x.com".into()],
+        headers: vec!["x-mine".into()],
+    });
+    let c = cred("my-api", Some("OTHER_VAR"), vec![inject("api.x.com", None)]);
+    let p = plan(vec![with(kit("a", Kind::Mixin), "credential@1", false, c)]);
+    let mut req = request();
+    run_with(&p, &mut req, &mut Policy::default(), &s).unwrap();
+    let got = req.credentials.iter().find(|c| c.env_var == "OTHER_VAR");
+    assert_eq!(got.unwrap().headers, ["x-mine"]);
+}
+
 #[test]
 fn an_api_key_credential_becomes_a_smolvm_credential() {
     let c = cred(

@@ -90,7 +90,8 @@ pub struct CustomService {
     pub name: String,
     pub env: String,
     pub hosts: Vec<String>,
-    /// `set-custom --header`: the only request headers its placeholder is swapped in; empty: any.
+    /// `set-custom --header`: the only request headers its placeholder is swapped in; empty:
+    /// `services::DEFAULT_HEADERS`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub headers: Vec<String>,
 }
@@ -192,7 +193,10 @@ impl SecretsFile {
                     name: c.name.clone(),
                     env_vars: vec![c.env.clone()],
                     hosts: c.hosts.clone(),
-                    headers: c.headers.clone(),
+                    headers: match c.headers.as_slice() {
+                        [] => services::DEFAULT_HEADERS.map(String::from).to_vec(),
+                        named => named.to_vec(),
+                    },
                 })
         })?;
         if let Some(b) = self.bindings.get(name) {

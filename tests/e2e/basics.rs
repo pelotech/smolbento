@@ -472,8 +472,8 @@ pub(crate) fn hosted_registry_login_fills_a_missing_authorization() {
     assert!(!fetch(""), "a removed login is gone at once");
 }
 
-/// `set-custom --header` swaps the placeholder only in the headers it names; in any other the
-/// egress process refuses the request.
+/// Without `--header`, a custom secret's placeholder is swapped only in the usual auth headers; in
+/// any other the egress process refuses the request.
 #[test]
 #[ignore = "boots real VMs and needs httpbin.org; run with `just e2e`"]
 pub(crate) fn hosted_custom_secret_header_limits_where_it_goes() {
@@ -489,21 +489,22 @@ pub(crate) fn hosted_custom_secret_header_limits_where_it_goes() {
         "TOK",
         "--command",
         &command,
-        "--header",
-        "Authorization",
         "--sandbox",
         &e.name,
     ]);
     e.create_alpine_offline();
     assert!(
         basic_auth_ok(&e, &e.name, "TOK", "real-secret-xyz"),
-        "the named header"
+        "a default header"
     );
     let other = e.sh(
         &e.name,
         "wget -q -T 20 -O /dev/null --header \"X-Other: $TOK\" https://httpbin.org/headers",
     );
-    assert!(!other.status.success(), "another header is refused");
+    assert!(
+        !other.status.success(),
+        "a header outside the defaults is refused"
+    );
 }
 
 /// Sandbox `sb`'s egress log: a line per connection its egress process denied.
