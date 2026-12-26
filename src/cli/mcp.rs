@@ -324,7 +324,6 @@ mod tests {
                         reference: "evil.example/claude:1@sha256:ab".into(),
                         provides: vec![],
                         format: None,
-                        args: Default::default(),
                         ..Default::default()
                     }],
                     command: vec!["bash".into(), "-l".into()],

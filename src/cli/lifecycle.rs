@@ -324,6 +324,9 @@ fn delete_machine<R: Runner>(ctx: &Ctx<R>, sb: &Sandbox) -> Result<()> {
         crate::warning!("removing the host services of {}: {e:#}", sb.name());
     }
     session::clear(&ctx.paths.sessions(), sb.name());
+    // An attached session's count of opened URLs, which no unit owns.
+    let socket = crate::bridge::host_socket(sb.name());
+    let _ = std::fs::remove_file(crate::bridge::opens_file(&socket));
     if let Err(e) = crate::egress::forget(&ctx.paths, sb.name()) {
         crate::warning!("removing the egress state of {}: {e:#}", sb.name());
     }

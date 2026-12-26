@@ -15,7 +15,6 @@ fn rec(name: &str, reference: &str, provides: &[&str], format: Option<Format>) -
         reference: reference.into(),
         provides: provides.iter().map(|p| p.to_string()).collect(),
         format,
-        args: Default::default(),
         ..Default::default()
     }
 }

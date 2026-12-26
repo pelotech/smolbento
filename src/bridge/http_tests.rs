@@ -118,11 +118,20 @@ fn routes_by_path_and_method() {
 }
 
 #[test]
-fn open_opens_https_urls() {
+fn open_refuses_a_url_over_the_limit() {
     let (h, seen) = recording(true, false);
-    let url = "https://example.com/a?b=c%20d";
-    assert_eq!(route(&h, &post("/open", url)).status, 204);
-    assert_eq!(*seen.lock().unwrap(), vec![format!("open {url}")]);
+    let url = format!("https://a/{}", "x".repeat(16 << 10));
+    assert_eq!(route(&h, &post("/open", &url)).status, 400);
+    assert!(seen.lock().unwrap().is_empty());
+}
+
+#[test]
+fn open_opens_http_and_https_urls() {
+    for url in ["https://example.com/a?b=c%20d", "http://example.com/"] {
+        let (h, seen) = recording(true, false);
+        assert_eq!(route(&h, &post("/open", url)).status, 204);
+        assert_eq!(*seen.lock().unwrap(), vec![format!("open {url}")]);
+    }
 }
 
 #[test]

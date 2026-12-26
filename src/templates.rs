@@ -412,7 +412,6 @@ mod tests {
                 reference: "docker.io/sbx/shell:latest@sha256:ab".into(),
                 provides: vec![],
                 format: None,
-                args: Default::default(),
                 ..Default::default()
             }],
             command: vec!["bash".into(), "-l".into()],

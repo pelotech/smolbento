@@ -546,7 +546,6 @@ fn kit_k() -> KitRecord {
         reference: "k".into(),
         provides: Vec::new(),
         format: None,
-        args: Default::default(),
         ..Default::default()
     }
 }

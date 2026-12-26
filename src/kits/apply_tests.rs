@@ -688,7 +688,6 @@ fn image_command_kits_and_long_running() {
         reference: pinned(name),
         provides: provides.iter().map(|p| p.to_string()).collect(),
         format: Some(format),
-        args: Default::default(),
         ..Default::default()
     };
     assert_eq!(

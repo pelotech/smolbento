@@ -425,7 +425,12 @@ impl HostServices {
 
     fn remove_kind(&self, ctl: &dyn Control, name: &str, kind: Kind) -> Result<()> {
         let unit = self.paths_of(name, kind);
-        let relays = (kind == Kind::Bridge).then(|| self.relay_slot_files(name));
+        // Only the bridge has relay slots and a count of opened URLs.
+        let relays = (kind == Kind::Bridge).then(|| {
+            let mut files = self.relay_slot_files(name);
+            files.push(crate::bridge::opens_file(&unit.socket));
+            files
+        });
         for slot in self
             .slot_files(name, kind)
             .into_iter()
@@ -433,7 +438,6 @@ impl HostServices {
         {
             let _ = fs::remove_file(slot);
         }
-        let _ = fs::remove_file(crate::bridge::opens_file(&unit.socket));
         let socket_kind = fs::symlink_metadata(&unit.socket).map(|m| m.file_type());
         let present = unit.files.iter().any(|f| f.exists())
             || socket_kind.as_ref().is_ok_and(FileTypeExt::is_socket);

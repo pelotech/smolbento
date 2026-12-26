@@ -203,7 +203,6 @@ mod tests {
                         reference: r.into(),
                         provides: vec![],
                         format: None,
-                        args: Default::default(),
                         ..Default::default()
                     })
                     .to_vec(),

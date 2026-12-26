@@ -482,10 +482,6 @@ fn explain_impact<R: Runner>(
     service: &str,
     scope: Option<&str>,
 ) -> Result<()> {
-    let Ok(sandboxes) = setup_sandboxes(ctx) else {
-        return Ok(());
-    };
-    let svc = file.service(service);
     if service == "antigravity" {
         writeln!(
             &ctx.out,
@@ -494,6 +490,10 @@ fn explain_impact<R: Runner>(
         )?;
         return Ok(());
     }
+    let Ok(sandboxes) = setup_sandboxes(ctx) else {
+        return Ok(());
+    };
+    let svc = file.service(service);
     // The sandboxes that use this entry: a sandbox's own secret wins over its original's (for a
     // fork), which wins over the global one. Internal ones (`_builder`) never get a secret.
     let own = scope_for(scope);
