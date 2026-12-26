@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.51.0](https://github.com/pelotech/smolbento/compare/v0.50.0...v0.51.0) (2026-12-26)
+
+
+### Features
+
+* add `bento recreate` ([#429](https://github.com/pelotech/smolbento/issues/429)) ([bcfb9ae](https://github.com/pelotech/smolbento/commit/bcfb9ae8e1038f0647123d13242d0bcda9559065))
+* **kits:** keep volumes for the next sandbox of the same name (volume@1) ([#433](https://github.com/pelotech/smolbento/issues/433)) ([a03bcb1](https://github.com/pelotech/smolbento/commit/a03bcb1b97e93a6285cee39fbb9b79f62ce91304))
+* **kits:** record which capabilities a sandbox got or skipped ([#427](https://github.com/pelotech/smolbento/issues/427)) ([ef63bb1](https://github.com/pelotech/smolbento/commit/ef63bb1dda3f101a707cad6f8fd9b65e3ca7a1f7))
+
+
+### Bug Fixes
+
+* keep kit order and local kit paths across `bento recreate` ([#430](https://github.com/pelotech/smolbento/issues/430)) ([e03e9c2](https://github.com/pelotech/smolbento/commit/e03e9c2183c11417d072bd7e4807f4ac8a6113fe))
+* **kits:** keep one cached copy of a built kit image ([#432](https://github.com/pelotech/smolbento/issues/432)) ([a03bd4e](https://github.com/pelotech/smolbento/commit/a03bd4ed059475aa89a89e4c45f0aeb02f185de1))
+
+
+### Refactors
+
+* **kits:** skip copying out a kit image that is already cached ([#434](https://github.com/pelotech/smolbento/issues/434)) ([85f5f56](https://github.com/pelotech/smolbento/commit/85f5f56cd76d20586cb135e9ef01862021dc1908))
+* share the agent sign-in, and test the login kit and URL checks ([#431](https://github.com/pelotech/smolbento/issues/431)) ([d71ddec](https://github.com/pelotech/smolbento/commit/d71ddec5465bed4ef782a94a65c9b84a94359042))
+
 ## [0.50.0](https://github.com/pelotech/smolbento/compare/v0.49.1...v0.50.0) (2026-12-26)
 
 
