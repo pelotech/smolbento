@@ -117,10 +117,11 @@ fn first_build_creates_starts_builds_copies_back_and_stops() {
         )),
         i(&format!(
             "-u root -- docker buildx build -f {n}/ctx/claude-mixin.yaml \
-                 --output type=oci,dest={n}/kit.tar {n}/ctx"
+                 --output type=oci,tar=false,dest={n}/kit {n}/ctx"
         )),
+        i(&format!("-u root -- cat {n}/kit/index.json")),
         i(&format!(
-            "machine files --name sbx-_builder download {n}/kit.tar "
+            "machine files --name sbx-_builder archive {n}/kit "
         )),
         i(&format!("-u root -- rm -rf {n}")),
         i("machine stop -n sbx-_builder"),
@@ -133,6 +134,24 @@ fn first_build_creates_starts_builds_copies_back_and_stops() {
     assert_eq!(rest.last().unwrap(), "machine stop -n sbx-_builder");
 }
 
+/// An image built before isn't copied out of the builder again.
+#[test]
+fn a_cached_image_stays_in_the_builder() {
+    let t = test_env(&[]);
+    let index = r#"{"manifests":[{"digest":"sha256:aa"}]}"#;
+    let cached = (t.ctx.paths.kit_cache().join("built")).join(index_key(index).unwrap());
+    fs::create_dir_all(&cached).unwrap();
+    let fake = t.runner();
+    fake.ok(&["machine", "status"], &builder_json("running"));
+    let cat = "machine exec --name sbx-_builder -u root -- cat";
+    fake.ok(&cat.split(' ').collect::<Vec<_>>(), index);
+    let kit = kit_dir();
+    assert_eq!(build(&t.ctx, kit.path()).unwrap(), cached);
+    let lines = fake.call_lines();
+    assert!(!lines.iter().any(|l| l.contains(" archive ")), "{lines:#?}");
+    assert!(lines.iter().any(|l| l.contains("-- rm -rf /build/")));
+}
+
 #[test]
 fn host_temp_files_are_removed() {
     let t = test_env(&[]);
@@ -142,7 +161,7 @@ fn host_temp_files_are_removed() {
     let kit = kit_dir();
     build(&t.ctx, kit.path()).unwrap();
     let lines = fake.call_lines();
-    let down = lines.iter().find(|l| l.contains(" download ")).unwrap();
+    let down = lines.iter().find(|l| l.contains(" archive ")).unwrap();
     let tmp = Path::new(down.rsplit(' ').next().unwrap())
         .parent()
         .unwrap();
