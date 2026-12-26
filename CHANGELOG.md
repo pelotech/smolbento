@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.50.0](https://github.com/pelotech/smolbento/compare/v0.49.1...v0.50.0) (2026-12-26)
+
+
+### Features
+
+* **kits:** accept acp@1, and document using an agent from an editor ([#426](https://github.com/pelotech/smolbento/issues/426)) ([f2fdc8f](https://github.com/pelotech/smolbento/commit/f2fdc8f0001c1300e59362e9370e58c0d3fdb347))
+* **kits:** open URLs only for kits that ask (open-url@1) ([#424](https://github.com/pelotech/smolbento/issues/424)) ([2c80258](https://github.com/pelotech/smolbento/commit/2c8025854338833427e3de2d24d10dd53aee76d3))
+
 ## [0.49.1](https://github.com/pelotech/smolbento/compare/v0.49.0...v0.49.1) (2026-12-26)
 
 
