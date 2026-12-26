@@ -238,21 +238,23 @@ fn open_starts_the_relay_before_opening() {
     assert!(off_seen.lock().unwrap().is_empty());
 }
 
+/// tck: open-url@1/url-validation
 #[test]
-fn open_refuses_other_schemes_with_sbx_text() {
+fn open_takes_only_http_and_https_urls_with_a_host() {
     let (h, seen) = recording(true, false);
-    for url in [
-        "http://example.com",
-        "file:///etc/passwd",
-        "javascript:x",
-        "",
-        "https",
-    ] {
+    for url in ["file:///etc/passwd", "javascript:x", "", "https"] {
         let r = route(&h, &post("/open", url));
         assert_eq!(r.status, 400, "{url}");
-        assert_eq!(r.body, "only https URLs are supported\n", "{url}");
+        assert_eq!(r.body, "only http and https URLs are supported\n", "{url}");
     }
     for url in [
+        "https://",
+        "https:///path",
+        "https://?q",
+        "https://:80/",
+        "https://a:port/",
+        "https://user:password@a/",
+        "https://user@a/",
         "https://a b",
         "https://a\n",
         "https://a\u{7f}",
@@ -302,7 +304,10 @@ fn copy_is_forbidden_unless_text_copy_is_enabled() {
 fn open_is_forbidden_when_the_browser_is_disabled() {
     let (h, seen) = recording(false, false);
     let r = route(&h, &post("/open", "https://example.com"));
-    assert_eq!((r.status, r.body.as_str()), (403, "browser is disabled\n"));
+    assert_eq!(
+        (r.status, r.body.as_str()),
+        (403, "opening URLs is off for this sandbox\n")
+    );
     assert!(seen.lock().unwrap().is_empty());
     // Copying still works.
     assert_eq!(route(&h, &post("/copy", "x")).status, 204);

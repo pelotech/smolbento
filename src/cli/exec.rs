@@ -352,7 +352,10 @@ mod tests {
         );
         t.sbt(&["exec", "-i", "claude-proj", "id"]).unwrap();
         let line = t.runner().interactive_calls()[0].join(" ");
-        assert!(line.contains(" -e BROWSER=xdg-open"), "{line}");
+        assert!(
+            line.contains(" -e BROWSER=/usr/local/bin/xdg-open"),
+            "{line}"
+        );
         assert!(
             !line.contains("TERM_PROGRAM"),
             "no TTY, no terminal: {line}"

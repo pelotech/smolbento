@@ -133,6 +133,9 @@ pub struct Merged {
     pub contexts: Vec<KitContext>,
     pub git_identity: bool,
     pub long_running: bool,
+    pub open_url: bool,
+    /// The kit that requires `open-url@1`, if one does.
+    pub open_url_required: Option<String>,
     /// `dockerd@1`: `Off` unless a kit declares it; one `autoStart: true` makes it `Auto`.
     pub dockerd: Engine,
     /// `ssh-agent@1` entries merged per phase, plus a built-in agent's implicit runtime grant.
@@ -589,6 +592,12 @@ pub fn resolve_for(
                 }),
                 CapBody::GitIdentity => merged.git_identity = true,
                 CapBody::LongRunning => merged.long_running = true,
+                CapBody::OpenUrl => {
+                    merged.open_url = true;
+                    if !cap.optional {
+                        merged.open_url_required.get_or_insert(k.name.clone());
+                    }
+                }
                 CapBody::Dockerd { auto_start } => merged.add_dockerd(&k.name, *auto_start)?,
                 // Nothing to merge; `privileged@1` because a machine already runs its startup
                 // steps as root, `fuse@1` because it has `/dev/fuse` (`without_fuse` if not).

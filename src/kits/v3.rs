@@ -547,6 +547,10 @@ pub(crate) fn body(ty: &str, config: Option<Value>) -> Result<CapBody> {
             no_config(config)?;
             CapBody::LongRunning
         }
+        "open-url@1" => {
+            no_config(config)?;
+            CapBody::OpenUrl
+        }
         "privileged@1" => {
             no_config(config)?;
             CapBody::Privileged

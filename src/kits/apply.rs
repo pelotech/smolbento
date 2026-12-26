@@ -1079,6 +1079,7 @@ pub fn needs_recreate(kit: &Kit, args: &BTreeMap<String, String>) -> Result<Vec<
             ("ssh-agent@1", _) => "SSH agent",
             ("resources@1", _) => "resources",
             ("long-running@1", _) => "long-running",
+            ("open-url@1", _) => "opening URLs",
             _ => continue,
         };
         what.push(need);
@@ -1103,6 +1104,7 @@ pub fn needs_recreate(kit: &Kit, args: &BTreeMap<String, String>) -> Result<Vec<
         "resources",
         "environment variables",
         "long-running",
+        "opening URLs",
     ];
     what.sort_by_key(|w| order.iter().position(|o| o == w));
     what.dedup();

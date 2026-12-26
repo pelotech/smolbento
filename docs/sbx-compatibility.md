@@ -157,8 +157,8 @@ Every sandbox gets the variables below, the set sbx sets plus `IS_SANDBOX`. They
 - `TZ`: from the host, in TTY sessions (`run`, `exec -it`), when set. sbx derives one when unset.
 - `TERM_PROGRAM`, `TERM_PROGRAM_VERSION`, `COLORTERM`: from the host in TTY sessions, so agents know
   your terminal shows clickable links.
-- `BROWSER=xdg-open` in `run` and `exec` of a sandbox with the browser bridge. A Linux agent without
-  a display would otherwise only print the URL. sbx sets `WAYLAND_DISPLAY` instead.
+- `BROWSER=/usr/local/bin/xdg-open` in `run` and `exec` of a sandbox with the browser bridge. A
+  Linux agent without a display would otherwise only print the URL. sbx sets `WAYLAND_DISPLAY` instead.
 
 Left out: `*_API_KEY=proxy-managed` and the `GH_TOKEN` sentinel (smolvm uses its own placeholders);
 `MCP_*`; `GIT_CONFIG_*`; the proxy variables (`PROXY_CA_CERT_B64`, `JAVA_TOOL_OPTIONS`,
@@ -326,7 +326,8 @@ for an optional entry.
 | `agent-interactive-sessions@1`, `usb-device@1` | No | No |
 | `fuse@1` | Not measured | Yes: every sandbox already has `/dev/fuse` and full capabilities inside its VM, whether a kit asks or not. So there is no separate consent, removing the kit doesn't take FUSE away, and the spec's `fuse@1/no-elevation` isn't met. An environment file's `fuse: false` takes it away: a required `fuse@1` is then refused, an optional one skipped |
 | `gpu@1`, `guest-pid@1`, `display@1` | Not measured | No, but their configs are checked as the spec reads them. `create --gpu` gives a sandbox Vulkan over virtio-gpu |
-| `kvm@1`, `auto-restart@1`, `open-url@1`, `docker-auth@1` | Not measured | No |
+| `open-url@1` | Not measured | Yes. Only a sandbox whose kit asks opens URLs, unless `browser.always` is `true`. `kit add` refuses it, as the grant is set at create. The image needs `curl` |
+| `kvm@1`, `auto-restart@1`, `docker-auth@1`, `host-port@1`, `acp@1` | Not measured | No |
 | `clipboard@1` | Not measured | No, but its config is checked as the spec reads it. smolbento can't read the host clipboard or carry images, and its text copy stays behind `clipboard.textCopy` for every sandbox, as in sbx, where the spec ties both directions to the kit's grant ([Browser and clipboard](usage.md#browser-and-clipboard)) |
 
 ### What works as in sbx

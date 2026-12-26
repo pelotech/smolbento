@@ -7,7 +7,7 @@ conformance suite at `SPEC_COMMIT` (`src/kits/mod.rs`) against smolbento, throug
 ## What is claimed
 
 The adapter claims `ssh-agent@1`, `host-mount@1`, `lifecycle@1`, `network-policy@1`/`@2`,
-`agent-context@1`/`@2`, `long-running@1`, `privileged@1`, `resources@1` and `sbx@1`, under the
+`agent-context@1`/`@2`, `long-running@1`, `open-url@1`, `privileged@1`, `resources@1` and `sbx@1`, under the
 `balanced` mode (sbx's default: under `allow-all` a kit's bounded allow bounds nothing, as the mode
 already grants the host).
 

@@ -191,7 +191,7 @@ mod tests {
         // --no-trunc: one block per setting, in full.
         let blocks = render(&t.ctx.settings, true).unwrap();
         assert!(
-            blocks.starts_with("  Key:          browser.enabled\n  Value:        true\n  Type:         bool\n  Source:       default\n  Description:  "),
+            blocks.starts_with("  Key:          browser.always\n  Value:        false\n  Type:         bool\n  Source:       default\n  Description:  "),
             "{blocks}"
         );
         assert!(!blocks.contains("…"));

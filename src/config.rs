@@ -212,6 +212,12 @@ pub const SETTINGS: &[SettingDef] = &[
         help: "Allow sandboxed processes to open URLs in the host browser. Disabling it also prevents in-sandbox OAuth logins that redirect to localhost.",
     },
     SettingDef {
+        key: "browser.always",
+        env: "SMOLBENTO_BROWSER_ALWAYS",
+        default: "false",
+        help: "Let every sandbox open URLs in the host browser, also one whose kit doesn't ask to (open-url@1). Needs browser.enabled.",
+    },
+    SettingDef {
         key: "mounts.allowSensitiveState",
         env: "SMOLBENTO_MOUNTS_ALLOW_SENSITIVE_STATE",
         default: "false",

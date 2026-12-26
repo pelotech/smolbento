@@ -81,9 +81,10 @@ not logged. A sandbox's processes can see what you send through a forward, as wi
 ## Host service units, browser and clipboard
 
 - While the sandbox runs ([Browser and clipboard](usage.md#browser-and-clipboard)), it can open
-  `https://` URLs in your browser and overwrite your clipboard, but it can't read the clipboard. A
-  malicious page opened this way runs in your real browser, with your logins. `browser.enabled
-  false` turns off URL opening. Clipboard text may be crafted to run commands when pasted, so check
+  URLs in your browser when its kit asks to (`open-url@1`, as most built-in agents do) or
+  `browser.always` is on, and overwrite your clipboard once you allow it. It can't read the
+  clipboard. A malicious page opened this way runs in your real browser, with your logins, and a
+  `localhost` URL reaches your host. `browser.enabled false` turns off URL opening. Clipboard text may be crafted to run commands when pasted, so check
   it first.
 - [Host service](usage.md#host-services) units: per sandbox with a bridge or a runtime SSH agent
   grant, smolbento writes a launchd user agent or `systemd --user` socket and service units. They

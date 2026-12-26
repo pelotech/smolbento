@@ -69,6 +69,7 @@ pub const AGENT_FILE: &str = "sbx.agent-file";
 pub const AGENT_CONTEXT: &str = "sbx.agent-context";
 pub const CREDENTIAL_INSTALL: &str = "sbx.credential-install";
 pub const LONG_RUNNING: &str = "sbx.long-running";
+pub const OPEN_URL: &str = "sbx.open-url";
 /// Created without the host loopback deny, because a `localhost` rule applied: only such a
 /// sandbox gets the gateway from `localhost` rules (see `policy::compile::HOST_GATEWAY`).
 pub const HOST_ACCESS: &str = "sbx.host-access";
@@ -193,6 +194,8 @@ pub struct Recorded {
     pub credential_install: Vec<String>,
     /// Don't stop the sandbox when its last session ends (`long-running@1`, `sbx.long-running`).
     pub long_running: bool,
+    /// A kit asked to open URLs in the host browser (`open-url@1`, `sbx.open-url`).
+    pub open_url: bool,
     /// Created without the host loopback deny, as a `localhost` rule applied (`sbx.host-access`).
     pub host_access: bool,
     /// Kit credentials whose value is formatted before smolvm sets it as a header, by env var
@@ -369,6 +372,7 @@ impl Meta {
             (AGENT_CONTEXT, self.rec.agent_context.map(|v| v.to_string())),
             (CREDENTIAL_INSTALL, list(&self.rec.credential_install)),
             (LONG_RUNNING, flag(self.rec.long_running)),
+            (OPEN_URL, flag(self.rec.open_url)),
             (HOST_ACCESS, flag(self.rec.host_access)),
             (BRIDGE, flag(self.bridge)),
             (SERVICE, flag(self.service)),
@@ -464,6 +468,7 @@ impl Meta {
                 agent_context: text(AGENT_CONTEXT).and_then(|v| v.parse().ok()),
                 credential_install: list(labels.get(CREDENTIAL_INSTALL)),
                 long_running: flag(LONG_RUNNING),
+                open_url: flag(OPEN_URL),
                 host_access: flag(HOST_ACCESS),
                 credential_formats: labels
                     .iter()
@@ -813,6 +818,7 @@ mod tests {
                 agent_files: vec!["/w/AGENTS.md".into(), "/home/agent/.codex/AGENTS.md".into()],
                 credential_install: vec!["GH_TOKEN".into(), "NPM_TOKEN".into()],
                 long_running: true,
+                open_url: true,
                 credential_formats: BTreeMap::from([
                     ("SBX_KIT_X".into(), CredFormat::Format("Bearer %s".into())),
                     (
@@ -874,6 +880,7 @@ mod tests {
             ),
             ("sbx.credential-install", "GH_TOKEN,NPM_TOKEN"),
             ("sbx.long-running", "true"),
+            ("sbx.open-url", "true"),
             ("sbx.credential-format.SBX_KIT_X", "format:Bearer %s"),
             ("sbx.credential-format.GH_TOKEN", "basic:x-access-token"),
             ("sbx.credential-service.SBX_KIT_X", "x"),

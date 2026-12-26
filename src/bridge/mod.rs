@@ -13,13 +13,15 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-pub use host::{Allowed, attach, handlers, has_display};
+pub use host::{Allowed, attach, handlers, has_display, opens_file};
 pub use http::{Handlers, serve, serve_connection};
 pub use listener::Server;
 pub use shims::{install_cmd, remove_cmd};
 
 /// Where the host socket appears in the guest (`--mount-socket`).
 pub const GUEST_SOCKET: &str = "/run/smolbento/bridge.sock";
+/// The guest shim that opens URLs, as `BROWSER` names it (`shims`).
+pub const GUEST_OPENER: &str = "/usr/local/bin/xdg-open";
 
 /// The sandbox's host socket: `/tmp/sbt-<uid>/<first 16 hex of sha256(name)>.sock`. Short on every
 /// OS (macOS caps socket paths near 104 bytes) and fixed at create, so it can't follow `TMPDIR`.
