@@ -8,8 +8,8 @@ use crate::kits::args::{ArgValues, expand, expand_value};
 use crate::kits::capability;
 use crate::kits::host_mount;
 use crate::kits::model::{
-    AgentContextReq, Cap, CapBody, CredReq, FileReq, Format, Group, Hook, ImageConfig, Kind, Kit,
-    Lifecycle, NetRule, Rules, Source, SshPhase,
+    Acp, AgentContextReq, Cap, CapBody, CredReq, FileReq, Format, Group, Hook, ImageConfig, Kind,
+    Kit, Lifecycle, NetRule, Rules, Source, SshPhase,
 };
 use crate::kits::v3;
 use crate::sandbox::Engine;
@@ -328,10 +328,31 @@ fn check_sessions(all: &[Kit]) -> Result<()> {
     Ok(())
 }
 
-/// Within one kit, a skills path or a bundled skill name may appear once.
-fn check_skill_caps(k: &Kit) -> Result<()> {
+/// Two kits may describe one agent only the same way.
+fn check_acp(all: &[Kit]) -> Result<()> {
+    let mut seen: BTreeMap<&str, (&Kit, &Acp)> = BTreeMap::new();
+    for k in all {
+        for c in &k.caps {
+            let CapBody::Acp(a) = &c.body else { continue };
+            let (first, b) = *seen.entry(&a.agent).or_insert((k, a));
+            if a != b {
+                bail!(
+                    "kits {} and {} run {} differently for acp@1",
+                    first.name,
+                    k.name,
+                    capability::display(&a.agent)
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Within one kit, a skills path, a bundled skill name or an ACP agent may appear once.
+fn check_unique_caps(k: &Kit) -> Result<()> {
     let mut paths = BTreeSet::new();
     let mut names = BTreeSet::new();
+    let mut agents = BTreeSet::new();
     for c in &k.caps {
         match &c.body {
             CapBody::AgentSkills { path, .. } if !paths.insert((c.scope(), path)) => {
@@ -339,6 +360,13 @@ fn check_skill_caps(k: &Kit) -> Result<()> {
             }
             CapBody::AgentSkill { name, .. } if !names.insert((c.scope(), name)) => {
                 bail!("kit {}: two agent-skill@1 entries are named {name}", k.name)
+            }
+            CapBody::Acp(a) if !agents.insert((c.scope(), &a.agent)) => {
+                bail!(
+                    "kit {}: two acp@1 entries run {}",
+                    k.name,
+                    capability::display(&a.agent)
+                )
             }
             _ => {}
         }
@@ -514,10 +542,11 @@ pub fn resolve_for(
     // rule a hosted sandbox could have had is safe, the reverse isn't.
     let hosted = hosted && !all.iter().flat_map(|k| &k.caps).any(falls_back);
     for k in &mut all {
-        check_skill_caps(k)?;
+        check_unique_caps(k)?;
         skipped.extend(select_groups(k, hosted)?);
     }
     check_sessions(&all)?;
+    check_acp(&all)?;
     check_lifecycle_conflicts(&all, workdir)?;
 
     let mut merged = Merged {
@@ -601,7 +630,11 @@ pub fn resolve_for(
                 CapBody::Dockerd { auto_start } => merged.add_dockerd(&k.name, *auto_start)?,
                 // Nothing to merge; `privileged@1` because a machine already runs its startup
                 // steps as root, `fuse@1` because it has `/dev/fuse` (`without_fuse` if not).
-                CapBody::Privileged | CapBody::Fuse | CapBody::Sbx | CapBody::AgentSessions => {}
+                CapBody::Privileged
+                | CapBody::Fuse
+                | CapBody::Sbx
+                | CapBody::AgentSessions
+                | CapBody::Acp(_) => {}
                 CapBody::Pending => unreachable!("expand_caps reads every pending config"),
             }
         }

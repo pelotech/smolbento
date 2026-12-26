@@ -240,6 +240,43 @@ rest). Your `-e` wins, except for `SANDBOX_NAME`, `SANDBOX_ID`, `WORKSPACE_DIR` 
 which the sandbox sets. The full list: [sbx
 compatibility](sbx-compatibility.md#sandbox-environment).
 
+## Use an agent from your editor
+
+Editors that speak the [Agent Client Protocol](https://agentclientprotocol.com/) (ACP), such as Zed
+and the JetBrains IDEs, can use an agent that runs in a sandbox. Create the sandbox with your project
+folder, then have the editor run the agent with `bento exec -i`. In Zed's settings:
+
+```json
+{
+  "agent_servers": {
+    "OpenCode in bento": {
+      "type": "custom",
+      "command": "bento",
+      "args": ["exec", "-i", "my-sandbox", "opencode", "acp"]
+    }
+  }
+}
+```
+
+| Agent | Command in the sandbox |
+|---|---|
+| `antigravity` | `agy acp --dangerously-skip-permissions` |
+| `copilot` | `copilot --acp` |
+| `cursor` | `cursor-acp cursor-agent --force acp` |
+| `devin` | `devin-cli acp` |
+| `docker-agent` | `docker-agent serve acp default` |
+| `droid` | `droid exec --output-format acp` |
+| `kiro` | `kiro-cli acp` |
+| `opencode` | `opencode acp` |
+
+- Use `-i`, not `-it`: a terminal would mix other text into the protocol.
+- Open the same folder in the editor as the sandbox has: it's at the same path in both.
+- Set the agent's key, or sign in with `bento run` first; otherwise it answers "Authentication
+  required".
+- A stopped sandbox starts by itself. If the editor is killed rather than closed, the agent can keep
+  running in the sandbox until you stop it.
+- If the editor doesn't find `bento`, give its full path (`which bento`).
+
 ## SSH into a sandbox
 
 ```sh
