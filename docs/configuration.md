@@ -160,6 +160,8 @@ name turned into `_`). Its details are stored as labels on that machine. The cor
 | `sbx.created` | Creation time, unix seconds |
 | `sbx.id` | The sandbox's `SANDBOX_ID`, a UUID made at create (a fork gets its own) |
 | `sbx.kits` | Kits applied at create, pinned to their digests, and which of their capabilities the sandbox got (`selected`) or skipped (`skipped`), by position |
+| `sbx.create` | The command that created it and the folder it ran in, for `bento recreate` |
+| `sbx.git-identity` | The Git name and email a kit's `git-identity@1` gave it |
 | `sbx.version` | The smolbento version that created it |
 
 The rest (secrets bound at create, host access, skills, and so on) are `sbx.*` labels too.

@@ -25,7 +25,7 @@ pub fn create<R: Runner>(ctx: &mut Ctx<R>, a: &CreateArgs) -> Result<i32> {
     let (mut req, workload) = kit_target(ctx, &a.targets, &a.opts, false)?;
     settle_default_name(ctx, &mut req, &a.opts, false)?;
     let p = Progress::for_ctx(ctx, a.no_progress);
-    let sb = create_reported(ctx, &p, &mut req, workload, &a.opts)?;
+    let sb = create_reported(ctx, &p, &mut req, workload, &a.opts, None)?;
     p.finish(&format!("Created sandbox {}", sb.name()));
     p.hint(&format!("bento run --name {}", sb.name()));
     Ok(0)
@@ -33,19 +33,27 @@ pub fn create<R: Runner>(ctx: &mut Ctx<R>, a: &CreateArgs) -> Result<i32> {
 
 /// Creates the sandbox `kit_target` described, reporting it to `p`: the `SANDBOX` section, then
 /// the `KITS`, `IMAGE` and `SETUP` steps. The caller prints the finish line. A taken name fails
-/// before anything is printed or any kit is fetched.
+/// before anything is printed or any kit is fetched. `replacing` (`recreate`) is the sandbox that
+/// has the name: it's deleted once the kits are loaded.
 pub(crate) fn create_reported<R: Runner>(
     ctx: &Ctx<R>,
     p: &Progress,
     req: &mut CreateRequest,
     workload: Workload,
     opts: &SandboxOpts,
+    replacing: Option<&Sandbox>,
 ) -> Result<Sandbox> {
     let extra = req.host_mounts.iter().map(|m| &m.0);
     check_sensitive(ctx, req.workspaces.iter().map(|w| &w.path).chain(extra))?;
     resolve_clone(req, opts)?;
-    provision::check_free(ctx, &req.name)?;
-    provision::check_ports_free(ctx, req.ports.iter().copied())?;
+    if replacing.is_none() {
+        provision::check_free(ctx, &req.name)?;
+    }
+    // A running sandbox holds its own ports.
+    if !replacing.is_some_and(Sandbox::is_running) {
+        provision::check_ports_free(ctx, req.ports.iter().copied())?;
+    }
+    req.rec.create = super::recreate::created(ctx, &req.name);
     // A bad `--static-mcp` fails here, not after the kits were fetched and built.
     // A built-in agent, not a kit named like one, gets its MCP config written.
     let agent = match &workload {
@@ -56,6 +64,9 @@ pub(crate) fn create_reported<R: Runner>(
     provision::mcp_attachment(ctx, req, agent)?;
     report_sandbox(p, req, &workload, opts.clone);
     let kits = Some(kit_plan(ctx, req, workload, opts, p)?);
+    if let Some(sb) = replacing {
+        delete_machine(ctx, sb)?;
+    }
     let mut steps = CreateSteps::new(p);
     let created = provision::create_with(
         ctx,
@@ -301,6 +312,12 @@ pub(crate) fn delete_keeping_remote<R: Runner>(
     sb: &Sandbox,
     forget_secrets: bool,
 ) -> Result<()> {
+    delete_machine(ctx, sb)?;
+    super::secret::forget_sandbox(ctx, sb.name(), forget_secrets)
+}
+
+/// Deletes the machine and what serves it; the sandbox's policy rules and secrets stay.
+fn delete_machine<R: Runner>(ctx: &Ctx<R>, sb: &Sandbox) -> Result<()> {
     ctx.vm.delete(&sb.machine)?;
     // The units serving its sockets go with it.
     if let Err(e) = ctx.services.remove(sb.name()) {
@@ -310,7 +327,7 @@ pub(crate) fn delete_keeping_remote<R: Runner>(
     if let Err(e) = crate::egress::forget(&ctx.paths, sb.name()) {
         crate::warning!("removing the egress state of {}: {e:#}", sb.name());
     }
-    super::secret::forget_sandbox(ctx, sb.name(), forget_secrets)
+    Ok(())
 }
 
 pub(crate) fn remove<R: Runner>(ctx: &Ctx<R>, sb: &Sandbox, forget_secrets: bool) -> Result<()> {

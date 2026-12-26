@@ -71,7 +71,7 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, a: &RunArgs) -> Result<i32> {
                 }
                 None => {
                     let p = Progress::for_ctx(ctx, a.no_progress);
-                    let sb = create_reported(ctx, &p, &mut req, workload, &a.opts)?;
+                    let sb = create_reported(ctx, &p, &mut req, workload, &a.opts, None)?;
                     p.finish(&format!("Created sandbox {}", sb.name()));
                     (sb, true)
                 }

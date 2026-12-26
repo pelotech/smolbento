@@ -7,7 +7,7 @@ conformance suite at `SPEC_COMMIT` (`src/kits/mod.rs`) against smolbento, throug
 ## What is claimed
 
 The adapter claims `ssh-agent@1`, `host-mount@1`, `lifecycle@1`, `network-policy@1`/`@2`,
-`agent-context@1`/`@2`, `agent-skill@1`, `agent-skills@1`, `long-running@1`, `open-url@1`, `privileged@1`, `resources@1` and `sbx@1`, under the
+`agent-context@1`/`@2`, `agent-skill@1`, `agent-skills@1`, `git-identity@1`, `long-running@1`, `open-url@1`, `privileged@1`, `resources@1` and `sbx@1`, under the
 `balanced` mode (sbx's default: under `allow-all` a kit's bounded allow bounds nothing, as the mode
 already grants the host).
 
@@ -26,13 +26,13 @@ The failures left are:
   they use the suite's selection controls (`--reject-capability`, records of groups) that smolbento
   doesn't have. A record isn't only what was skipped: the adapter returns retained selected and
   skipped records with each member's original kit and path, and the effective permission surface,
-  and `selection-policy` needs `recreate`. So these wait for `recreate`.
+  and `selection-policy` changes the next `recreate`.
 - The `sbx@1` workspace and identity environment checks (`environment-provided`, `-process`,
   `-internal`, `-hooks`, `-hooks-internal`, `identity-stable`, `identity-new-after-deletion`).
   They read the environment the workload's agent was launched with by `create` and `start`. Like
   sbx 0.54, smolbento starts an `sbx@1` workload's agent only on `run` (sbx 0.54 runs only
-  `sleep infinity` for the suite's own probe kit), so these checks fail on both. `identity-stable`
-  also needs a `recreate`, which smolbento doesn't have.
+  `sleep infinity` for the suite's own probe kit), so these checks fail on both. The adapter's
+  `recreate` takes only the sandbox: `bento recreate` adds kits, and never replaces them.
 
 The adapter maps `--workspace-mode internal` to a sandbox without a workspace mount (its workspace
 is the image's `WORKDIR`) and refuses `none`, `host` and `cloned`, so those scenario checks skip.
@@ -47,15 +47,12 @@ containers. No adapter verb is involved, so the adapter can't report it.
 
 Each of these has checks that fail:
 
-- `dockerd@1`: the spec's `recreate` replaces the sandbox in place, keeping the engine store, and
-  smolbento has no `recreate`.
+- `dockerd@1`: the spec's `recreate` keeps the engine store, and `bento recreate` doesn't.
 - `volume@1`: it also needs volumes kept across delete and create, with commands to list and
   remove them. smolbento keeps volumes on the sandbox's disk (see
   [sbx compatibility](../../docs/sbx-compatibility.md#kits)).
 - `fuse@1`: a kit asking for it works, but every sandbox has `/dev/fuse` and full capabilities in its
   VM, asked for or not, so `no-elevation` fails, and so do the checks that take the grant away.
-- `git-identity@1`: `recreate` is missing. `git-identity@1/global-defaults`
-  passes.
 - `credential@1`: `inject-only-no-env` finds the CA variables that install steps keep, the
   recorded difference above. The rest that ran pass.
 

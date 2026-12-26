@@ -198,12 +198,17 @@ pub fn apply(
         .iter()
         .any(|c| matches!(c.body, CapBody::Sbx));
     set_workload_fields(req, &plan.workload, agent_files);
+    // The pair a sandbox was first given stays its own across `recreate` (tck:
+    // git-identity@1/pinned-selection).
+    if m.git_identity && req.rec.git_identity.is_none() {
+        req.rec.git_identity = host_git();
+    }
     // After the workload's fields: a startup hook without `user:` runs as the workload user (the
     // session user, root for `_builder`).
     let user = req.rec.workload_user(&req.name);
     steps.startup_d = startup_d(&kits, m, &tmpfs, user);
     let git_step = if m.git_identity {
-        git_identity_step(&kits, host_git(), user)?
+        git_identity_step(&kits, req.rec.git_identity.clone(), user)?
     } else {
         None
     };

@@ -63,6 +63,27 @@ pub struct KitRecord {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skipped: Vec<usize>,
 }
+/// The command that created the sandbox, for `recreate`.
+pub const CREATE: &str = "sbx.create";
+/// The git identity (`git-identity@1`) the sandbox was given, as `[name, email]`.
+pub const GIT_IDENTITY: &str = "sbx.git-identity";
+
+/// A `create` or `run` command line, after the program's name, and the folder it ran in.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Created {
+    pub cwd: String,
+    pub args: Vec<String>,
+}
+
+impl Created {
+    /// Adds `flags` right after the subcommand; only valueless global flags can come before it.
+    pub fn add_flags(&mut self, flags: impl IntoIterator<Item = String>) {
+        let sub = self.args.iter().position(|a| a == "create" || a == "run");
+        let at = sub.map_or(self.args.len(), |i| i + 1);
+        self.args.splice(at..at, flags);
+    }
+}
+
 pub const COMMAND: &str = "sbx.command";
 /// The image config's `User` a v3 workload kit's agent runs as (`0` for root).
 pub const USER: &str = "sbx.user";
@@ -215,6 +236,10 @@ pub struct Recorded {
     pub no_fuse: bool,
     /// Starts make these guest files read-only (`sbx.read-only-files`).
     pub read_only_files: Vec<String>,
+    /// How it was created (`sbx.create`).
+    pub create: Option<Created>,
+    /// The git name and email it was given (`sbx.git-identity`), which stay its own.
+    pub git_identity: Option<(String, String)>,
     /// The saved template it was created from (`sbx.template`); `template save` refuses these.
     pub template: Option<String>,
     /// Guest env var to the `mcp:` secret whose placeholder it holds (`sbx.mcp-secret.<VAR>`).
@@ -400,6 +425,8 @@ impl Meta {
             (EGRESS, self.egress.as_ref().map(|e| e.to_label())),
             (SKILLS, self.skills.as_ref().map(|s| s.to_label())),
             (TEMPLATE, self.rec.template.clone()),
+            (CREATE, self.rec.create.as_ref().map(json)),
+            (GIT_IDENTITY, self.rec.git_identity.as_ref().map(json)),
             (MCP, self.mcp.as_ref().map(|names| names.join(","))),
         ];
         for (key, value) in optional {
@@ -468,6 +495,8 @@ impl Meta {
                 env_names: list(labels.get(ENV_NAMES)),
                 kits: json(labels, KITS).unwrap_or_default(),
                 command: json(labels, COMMAND),
+                create: json(labels, CREATE),
+                git_identity: json(labels, GIT_IDENTITY),
                 user: text(USER),
                 image_workdir: text(WORKDIR),
                 id: text(ID),

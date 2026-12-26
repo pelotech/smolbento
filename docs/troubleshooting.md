@@ -172,7 +172,9 @@ process can't judge is refused as `ambiguous request target`.
 ## `recreate required`
 
 Cause: `bento kit add` of a kit that changes what a sandbox fixes at create
-([Kits](kits.md#adding-a-kit-to-a-sandbox)). Nothing was changed. Create a new sandbox with the kit.
+([Kits](kits.md#adding-a-kit-to-a-sandbox)). Nothing was changed. Run
+`bento recreate SANDBOX --kit REF`: it deletes what is inside the sandbox
+([Usage](usage.md#recreate-a-sandbox)).
 
 ## `needs an SSH agent, but SSH_AUTH_SOCK is unset`
 

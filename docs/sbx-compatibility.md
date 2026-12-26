@@ -38,6 +38,7 @@ smolbento-only:
 
 - `start` and `exec --privileged`. sbx 0.53 dropped them; smolbento keeps them.
 - `fork`. sbx has none; its `template save` saves only the disk.
+- `recreate`. sbx has none: its docs say to `rm` the sandbox and run it again.
 - `daemon`. Accepted and does nothing.
 - `kit mounts ls|rm`. Lists and removes the directories kept for kits' host mounts. sbx keeps
   them too, with no command to see or remove them.

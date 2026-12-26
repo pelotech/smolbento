@@ -15,6 +15,7 @@ Commands:
   start       Start stopped sandboxes
   stop        Stop sandboxes, keeping their state
   rm          Remove sandboxes [aliases: remove, delete]
+  recreate    Delete a sandbox and create it again the way it was created
   prune       Remove stopped sandboxes
   df          Disk usage of templates, sandboxes and the kit cache
   reset       Reset smolbento to a fresh install: removes every sandbox, settings, policy, templates, kits, skills and secrets
