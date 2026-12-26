@@ -112,7 +112,7 @@ host mounts](kits.md#kit-host-mounts)), `--deny-network` ([Network
 policy](network-and-secrets.md#network-policy)), `--skills` ([Sharing the
 store](kits.md#sharing-the-store-with-a-sandbox)) and `--static-mcp` ([MCP
 servers](kits.md#mcp-servers)). These options are fixed at create. To change one, `rm` the sandbox
-and create it again.
+and create it again. To keep the options, use [`bento recreate`](#recreate-a-sandbox).
 
 ## Clone mode
 
@@ -488,6 +488,31 @@ WORKSPACE lists every workspace. `--json` has them as `workspaces`, and every ho
 `bento` with no arguments also lists sandboxes. `bento inspect NAME` shows one sandbox's agent, kits,
 state, image, workspace, host mounts, secrets, ports and sessions (`--json` or `--format
 json|yaml`).
+
+## Recreate a sandbox
+
+```sh
+# delete it and create it again with the same options
+bento recreate claude-myrepo
+# and add a kit
+bento recreate claude-myrepo --kit ./my-kit
+```
+
+Use it to pick up a newer kit, or a setting that's fixed at create. It loads the kits first, then
+deletes the sandbox and runs the `create` or `run` that made it again, in the same folder.
+
+- **Kept:** your folders on this computer, the options, kits added with `kit add`, the sandbox's own
+  secrets and network rules, its ID, and the Git name and email its kits gave it.
+- **Lost:** everything else in the sandbox: installed packages, Docker images, sign-ins, chat
+  history. Ports and folders added after it was created aren't added again.
+- It asks first; `-f` skips that, and is needed without a terminal.
+- It refuses a `--clone` sandbox (its work would be lost), a fork or a sandbox with forks, and one
+  made from an environment file or by bento 0.50 or older.
+- If creating fails after the delete, the error has the command to run to try again.
+
+The options are kept with the sandbox as you typed them, `-e KEY=VALUE` values included. Use a
+[secret](network-and-secrets.md#secrets) for a value that must not be stored, or `-e KEY`, which is
+read from your environment each time.
 
 ## Stop, start and remove
 

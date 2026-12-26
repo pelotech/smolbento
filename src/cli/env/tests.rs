@@ -118,7 +118,16 @@ fn create_force_runs_what_sbt_create_runs() {
         "{}",
         env_lines[create]
     );
-    assert_eq!(env_lines, lines(&plain));
+    // `recreate` repeats a typed command; a file's sandbox is made again from the file.
+    assert!(!env_lines[create].contains(" --label sbx.create="));
+    let mut plain_lines = lines(&plain);
+    let typed = (plain_lines.iter_mut())
+        .find(|l| l.starts_with("machine create"))
+        .unwrap();
+    let start = typed.find(" --label sbx.create=").unwrap();
+    let end = start + 1 + typed[start + 1..].find(" --label ").unwrap();
+    typed.replace_range(start..end, "");
+    assert_eq!(env_lines, plain_lines);
 }
 
 #[test]

@@ -231,8 +231,8 @@ names gets it, even when no kit has text. The combined text warns above 64 KiB a
 `bento kit add SANDBOX REF` applies a mixin to an existing sandbox without a restart (a stopped
 sandbox is started). A kit that changes the image, credentials, ports, volumes, host mounts, agent
 skills, the SSH agent, resources, environment variables (an exported argument included) or auto-stop
-needs a new sandbox: `kit add` refuses it and changes nothing
-([Troubleshooting](troubleshooting.md#recreate-required)). A kit that opens network access asks
+needs a new sandbox: `kit add` refuses it and changes nothing. `bento recreate SANDBOX --kit REF`
+makes one with the same options ([Usage](usage.md#recreate-a-sandbox)). A kit that opens network access asks
 first; `-y` grants it, and without a terminal it fails.
 
 ### SSH agent grant

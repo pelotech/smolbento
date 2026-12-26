@@ -16,6 +16,7 @@ mod mount;
 mod policy;
 mod ports;
 pub(crate) mod progress;
+mod recreate;
 pub(crate) mod request;
 mod run;
 pub(crate) mod secret;
@@ -191,6 +192,7 @@ fn dispatch_with<R: Runner>(
         Cmd::Start { sandboxes } => lifecycle::start(ctx, &sandboxes),
         Cmd::Stop { sandboxes, output } => lifecycle::stop(ctx, &sandboxes, &output),
         Cmd::Rm(a) => lifecycle::rm(ctx, &a),
+        Cmd::Recreate(a) => recreate::run(ctx, &a),
         Cmd::Prune(a) => lifecycle::prune(ctx, &a),
         Cmd::Df(a) => df::run(ctx, &a),
         Cmd::Reset(a) => lifecycle::reset(ctx, &a),

@@ -118,6 +118,7 @@ capabilities)
 		echo com.docker.sandbox/agent-context@2
 		echo com.docker.sandbox/agent-skill@1
 		echo com.docker.sandbox/agent-skills@1
+		echo com.docker.sandbox/git-identity@1
 		echo com.docker.sandbox/long-running@1
 		echo com.docker.sandbox/open-url@1
 		echo com.docker.sandbox/privileged@1
@@ -316,6 +317,13 @@ selection)
 				+ if $key == "skipped" then {rejected: [$path]} else {} end];
 			{selection: {capabilities: [], selected: records("selected"), skipped: records("skipped")},
 			 surface: {hostMountPaths: (.mounts // {} | keys)}}'
+	;;
+
+recreate)
+	id=$1
+	# `bento recreate` adds kits; it doesn't replace them or change arguments.
+	[ $# -eq 1 ] || die "recreate with other kits or arguments isn't supported"
+	sbt "$id" recreate --no-progress --force "$id" >&2
 	;;
 
 rm)

@@ -443,6 +443,11 @@ fn check_kit<R: Runner>(
     Ok(plan.skipped_warnings())
 }
 
+/// Whether `reference` is a path on this computer.
+pub(super) fn is_local(reference: &str) -> bool {
+    ["file", "directory"].contains(&reference_kind(reference))
+}
+
 /// What sort of reference `validate --format json` reports, from the text alone (a failed load
 /// has no source): sbx's `directory` for a kit directory.
 fn reference_kind(reference: &str) -> &'static str {
@@ -513,7 +518,7 @@ fn add<R: Runner>(
     kit.content = Content::None;
     let started = !sb.is_running();
     provision::ensure_running(ctx, &mut sb)?;
-    add_running(ctx, &sb, kit, &values, yes, started).map_err(|e| {
+    add_running(ctx, &sb, kit, reference, &values, yes, started).map_err(|e| {
         if started {
             anyhow!("{e:#}\n({name} was started for this and is still running)")
         } else {
@@ -527,6 +532,7 @@ fn add_running<R: Runner>(
     ctx: &Ctx<R>,
     sb: &Sandbox,
     mut kit: Kit,
+    reference: &str,
     values: &ArgValues,
     yes: bool,
     started: bool,
@@ -588,6 +594,7 @@ fn add_running<R: Runner>(
         rec: Recorded {
             agent_files: sb.meta.rec.agent_files.clone(),
             agent_context: sb.meta.rec.agent_context,
+            git_identity: sb.meta.rec.git_identity.clone(),
             ..Default::default()
         },
         name: name.to_string(),
@@ -706,6 +713,37 @@ fn add_running<R: Runner>(
     ctx.vm
         .set_label(&sb.machine, labels::KITS, &labels::kits_value(&kits))
         .context("recording the kit in the sandbox's labels")?;
+    let rec = &sb.meta.rec;
+    if let (Some(mut created), Some(added)) = (rec.create.clone(), kits.last()) {
+        // A registry kit is looked up again by the reference given, not the digest it had.
+        let kit = match is_local(reference) {
+            true => &added.reference,
+            false => reference,
+        };
+        let mut flags = vec!["--kit".to_string(), kit.to_string()];
+        for (k, v) in &added.args {
+            flags.extend(["--kit-arg".into(), format!("{kit_name}.{k}={v}")]);
+        }
+        created.add_flags(flags);
+        ctx.vm
+            .set_label(
+                &sb.machine,
+                labels::CREATE,
+                &serde_json::to_string(&created)?,
+            )
+            .context("recording the kit for `bento recreate`")?;
+    }
+    if let Some(pair) = &req.rec.git_identity
+        && rec.git_identity.is_none()
+    {
+        ctx.vm
+            .set_label(
+                &sb.machine,
+                labels::GIT_IDENTITY,
+                &serde_json::to_string(pair)?,
+            )
+            .context("recording the git identity in the sandbox's labels")?;
+    }
     // The first kit with agent context settles the version the later ones keep to.
     if let Some(v) = req
         .rec

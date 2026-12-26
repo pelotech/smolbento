@@ -680,6 +680,17 @@ setup:
     let out = e.ok(&["inspect", "--json", &e.name]);
     let kits = serde_json::from_str::<serde_json::Value>(&out).unwrap()["kits"].to_string();
     assert!(kits.contains("e2e-add"), "{kits}");
+
+    // `recreate` starts afresh with the added kit, under the same id.
+    let id = || e.sh_ok(&e.name, "echo $SANDBOX_ID");
+    e.ok(&["start", &e.name]);
+    let before = id();
+    root_out(&e.name, "touch /etc/e2e-left-behind");
+    e.ok(&["recreate", &e.name, "-f"]);
+    assert_eq!(id(), before);
+    let fresh = "test ! -e /etc/e2e-left-behind && test -f /etc/e2e-kit-installed";
+    assert!(root_sh(&e.name, fresh).status.success());
+    assert!(reachable(&e, "https://httpbin.org"), "the kit's allow rule");
 }
 
 /// Debian (it has bash and `usermod`) plus accounts `somebody` (uid 1234) and `numbered`

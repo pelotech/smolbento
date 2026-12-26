@@ -78,6 +78,8 @@ pub enum Cmd {
     /// Remove sandboxes
     #[command(visible_aliases = ["remove", "delete"])]
     Rm(RmArgs),
+    /// Delete a sandbox and create it again the way it was created
+    Recreate(RecreateArgs),
     /// Remove stopped sandboxes
     Prune(PruneArgs),
     /// Disk usage of templates, sandboxes and the kit cache
@@ -616,6 +618,23 @@ pub struct RmArgs {
     pub force: bool,
     #[command(flatten)]
     pub output: OutputArgs,
+}
+
+#[derive(Debug, Args)]
+pub struct RecreateArgs {
+    /// Sandbox to recreate
+    pub sandbox: String,
+    /// Kit to add to the ones it has (repeatable)
+    #[arg(long, value_name = "KIT")]
+    pub kit: Vec<String>,
+    #[command(flatten)]
+    pub kit_args: KitArgOpts,
+    /// Don't ask for confirmation
+    #[arg(short = 'f', long)]
+    pub force: bool,
+    /// Suppress progress output
+    #[arg(long = "no-progress")]
+    pub no_progress: bool,
 }
 
 #[derive(Debug, Args)]

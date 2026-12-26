@@ -1033,6 +1033,26 @@ fn adding_a_mixin_with_ports_and_env_needs_a_recreate() {
     assert!(dev_calls(&t).is_empty(), "{:#?}", dev_calls(&t));
 }
 
+/// `recreate` creates the sandbox with the kits added since, wherever they were added from.
+#[test]
+fn add_records_the_kit_for_recreate() {
+    let mut t = kit_env();
+    let create = r#"{"cwd":"/w","args":["create","shell","."]}"#;
+    dev_sandbox_labeled(&t, "running", &[("sbx.create", create)], &base());
+    v3_kit(&t, "net", NET_KIT, &[]);
+    t.sbt(&["kit", "add", "dev", "./net", "--yes"]).unwrap();
+    let net = t.ctx.cwd.join("net").canonicalize().unwrap();
+    let want = format!(
+        r#"sbx.create={{"cwd":"/w","args":["create","--kit","{}","shell","."]}}"#,
+        net.display()
+    );
+    assert!(
+        t.calls().iter().any(|c| c.ends_with(&want)),
+        "{:#?}",
+        t.calls()
+    );
+}
+
 #[test]
 fn add_applies_a_network_and_hook_mixin_live() {
     let mut t = kit_env();
