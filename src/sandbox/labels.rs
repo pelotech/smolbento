@@ -844,7 +844,6 @@ mod tests {
                         reference: "/k/b".into(),
                         provides: vec![],
                         format: None,
-                        args: Default::default(),
                         ..Default::default()
                     },
                 ],

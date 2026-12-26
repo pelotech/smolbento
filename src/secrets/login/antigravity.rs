@@ -5,7 +5,7 @@
 //! `antigravity` service and the kit.
 
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result, bail};
@@ -28,23 +28,6 @@ struct Token {
 /// `agy` renews a token in its last 5 minutes. One with more left outlasts `login::REFRESH`.
 const RENEWS: Duration = Duration::from_secs(5 * 60);
 
-pub fn sign_in(can_prompt: bool) -> Result<()> {
-    let status = Command::new("agy")
-        .args(["login", "--status"])
-        .stdin(Stdio::null())
-        .output()
-        .context("--oauth uses the agy on this machine to sign in; install it first")?;
-    if !status.status.success() {
-        if !can_prompt {
-            bail!("agy isn't signed in, and there's no terminal to do it on; run `agy login`");
-        }
-        if !Command::new("agy").arg("login").status()?.success() {
-            bail!("`agy login` failed");
-        }
-    }
-    Ok(())
-}
-
 pub fn token() -> Result<String> {
     let home = std::env::home_dir().context("no home directory")?;
     let dir = home.join(".gemini/antigravity-cli");
@@ -57,12 +40,10 @@ pub fn token() -> Result<String> {
         || {
             // Any command that uses the login renews and saves it; whether it works doesn't matter.
             let mut agy = Command::new("agy");
-            run_limited(agy.arg("models").current_dir(&dir), b"", RENEW_LIMIT).map(drop)
+            run_limited(agy.arg("models").current_dir(&dir), b"", super::LIMIT).map(drop)
         },
     )
 }
-
-const RENEW_LIMIT: Duration = Duration::from_secs(30);
 
 /// The access token `read` gives, after `renew` when it's about to expire.
 fn fresh(read: impl Fn() -> Result<String>, renew: impl Fn() -> Result<()>) -> Result<String> {

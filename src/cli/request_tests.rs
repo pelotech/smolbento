@@ -578,6 +578,25 @@ fn a_subscription_login_sets_the_mode_of_a_kit_that_takes_one() {
     }
 }
 
+/// The shipped `antigravity-login` kit applies with a stored login: its hosts are the service's
+/// (three lists that must agree, or the create is refused).
+#[test]
+fn the_antigravity_login_kit_applies_with_a_login() {
+    let t = kit_env();
+    let mut f = crate::secrets::SecretsFile::default();
+    f.set(crate::secrets::SecretEntry {
+        service: "antigravity".into(),
+        scope: "global".into(),
+        source: crate::secrets::Source::Login,
+        refresh: None,
+    });
+    f.save(&t.ctx.paths).unwrap();
+    let kit = std::path::Path::new("antigravity-login");
+    let (mut req, plan) = kit_request(&t, &["create", "shell", "--kit"], kit);
+    crate::provision::prepare_create(&t.ctx, &mut req, &[], plan.as_ref()).unwrap();
+    assert_eq!(req.rec.secrets, ["antigravity"]);
+}
+
 #[test]
 fn a_kit_format_leaves_the_user_secret_of_its_variable_alone() {
     // The user's github secret records no format and no header for GH_TOKEN.

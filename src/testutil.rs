@@ -514,7 +514,6 @@ pub fn saved_template_kits(t: &TestEnv, agent: &str) -> Vec<crate::sandbox::labe
         reference: crate::agents::kit_ref(&t.ctx.env, agent).unwrap(),
         provides: vec![],
         format: Some(crate::kits::model::Format::V3),
-        args: Default::default(),
         ..Default::default()
     }]
 }

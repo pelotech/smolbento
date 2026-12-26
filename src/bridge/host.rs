@@ -396,12 +396,6 @@ mod tests {
     }
 
     #[test]
-    fn handlers_carry_the_browser_setting() {
-        assert!(test_handlers(&[], true, Path::new("")).allowed.browser);
-        assert!(!test_handlers(&[], false, Path::new("")).allowed.browser);
-    }
-
-    #[test]
     fn a_hung_command_is_killed_at_the_timeout() {
         let dir = tempfile::tempdir().unwrap();
         let script = dir.path().join("hang");

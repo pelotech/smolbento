@@ -27,8 +27,8 @@ const ASK: &str = r#"{"id":1,"method":"initialize","params":{"clientInfo":{"name
 /// Signs in on the host unless `service`'s agent is signed in already, then checks for a token.
 pub fn sign_in(service: &str, can_prompt: bool) -> Result<()> {
     match service {
-        "antigravity" => antigravity::sign_in(can_prompt)?,
-        _ => codex_sign_in(can_prompt)?,
+        "antigravity" => agent_sign_in("agy", &["login", "--status"], can_prompt)?,
+        _ => agent_sign_in("codex", &["login", "status"], can_prompt)?,
     }
     token(service).map(drop)
 }
@@ -42,19 +42,23 @@ pub fn token(service: &str) -> Result<String> {
     }
 }
 
-fn codex_sign_in(can_prompt: bool) -> Result<()> {
-    let codex = Path::new("codex");
-    let status = Command::new(codex)
-        .args(["login", "status"])
+/// `agent` is the program; `status` its arguments that succeed only when it's signed in.
+fn agent_sign_in(agent: &str, status: &[&str], can_prompt: bool) -> Result<()> {
+    let signed_in = Command::new(agent)
+        .args(status)
         .stdin(Stdio::null())
         .output()
-        .context("--oauth uses the Codex on this machine to sign in; install it first")?;
-    if !status.status.success() {
+        .with_context(|| {
+            format!("--oauth uses the {agent} on this machine to sign in; install it first")
+        })?;
+    if !signed_in.status.success() {
         if !can_prompt {
-            bail!("Codex isn't signed in, and there's no terminal to do it on; run `codex login`");
+            bail!(
+                "{agent} isn't signed in, and there's no terminal to do it on; run `{agent} login`"
+            );
         }
-        if !Command::new(codex).arg("login").status()?.success() {
-            bail!("`codex login` failed");
+        if !Command::new(agent).arg("login").status()?.success() {
+            bail!("`{agent} login` failed");
         }
     }
     Ok(())

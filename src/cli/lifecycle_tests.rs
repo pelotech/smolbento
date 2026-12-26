@@ -478,7 +478,6 @@ fn record(reference: &str) -> crate::sandbox::labels::KitRecord {
         reference: reference.into(),
         provides: vec![],
         format: None,
-        args: Default::default(),
         ..Default::default()
     }
 }
