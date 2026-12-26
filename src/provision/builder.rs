@@ -2,6 +2,7 @@
 //! frontend in its own private dockerd, so the host needs no Docker.
 
 use std::fs::{self, File};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -371,11 +372,39 @@ fn registry_host(output: &str) -> Option<String> {
         })
 }
 
-/// Unpacks the OCI layout tar into `<built>/<sha256 of the tar>`, unless that exists already.
+/// What names a built kit in the cache: a hash of its manifests' digests. Not of the tar, whose
+/// index carries the time of the export, so every build of one image would be another copy.
+fn image_key(kit_tar: &Path) -> Result<Option<String>> {
+    let mut archive = tar::Archive::new(File::open(kit_tar)?);
+    for entry in archive.entries().context("reading the built kit")? {
+        let entry = entry.context("reading the built kit")?;
+        let path = entry.path()?.into_owned();
+        let at_top = path.strip_prefix(".").unwrap_or(&path) == Path::new("index.json");
+        if !(at_top && entry.header().entry_type().is_file()) {
+            continue;
+        }
+        let mut text = String::new();
+        entry.take(1 << 20).read_to_string(&mut text)?;
+        let index: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+        let digests: Option<Vec<&str>> = (index["manifests"].as_array())
+            .filter(|m| !m.is_empty())
+            .and_then(|m| m.iter().map(|m| m["digest"].as_str()).collect());
+        let key = |d: Vec<&str>| util::sha256_digest(d.join("\n").as_bytes())[7..].to_string();
+        return Ok(digests.map(key));
+    }
+    Ok(None)
+}
+
+/// Unpacks the OCI layout tar into `<built>/<its image key>`, unless that exists already. A tar
+/// that isn't a layout is named by its own hash, and fails where it's read.
 fn unpack(kit_tar: &Path, built: &Path, tmp: &Path) -> Result<PathBuf> {
-    let dest = built.join(
-        util::sha256_file(kit_tar).with_context(|| format!("opening {}", kit_tar.display()))?,
-    );
+    let key = match image_key(kit_tar)? {
+        Some(key) => key,
+        None => {
+            util::sha256_file(kit_tar).with_context(|| format!("opening {}", kit_tar.display()))?
+        }
+    };
+    let dest = built.join(key);
     if dest.is_dir() {
         return Ok(dest);
     }

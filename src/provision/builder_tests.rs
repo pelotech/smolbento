@@ -67,16 +67,7 @@ fn first_build_creates_starts_builds_copies_back_and_stops() {
     let kit = kit_dir();
     let out = build(&t.ctx, kit.path()).unwrap();
 
-    let tar = kit_tar();
-    let digest = util::sha256_digest(&tar);
-    assert_eq!(
-        out,
-        t.ctx
-            .paths
-            .kit_cache()
-            .join("built")
-            .join(registry::hex_of(&digest).unwrap())
-    );
+    assert_eq!(out.parent(), Some(&*t.ctx.paths.kit_cache().join("built")));
     let k = registry::read_layout(&out, Source::Local(kit.path().into())).unwrap();
     assert_eq!(k.kind, crate::kits::model::Kind::Mixin);
 
@@ -778,6 +769,32 @@ fn clear_auth_signals_are_recognised() {
     ] {
         assert!(!is_auth_failure(line), "{line}");
     }
+}
+
+/// One image built twice differs only in its index's export time: it's kept once.
+#[test]
+fn unpack_keeps_one_copy_of_an_image() {
+    let d = tempfile::tempdir().unwrap();
+    let layout = |created: &str, digest: &str| {
+        let index = format!(
+            r#"{{"manifests":[{{"digest":"sha256:{digest}","annotations":{{"created":"{created}"}}}}]}}"#
+        );
+        let mut h = tar::Header::new_gnu();
+        h.set_size(index.len() as u64);
+        h.set_mode(0o644);
+        let mut b = tar::Builder::new(Vec::new());
+        b.append_data(&mut h, "index.json", index.as_bytes())
+            .unwrap();
+        let kit_tar = d.path().join("kit.tar");
+        fs::write(&kit_tar, b.into_inner().unwrap()).unwrap();
+        let tmp = tempfile::tempdir_in(d.path()).unwrap();
+        unpack(&kit_tar, &d.path().join("built"), tmp.path()).unwrap()
+    };
+    let first = layout("10:00", "aa");
+    assert_eq!(layout("11:00", "aa"), first);
+    assert_ne!(layout("11:00", "bb"), first);
+    let kept = fs::read_to_string(first.join("index.json")).unwrap();
+    assert!(kept.contains("10:00"), "{kept}");
 }
 
 #[test]
