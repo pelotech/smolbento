@@ -76,10 +76,9 @@ pub struct Created {
 }
 
 impl Created {
-    /// Adds `flags` right after the subcommand; only valueless global flags can come before it.
+    /// Adds `flags` after the others, so kits stay in the order they were given.
     pub fn add_flags(&mut self, flags: impl IntoIterator<Item = String>) {
-        let sub = self.args.iter().position(|a| a == "create" || a == "run");
-        let at = sub.map_or(self.args.len(), |i| i + 1);
+        let at = (self.args.iter().position(|a| a == "--")).unwrap_or(self.args.len());
         self.args.splice(at..at, flags);
     }
 }
