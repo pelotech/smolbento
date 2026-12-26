@@ -613,6 +613,7 @@ fn resources_ports_volumes_and_env() {
         CapBody::Volume {
             path: "/data".into(),
             tmpfs: false,
+            size: None,
             mode: None,
         },
     );
@@ -623,6 +624,7 @@ fn resources_ports_volumes_and_env() {
         CapBody::Volume {
             path: "/scratch".into(),
             tmpfs: true,
+            size: None,
             mode: Some("1777".into()),
         },
     );
@@ -632,13 +634,11 @@ fn resources_ports_volumes_and_env() {
 
     let mut req = request();
     req.env = vec![("A".into(), "user".into())];
-    let (steps, _) = run(&p, &mut req, &mut Policy::default()).unwrap();
+    run(&p, &mut req, &mut Policy::default()).unwrap();
     assert_eq!((req.cpus, req.memory_mib), (4, 8192));
     assert_eq!(req.ports.len(), 1);
     assert_eq!((req.ports[0].guest, req.ports[0].udp), (3000, false));
     assert_ne!(req.ports[0].host, 0);
-    assert_eq!(req.volumes, ["/data"]);
-    assert_eq!(req.tmpfs, ["/scratch"]);
     assert_eq!(
         req.env,
         [
@@ -646,19 +646,6 @@ fn resources_ports_volumes_and_env() {
             ("B".into(), "kit".into())
         ]
     );
-    let (name, body) = &steps.startup_d[0];
-    assert_eq!(name, "00-volumes.sh");
-    assert!(
-        body.contains("mount -t tmpfs -o mode='1777' tmpfs '/scratch'"),
-        "{body}"
-    );
-    let mounts: Vec<String> = create::spec(&req)
-        .to_args()
-        .windows(2)
-        .filter(|w| w[0] == "-v")
-        .map(|w| w[1].clone())
-        .collect();
-    assert_eq!(mounts, ["/data"]);
 
     let mut req = request();
     req.cpus_set = true;
@@ -1763,20 +1750,6 @@ fn kit_resources_fill_only_what_the_user_left_unset() {
     bad.cpus = Some("lots".into());
     let e = apply_resources(&mut request(), &bad).unwrap_err();
     assert!(format!("{e:#}").starts_with("kit resources: invalid cpus 'lots'"));
-}
-
-#[test]
-fn volumes_split_into_tmpfs_and_disk() {
-    let vol = |path: &str, tmpfs| crate::kits::resolve::Volume {
-        path: path.into(),
-        tmpfs,
-        mode: tmpfs.then(|| "1777".into()),
-    };
-    let mut req = request();
-    let tmpfs = add_volumes(&mut req, &[vol("/a", true), vol("/b", false)]);
-    assert_eq!(req.tmpfs, ["/a"]);
-    assert_eq!(req.volumes, ["/b"]);
-    assert_eq!(tmpfs, [("/a".to_string(), Some("1777".to_string()))]);
 }
 
 /// `sbx.docker` follows the merged `dockerd@1`; a workload or mixin that only provides `docker`,

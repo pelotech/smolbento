@@ -1,0 +1,22 @@
+---
+source: tests/help.rs
+expression: help(&path)
+---
+List or remove the volumes kept for kits (volume@1)
+
+Usage: bento volume [OPTIONS] <COMMAND>
+
+Commands:
+  ls    List the kept volumes [alias: list]
+  rm    Remove kept volumes and their data; remove their sandbox first [aliases: remove, delete]
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+  -D, --debug
+          Enable debug logging: each smolvm call, and SMOLBENTO_LOG at info unless set
+
+      --no-input
+          Never prompt; commands that need an answer fail with the command to run instead
+
+  -h, --help
+          Print help

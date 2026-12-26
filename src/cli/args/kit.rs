@@ -24,6 +24,30 @@ pub enum KitMountsCmd {
     },
 }
 
+/// `volume`: the disks of kits' volumes, which outlive their sandboxes.
+#[derive(Debug, Subcommand)]
+pub enum VolumeCmd {
+    /// List the kept volumes
+    #[command(visible_alias = "list")]
+    Ls {
+        /// Only this sandbox name's volumes
+        #[arg(long)]
+        sandbox: Option<String>,
+        /// Only show volume names
+        #[arg(short, long)]
+        quiet: bool,
+        #[command(flatten)]
+        output: OutputArgs,
+    },
+    /// Remove kept volumes and their data; remove their sandbox first
+    #[command(visible_aliases = ["remove", "delete"])]
+    Rm {
+        /// Names, as `volume ls` shows them
+        #[arg(required = true)]
+        names: Vec<String>,
+    },
+}
+
 #[derive(Debug, Subcommand)]
 pub enum KitCmd {
     /// Show what a kit provides and requests

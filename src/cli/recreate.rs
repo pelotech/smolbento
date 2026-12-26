@@ -243,6 +243,36 @@ mod tests {
         );
     }
 
+    /// A tmpfs volume has no kept record, so its sandbox's own is compared.
+    /// tck: volume@1/recreate-config-compatible
+    #[test]
+    fn a_tmpfs_volume_that_changed_is_refused_before_the_delete() {
+        let mut t = kit_env();
+        let kit = r#"{"schemaVersion":"3","kind":"mixin","name":"vol","capabilities":[
+            {"type":"com.docker.sandbox/volume@1","config":{"path":"/data"}}]}"#;
+        v3_kit(&t, "vol", kit, &[]);
+        let args = [
+            "create",
+            "--name",
+            "claude-proj",
+            "claude",
+            ".",
+            "--kit",
+            "./vol",
+        ];
+        let label = created_label(&t, &args);
+        existing(
+            &t,
+            &[
+                ("sbx.create", &label),
+                ("sbx.volumes", r#"[{"path":"/data"}]"#),
+            ],
+        );
+        let e = t.sbt(&["recreate", "claude-proj", "-f"]).unwrap_err();
+        assert!(format!("{e:#}").contains("tmpfs volume /data"), "{e:#}");
+        assert!(!t.made("machine delete"), "{:#?}", t.calls());
+    }
+
     #[test]
     fn a_failed_create_says_how_to_retry() {
         let mut t = kit_env();

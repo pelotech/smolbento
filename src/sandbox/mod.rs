@@ -10,6 +10,7 @@ pub mod labels;
 pub mod name;
 pub mod options;
 pub mod session;
+mod volumes;
 
 use std::path::{Path, PathBuf};
 
@@ -64,6 +65,10 @@ pub struct StartPlan {
     pub clones: Vec<CloneStep>,
     /// Start with `--branchable` so `bento fork` can copy it; only for forkable sandboxes.
     pub branchable: bool,
+    /// Volumes this start mounts for the first time; only `create` has any.
+    pub new_volumes: Vec<crate::kits::volume::NewVolume>,
+    /// smolvm's own guest files (`agent-rootfs`), whose tools grow a new volume.
+    pub guest_tools: PathBuf,
     /// Kit steps for the first start; only `create` runs them.
     pub kit: Option<KitFirstStart>,
 }
@@ -249,9 +254,10 @@ fn start_checked<R: Runner>(
 fn name_missing_folder(sb: &Sandbox, e: anyhow::Error) -> anyhow::Error {
     let workspaces = (sb.meta.workspaces.iter()).map(|w| Workspace::from_label(w).path);
     let mounts = sb.meta.host_mounts.values().map(PathBuf::from);
-    match workspaces.chain(mounts).find(|p| !p.exists()) {
+    let disks = sb.meta.volume_disks().map(PathBuf::from);
+    match (workspaces.chain(mounts).chain(disks)).find(|p| !p.exists()) {
         Some(p) => e.context(format!(
-            "the folder {} is gone, and {} needs it to start; put it back, or remove the sandbox",
+            "{} is gone, and {} needs it to start; put it back, or remove the sandbox",
             p.display(),
             sb.name()
         )),
@@ -285,6 +291,7 @@ fn setup<R: Runner>(
     private: &dyn Fn(&Path) -> bool,
 ) -> Result<()> {
     // First, so nothing in the sandbox runs without them. Fatal, as in sbx.
+    mount_volumes(vm, sb, plan)?;
     for m in &sb.meta.added_mounts {
         let m = Workspace::from_label(m);
         vm.mount_add(&sb.machine, &m.mount()).with_context(|| {
@@ -364,6 +371,31 @@ fn setup<R: Runner>(
     Ok(())
 }
 
+fn mount_volumes<R: Runner>(vm: &Smolvm<R>, sb: &Sandbox, plan: &StartPlan) -> Result<()> {
+    if sb.meta.volumes.is_empty() {
+        return Ok(());
+    }
+    let tools = volumes::needs_tools(&plan.new_volumes);
+    if tools {
+        vm.mount_add(
+            &sb.machine,
+            &crate::smolvm::Mount {
+                host: Some(plan.guest_tools.clone()),
+                guest: volumes::TOOLS.into(),
+                read_only: true,
+            },
+        )
+        .context("mounting smolvm's guest tools, to grow a new volume")?;
+    }
+    let script = volumes::mount_script(&sb.meta.volumes, &plan.new_volumes);
+    vm.exec_captured(&ExecSpec::sh(&sb.machine, "root", script))
+        .context("mounting the kits' volumes")?;
+    if tools {
+        vm.mount_remove(&sb.machine, volumes::TOOLS)?;
+    }
+    Ok(())
+}
+
 /// What a start says when the socket directory isn't private: per socket the sandbox has.
 fn unsafe_dir_warnings(sb: &Sandbox, dir: &Path) -> Vec<String> {
     let mut out = Vec::new();
@@ -434,6 +466,7 @@ pub fn create<R: Runner>(
     }
     let spec = create::spec(&checked);
     create::check_guest_paths(&spec)?;
+    create::check_volumes(&spec, &req.kit_volumes)?;
     vm.create(&spec)
         .map_err(|e| already_created(vm, &req.name, e))?;
     let mut sb = get(vm, &req.name)?;
@@ -535,6 +568,7 @@ fn first_start<R: Runner>(
             let without = |v: &String| kit.restart_without.contains(v);
             let restart = StartPlan {
                 network,
+                new_volumes: Vec::new(),
                 env: plan
                     .env
                     .iter()

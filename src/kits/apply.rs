@@ -137,7 +137,10 @@ pub fn apply(
             req.ports.push(p);
         }
     }
-    let tmpfs = add_volumes(req, &m.volumes);
+    if m.dockerd != crate::sandbox::labels::Engine::Off {
+        req.volumes
+            .extend(super::resolve::ENGINE_STORE.map(String::from));
+    }
 
     // The user's own secrets' credentials, already in `req`: kit bindings merge with them.
     let user_creds = user_credentials(req, secrets);
@@ -206,7 +209,7 @@ pub fn apply(
     // After the workload's fields: a startup hook without `user:` runs as the workload user (the
     // session user, root for `_builder`).
     let user = req.rec.workload_user(&req.name);
-    steps.startup_d = startup_d(&kits, m, &tmpfs, user);
+    steps.startup_d = startup_d(&kits, m, user);
     let git_step = if m.git_identity {
         git_identity_step(&kits, req.rec.git_identity.clone(), user)?
     } else {
@@ -277,23 +280,6 @@ fn apply_resources(req: &mut CreateRequest, m: &Merged) -> Result<()> {
         req.memory_mib = parse_memory(mem).context("kit resources")?;
     }
     Ok(())
-}
-
-/// Adds the kits' volumes to `req`; returns the tmpfs ones with their modes.
-fn add_volumes(
-    req: &mut CreateRequest,
-    volumes: &[crate::kits::resolve::Volume],
-) -> Vec<(String, Option<String>)> {
-    let mut tmpfs = Vec::new();
-    for v in volumes {
-        if v.tmpfs {
-            req.tmpfs.push(v.path.clone());
-            tmpfs.push((v.path.clone(), v.mode.clone()));
-        } else {
-            req.volumes.push(v.path.clone());
-        }
-    }
-    tmpfs
 }
 
 /// A kit that takes a built-in service's key without naming a variable (Claude's, whose
@@ -518,19 +504,11 @@ fn kit_install_steps(
     steps
 }
 
-/// The `startup.d` scripts: tmpfs volumes first, then each kit's startup hooks, in kit order.
+/// The `startup.d` scripts: each kit's startup hooks, in kit order.
 /// `session`: the user a hook without `user:` runs as (SPEC lifecycle@1/default-users: the agent
 /// user for startup, as sessions run; v2 kits already name `agent`).
-fn startup_d(
-    kits: &[&Kit],
-    m: &Merged,
-    tmpfs: &[(String, Option<String>)],
-    session: &str,
-) -> Vec<(String, String)> {
+fn startup_d(kits: &[&Kit], m: &Merged, session: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
-    if !tmpfs.is_empty() {
-        out.push(("00-volumes.sh".into(), guest::tmpfs_script(tmpfs)));
-    }
     let mut n = 0;
     for k in kits {
         let hooks: Vec<Hook> = m

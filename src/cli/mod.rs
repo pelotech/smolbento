@@ -27,6 +27,7 @@ mod skills;
 mod ssh;
 mod template;
 mod upload_pack;
+mod volume;
 
 pub use crate::ctx::{Ctx, In, Out, Unsupported};
 pub use args::*;
@@ -212,6 +213,7 @@ fn dispatch_with<R: Runner>(
         Cmd::Ports(a) => ports::run(ctx, &a),
         Cmd::Mount(a) => mount::mount(ctx, &a),
         Cmd::Umount(a) => mount::umount(ctx, &a),
+        Cmd::Volume(v) => volume::run(ctx, v),
         Cmd::Kit(k) => kit::run(ctx, k),
         Cmd::Env(e) => env::run(ctx, e),
         Cmd::UploadPack { sandbox, path } => upload_pack::run(ctx, &sandbox, path.as_deref()),
@@ -231,7 +233,6 @@ fn dispatch_with<R: Runner>(
         Cmd::Move(_) => cloud("move"),
         Cmd::Ttl(_) => cloud("ttl"),
         Cmd::Attach(_) => cloud("attach"),
-        Cmd::Volume(_) => cloud("volume"),
         Cmd::Setup(s) => setup::run(ctx, s),
         Cmd::Tui(_) => pending("tui"),
     }

@@ -1295,6 +1295,21 @@ fn rm_needs_force_without_a_terminal() {
     );
 }
 
+/// Kept volumes get the sandbox's last writes only from a stop.
+#[test]
+fn rm_stops_a_running_sandbox_with_volumes_first() {
+    let volumes = r#"[{"path":"/data","disk":"/d/v"}]"#;
+    for (labels, stops) in [(&[("sbx.volumes", volumes)][..], true), (&[], false)] {
+        let mut t = test_env(&[]);
+        t.sandboxes(&[("dev", "running", labels)]);
+        t.sbt(&["rm", "-f", "dev"]).unwrap();
+        let calls = t.calls();
+        let at = |p: &str| calls.iter().position(|c| c.starts_with(p));
+        assert_eq!(at("machine stop").is_some(), stops, "{calls:#?}");
+        assert!(at("machine stop") < at("machine delete"), "{calls:#?}");
+    }
+}
+
 #[test]
 fn rm_asks_on_a_terminal_and_removes_only_on_yes() {
     let mut t = test_env(&[]);

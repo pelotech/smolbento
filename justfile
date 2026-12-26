@@ -188,10 +188,9 @@ release-build target builder:
             ;;
     esac
 
-# Run Docker's kit-spec conformance suite (ssh-agent@1, host-mount@1, lifecycle@1, network-policy@1
-# and @2) against the adapter in tests/conformance, listing passed checks too. Boots real VMs and
-# builds the suite's workload image (needs a hypervisor and the image builder); further arguments
-# go to `kit-tck runtime`. One slice: SMOLBENTO_TCK_CAPABILITIES=network-policy@2 just conformance.
+# Run Docker's kit-spec conformance suite (the capabilities the adapter lists) against the adapter
+# in tests/conformance, listing passed checks too. Boots real VMs and builds the suite's workload
+# image (needs a hypervisor and the image builder); further arguments go to `kit-tck runtime`. One slice: SMOLBENTO_TCK_CAPABILITIES=network-policy@2 just conformance.
 conformance *args:
     #!/usr/bin/env bash
     set -euo pipefail

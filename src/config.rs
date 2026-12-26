@@ -77,6 +77,11 @@ impl Paths {
         self.data.join("kit-host-mounts")
     }
 
+    /// The disks of kit volumes (`kits::volume`), kept after `rm` for the sandbox's name.
+    pub fn volumes(&self) -> PathBuf {
+        self.data.join("volumes")
+    }
+
     /// What the user approved for each environment file (`env::approval`), one file per sandbox
     /// name.
     pub fn env_records(&self) -> PathBuf {

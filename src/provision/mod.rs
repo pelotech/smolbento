@@ -22,6 +22,7 @@ use crate::host_service::Kind;
 use crate::kits::apply::apply;
 use crate::kits::host_mount;
 use crate::kits::resolve::Plan;
+use crate::kits::volume;
 use crate::policy::{Decision, Mode, Policy, Rule, compile};
 use crate::sandbox::labels::KitRecord;
 use crate::sandbox::{self, CloneStep, CreateRequest, Meta, Sandbox, StartPlan, name};
@@ -146,8 +147,15 @@ fn plan_for<R: Runner>(ctx: &Ctx<R>, meta: &Meta, install: bool) -> Result<Start
         egress,
         clones,
         branchable: meta.forkable() && ctx.settings.bool("fork.enabled")?,
+        new_volumes: Vec::new(),
+        guest_tools: engine_file(ctx, "agent-rootfs"),
         kit: None,
     })
+}
+
+/// A file smolvm comes with, beside its program.
+fn engine_file<R: Runner>(ctx: &Ctx<R>, name: &str) -> PathBuf {
+    ctx.smolvm.bin.with_file_name(name)
 }
 
 /// `start_if_stopped` with this context's plan.
@@ -535,6 +543,21 @@ pub fn prepare_create<R: Runner>(
         .iter()
         .map(|d| (d.host.clone(), d.guest.clone()))
         .collect();
+    let (kit_volumes, new_volumes) = volume::plan(
+        &ctx.paths.volumes(),
+        &req.name,
+        kits.map_or(&[], |p| &p.merged.volumes),
+    )?;
+    // tck: volume@1/retained-data-surfaced
+    for v in (kit_volumes.iter()).filter(|v| v.disk.is_some()) {
+        if !new_volumes.iter().any(|n| n.path() == v.path) {
+            eprintln!(
+                "Reusing {}'s kept volume {}, with its data",
+                req.name, v.path
+            );
+        }
+    }
+    (req.kit_volumes, req.new_volumes) = (kit_volumes, new_volumes);
     check_clone_overlaps(req)?;
     // So does a required SSH agent the host can't back. Before `apply`, whose install hooks
     // need to know whether they get the agent.
@@ -634,8 +657,9 @@ pub fn prepare_create<R: Runner>(
         store: crate::skills::store::Store::new(&ctx.paths).dir,
         label,
     });
-    // After every check, so a refused create makes no directories.
+    // After every check, so a refused create makes no directories or disks.
     host_mount::create_managed(&host_dirs)?;
+    volume::allocate(&engine_file(ctx, "storage-template.ext4"), &req.new_volumes)?;
     // Created empty so it can be mounted; `off` mounts nothing.
     if req
         .skills
@@ -1105,6 +1129,7 @@ pub fn create_with<R: Runner>(
                 let plan = first_start_plan(ctx, &meta)?;
                 StartPlan {
                     kit: Some(kit),
+                    new_volumes: req.new_volumes.clone(),
                     ..plan
                 }
             }
@@ -1141,6 +1166,7 @@ pub fn create_with<R: Runner>(
             &mut on_event,
         )
     })();
+    volume::settle(&req.new_volumes, result.is_ok())?;
     if result.is_err() && req.host_services.is_some() {
         // A failed first start removes the machine, and the units that were installed with it.
         let gone = matches!(sandbox::find(&ctx.vm, &req.name), Ok(None));

@@ -70,10 +70,11 @@ pub struct CreateRequest {
     /// `(host, guest)`: the `--mount` bindings until kits are applied; then every kit
     /// `host-mount@1`, in kit order (the `sbx.host-mounts` label).
     pub host_mounts: Vec<(PathBuf, String)>,
-    /// Extra guest-only volumes (kit `volume@1`, non-tmpfs).
+    /// Directories on the sandbox's own disk rather than its overlay (`dockerd@1`'s store).
     pub volumes: Vec<String>,
-    /// tmpfs volumes, mounted by a kit startup step (`mount -t tmpfs`), not by smolvm.
-    pub tmpfs: Vec<String>,
+    /// The kits' `volume@1`s, and the ones this create allocates.
+    pub kit_volumes: Vec<super::labels::VolumeMount>,
+    pub new_volumes: Vec<crate::kits::volume::NewVolume>,
     /// A Smolfile workload kit, passed with `--smolfile`.
     pub smolfile: Option<PathBuf>,
     /// Created without the browser and clipboard bridge: the host's socket directory isn't
@@ -145,6 +146,7 @@ pub fn meta(req: &CreateRequest) -> Meta {
             .iter()
             .map(|(host, guest)| (guest.clone(), host.display().to_string()))
             .collect(),
+        volumes: req.kit_volumes.clone(),
         egress: req.egress.as_ref().map(|p| p.label.clone()),
         // Internal sandboxes run untrusted build steps: never an agent.
         ssh_agent: req
@@ -173,6 +175,21 @@ pub fn drop_unsafe_bridge(
         dir.display(),
         req.name
     ))
+}
+
+/// Refuses a kit volume that would hide something smolvm mounts: volumes are mounted after it.
+pub fn check_volumes(spec: &CreateSpec, volumes: &[super::labels::VolumeMount]) -> Result<()> {
+    let mounted = (spec.mounts.iter().map(|m| &m.guest))
+        .chain(spec.mount_sockets.iter().map(|(_, guest)| guest));
+    for guest in mounted {
+        if let Some(v) = (volumes.iter()).find(|v| Path::new(guest).starts_with(&v.path)) {
+            bail!(
+                "a kit's volume at {} would hide {guest}, which is mounted there",
+                v.path
+            );
+        }
+    }
+    Ok(())
 }
 
 /// Refuses a guest path smolvm can't start a machine with: it passes them on the kernel's command
@@ -306,6 +323,7 @@ pub fn spec(req: &CreateRequest) -> CreateSpec {
         image: req.image.clone(),
         labels: meta.to_labels(),
         mounts,
+        disks: meta.volume_disks().map(Into::into).collect(),
         mount_sockets,
         workdir: meta
             .clone_repo

@@ -99,6 +99,46 @@ required_unclaimed() {
 	' "$1"
 }
 
+# The workload is the reference whose kit says `kind: workload` (the suite may list a mixin first),
+# else the first; the rest are mixins, in order.
+workload_of() {
+	for ref in "$@"; do
+		if grep -qsx 'kind: *"\{0,1\}workload"\{0,1\}' "$ref"/*.yaml; then
+			echo "$ref"
+			return
+		fi
+	done
+	echo "$1"
+}
+
+# A kit requiring a capability type this adapter doesn't claim is refused, even where smolbento
+# could provide it: the claim is what the suite judges.
+check_claimed() {
+	for ref in "$@"; do
+		[ -d "$ref" ] || continue
+		for f in "$ref"/*.yaml "$ref"/*.yml; do
+			[ -f "$f" ] || continue
+			t=$(required_unclaimed "$f")
+			if [ -n "$t" ]; then
+				echo "refusing: $f requires unclaimed $t" >&2
+				return 1
+			fi
+		done
+	done
+}
+
+refusals='is not supported by smolbento|needs an SSH agent, but|needs your git identity|and a sandbox uses one version|both declare | at capabilities\[|another skill already uses the name|needs a skills directory|conflicts with another kit|kept volume .* has |tmpfs volume .* has another |whole number of bytes'
+# Runs `sbt` with its output on stderr; 2 for a refusal. smolbento exits 1 for every error, and its
+# refusals are told apart by message, which is why this lives in the adapter.
+or_refused() {
+	err=$(mktemp) status=0
+	sbt "$@" 2>"$err" >&2 || status=$?
+	cat "$err" >&2
+	if [ "$status" -ne 0 ] && grep -qE "$refusals" "$err"; then status=2; fi
+	rm -f "$err"
+	return "$status"
+}
+
 [ $# -gt 0 ] || die "usage: smolbento-adapter <verb> [args]"
 verb=$1
 shift
@@ -110,6 +150,7 @@ capabilities)
 		printf '%s\n' "$SMOLBENTO_TCK_CAPABILITIES" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; /^$/d; /\//!s#^#com.docker.sandbox/#'
 	else
 		echo com.docker.sandbox/ssh-agent@1
+		echo com.docker.sandbox/volume@1
 		echo com.docker.sandbox/host-mount@1
 		echo com.docker.sandbox/lifecycle@1
 		echo com.docker.sandbox/network-policy@1
@@ -177,12 +218,7 @@ create)
 		esac
 	done
 	[ ${#refs[@]} -gt 0 ] || die "create needs at least one kit reference"
-	# The workload is the reference whose kit says `kind: workload` (the suite may list a mixin
-	# first), else the first; the rest are mixins, in order.
-	for ref in "${refs[@]}"; do
-		if [ -z "$first" ] && grep -qsx 'kind: *"\{0,1\}workload"\{0,1\}' "$ref"/*.yaml; then first=$ref; fi
-	done
-	[ -n "$first" ] || first=${refs[0]}
+	first=$(workload_of "${refs[@]}")
 	for ref in "${refs[@]}"; do [ "$ref" = "$first" ] || extra+=(--kit "$ref"); done
 	[ -n "$name" ] || name=kit-tck-$(od -An -tx1 -N5 /dev/urandom | tr -d ' \n')
 	case "$name" in *[!a-zA-Z0-9_-]*) die "invalid sandbox name: $name" ;; esac
@@ -190,20 +226,10 @@ create)
 	rm -f "$state/$id.agent" "$state/$id.known-hosts"
 	[ -z "$agent" ] || printf '%s\n' "$agent" >"$state/$id.agent"
 	[ -z "$known_hosts" ] || printf '%s\n' "$known_hosts" >"$state/$id.known-hosts"
-	# A kit requiring a capability type this adapter doesn't claim is refused, even where
-	# smolbento could provide it: the claim is what the suite judges.
-	for ref in "$first" ${extra[@]+"${extra[@]}"}; do
-		[ -d "$ref" ] || continue
-		for f in "$ref"/*.yaml "$ref"/*.yml; do
-			[ -f "$f" ] || continue
-			t=$(required_unclaimed "$f")
-			if [ -n "$t" ]; then
-				echo "refusing: $f requires unclaimed $t" >&2
-				rm -f "$state/$id.agent" "$state/$id.known-hosts"
-				exit 2
-			fi
-		done
-	done
+	if ! check_claimed "$first" ${extra[@]+"${extra[@]}"}; then
+		rm -f "$state/$id.agent" "$state/$id.known-hosts"
+		exit 2
+	fi
 	# The isolated store holds only the suite's marker skill (§2.3), so the missing and empty
 	# scenarios just take it away, and the next create without one puts it back.
 	store=$home/data/agent-skills
@@ -233,21 +259,12 @@ create)
 	fi
 	# The first reference is the workload; no workspace path makes a mountless sandbox.
 	status=0
-	err=$(mktemp)
-	GIT_CONFIG_GLOBAL=$git_config GIT_CONFIG_NOSYSTEM=1 \
-		sbt "$id" create --no-progress --skills "$skills" --name "$id" "$first" ${extra[@]+"${extra[@]}"} 2>"$err" >&2 || status=$?
-	cat "$err" >&2
+	export GIT_CONFIG_GLOBAL=$git_config GIT_CONFIG_NOSYSTEM=1
+	or_refused "$id" create --no-progress --skills "$skills" --name "$id" "$first" ${extra[@]+"${extra[@]}"} || status=$?
 	if [ "$status" -ne 0 ]; then
 		rm -f "$state/$id.agent" "$state/$id.known-hosts"
-		# smolbento exits 1 for every error; its refusals are told apart by message, which is
-		# why this lives in the adapter.
-		if grep -qE 'is not supported by smolbento|needs an SSH agent, but|needs your git identity|and a sandbox uses one version|both declare | at capabilities\[|another skill already uses the name|needs a skills directory' "$err"; then
-			status=2
-		fi
-		rm -f "$err"
 		exit "$status"
 	fi
-	rm -f "$err"
 	echo "$id"
 	;;
 
@@ -288,6 +305,18 @@ wait-idle)
 	# `run` session ends (never after a grace period), so there is nothing to disconnect or wait for.
 	;;
 
+# Every kept volume of the name, mounted or not, with or without its sandbox.
+volume-paths | volume-storage)
+	sbt none volume ls --sandbox "$1" --json | jq '[.[].mount_path]'
+	;;
+
+volume-rm)
+	names=$(sbt none volume ls --sandbox "$1" --json |
+		jq -r --arg path "${2:-}" '.[] | select($path == "" or .mount_path == $path) | .name')
+	# shellcheck disable=SC2086 # one name per word
+	[ -z "$names" ] || sbt none volume rm $names >&2
+	;;
+
 host-mounts)
 	# Through `kit mounts ls`, smolbento's own listing; `[]` when there are none.
 	sbt none kit mounts ls --json |
@@ -321,9 +350,48 @@ selection)
 
 recreate)
 	id=$1
-	# `bento recreate` adds kits; it doesn't replace them or change arguments.
-	[ $# -eq 1 ] || die "recreate with other kits or arguments isn't supported"
-	sbt "$id" recreate --no-progress --force "$id" >&2
+	shift
+	# Other kits or arguments go into the command `bento recreate` repeats (the `sbx.create` label),
+	# put back if it refuses: only the adapter needs to replace kits, `--kit` adds one.
+	label=$(sbt "$id" smolvm machine status --name "sbx-$id" --json | jq -r '.labels["sbx.create"]')
+	new=$label
+	refs=() kit_args=()
+	while [ $# -gt 0 ]; do
+		case "$1" in
+		--arg) kit_args+=("$2"); shift 2 ;;
+		*) refs+=("$(kit_ref "$1")"); shift ;;
+		esac
+	done
+	if [ ${#refs[@]} -gt 0 ]; then
+		check_claimed "${refs[@]}" || exit 2
+		first=$(workload_of "${refs[@]}")
+		mixins=()
+		for ref in "${refs[@]}"; do [ "$ref" = "$first" ] || mixins+=("$ref"); done
+		# The arguments the new kits declare (`args:`, two spaces in): a value kept for a kit that
+		# is gone would be refused as unknown.
+		declared=$(for ref in "${refs[@]}"; do cat "$ref"/*.yaml; done |
+			sed -n '/^args:/,/^[a-z]/s/^  \([A-Za-z_][A-Za-z0-9_]*\):.*/\1/p' | jq -Rn '[inputs]')
+		# Up to the kits, `create` writes: create --no-progress --skills MODE --name ID WORKLOAD. The
+		# earlier kits go; other options stay.
+		new=$(jq -c --arg first "$first" --argjson declared "$declared" '.args |= (.[0:6] + [$first]
+			+ (.[7:] as $rest | [range(0; $rest | length; 2) | $rest[.:. + 2] | select(.[0] != "--kit"
+				and (.[0] != "--kit-arg" or ((.[1] | split("=")[0]) as $n | $declared | index($n))))]
+				| add // []))
+			| .args += ($ARGS.positional | map(["--kit", .]) | add // [])' \
+			--args ${mixins[@]+"${mixins[@]}"} <<<"$new")
+	fi
+	for a in ${kit_args[@]+"${kit_args[@]}"}; do
+		new=$(jq -c --arg name "${a%%=*}" --arg a "$a" '.args |= (.[7:] as $rest | .[0:7]
+			+ ([range(0; $rest | length; 2) | $rest[.:. + 2]
+				| select((.[0] == "--kit-arg" and (.[1] | startswith($name + "="))) | not)] | add // [])
+			+ ["--kit-arg", $a])' <<<"$new")
+	done
+	set_create() { sbt "$id" smolvm machine update --name "sbx-$id" --label "sbx.create=$1" >&2; }
+	[ "$new" = "$label" ] || set_create "$new"
+	status=0
+	or_refused "$id" recreate --no-progress --force "$id" || status=$?
+	if [ "$status" -ne 0 ] && [ "$new" != "$label" ]; then set_create "$label" || true; fi
+	exit "$status"
 	;;
 
 rm)

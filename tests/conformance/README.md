@@ -15,8 +15,7 @@ already grants the host).
 
 All 11 `ssh-agent@1` checks pass: a workload's first process starts only once the start's install
 steps, files, agent context and startup hooks are done, and after the runtime agent's unit is up.
-`agent-context@2/delivery`, `materialized` and `mixed-versions` pass; `selection-boundaries` needs
-`volume@1`, not claimed, so it skips.
+`agent-context@2/delivery`, `materialized` and `mixed-versions` pass.
 
 The failures left are:
 
@@ -48,9 +47,6 @@ containers. No adapter verb is involved, so the adapter can't report it.
 Each of these has checks that fail:
 
 - `dockerd@1`: the spec's `recreate` keeps the engine store, and `bento recreate` doesn't.
-- `volume@1`: it also needs volumes kept across delete and create, with commands to list and
-  remove them. smolbento keeps volumes on the sandbox's disk (see
-  [sbx compatibility](../../docs/sbx-compatibility.md#kits)).
 - `fuse@1`: a kit asking for it works, but every sandbox has `/dev/fuse` and full capabilities in its
   VM, asked for or not, so `no-elevation` fails, and so do the checks that take the grant away.
 - `credential@1`: `inject-only-no-env` finds the CA variables that install steps keep, the

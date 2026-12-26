@@ -1,0 +1,21 @@
+---
+source: tests/help.rs
+expression: help(&path)
+---
+Remove kept volumes and their data; remove their sandbox first
+
+Usage: bento volume rm [OPTIONS] <NAMES>...
+
+Arguments:
+  <NAMES>...
+          Names, as `volume ls` shows them
+
+Options:
+  -D, --debug
+          Enable debug logging: each smolvm call, and SMOLBENTO_LOG at info unless set
+
+      --no-input
+          Never prompt; commands that need an answer fail with the command to run instead
+
+  -h, --help
+          Print help

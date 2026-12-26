@@ -42,22 +42,6 @@ fn sh(script: &str) -> std::process::Output {
 }
 
 #[test]
-fn a_mounted_tmpfs_with_a_space_in_its_path_is_seen() {
-    let d = tempfile::tempdir().unwrap();
-    let mounts = d.path().join("mounts");
-    let script = tmpfs_script(&[("/data/my cache".into(), None)])
-        .replace("/proc/mounts", &mounts.display().to_string())
-        .replace("mkdir -p", "true")
-        .replace("mount -t", "echo MOUNT");
-    std::fs::write(&mounts, "tmpfs /data/my\\040cache tmpfs rw 0 0\n").unwrap();
-    let out = String::from_utf8(sh(&script).stdout).unwrap();
-    assert!(!out.contains("MOUNT"), "{out}");
-    std::fs::write(&mounts, "tmpfs /data/my tmpfs rw 0 0\n").unwrap();
-    let out = String::from_utf8(sh(&script).stdout).unwrap();
-    assert!(out.contains("MOUNT"), "{out}");
-}
-
-#[test]
 fn hook_script_passes_only_declared_env() {
     let h = hook(HookCmd::Shell("echo hi".into()), &["FOO"]);
     assert_eq!(

@@ -37,6 +37,7 @@ finish. If it exits, the machine stays up. `bento run` still starts its own sess
 |---|---|
 | `docker` | The shipped Docker kit |
 | `git-signing` | The shipped [git-signing kit](#the-git-signing-kit) |
+| `claude-history` | Keeps Claude Code's chats when a sandbox is removed ([kit volumes](#kit-volumes)) |
 | `antigravity-login` | Signs [Antigravity in with your Google subscription](network-and-secrets.md#antigravity-with-a-google-subscription) |
 | `nix` | smolbento's [Nix kit](#the-nix-kit), pulled from `ghcr.io/pelotech/smolbento/kits/nix:latest` |
 | `docker.io/acme/kit:1`, `ghcr.io/acme/kit@sha256:…` | A published kit, pulled from its registry |
@@ -48,7 +49,7 @@ v2 and v3 kits can't share a sandbox. The built-in agents are v3 kits; `docker` 
 go with either.
 
 A local kit is always a path (`./my-kit`, `../kits/my-kit`, `.`, or absolute). A bare word is never
-a local kit, even if a directory has that name; only `antigravity-login`, `docker`,
+a local kit, even if a directory has that name; only `antigravity-login`, `claude-history`, `docker`,
 `git-signing` and `nix` are bare kit names. `bento create my-kit` is an unknown agent and `--kit my-kit` an error. Write
 `docker.io/library/alpine` for the alpine image.
 
@@ -125,8 +126,8 @@ What a kit does, and when:
   service's secret goes only to its own hosts ([Security](SECURITY.md#kits)). A credential needed
   only for install is available during install; the sandbox then restarts once without it: its
   variable is gone, and requests to its hosts go out without it.
-- Volumes live on the sandbox's disk and are removed with it. Host mounts are shared and kept ([kit
-  host mounts](#kit-host-mounts)).
+- Volumes are kept for the next sandbox of the same name ([kit volumes](#kit-volumes)). Host mounts
+  are kept too, and shared by the kit's sandboxes ([kit host mounts](#kit-host-mounts)).
 
 Only Docker Hub kits and smolbento's own (`ghcr.io/pelotech/smolbento/`) load by default, plus local
 kits. See [Configuration](configuration.md) for
@@ -278,6 +279,35 @@ file](environments.md#environments-sbxenvyaml) does the same.
 these directories. `bento kit mounts ls` lists them (`ID`, the kit, its path, the host directory;
 `--json` too), and `bento kit mounts rm ID…` deletes them with their contents, refusing one a
 sandbox still mounts. `reset` deletes them with the rest of smolbento's data.
+
+### Kit volumes
+
+A kit's `volume@1` is a disk of its own, for one sandbox name. `rm`, `prune` and `recreate` keep it,
+and the next sandbox with that name gets it back, data included. For example, to keep Claude Code's
+chats:
+
+```sh
+bento run --name my-app claude . --kit claude-history
+bento rm my-app
+# the chats are still there: claude --resume
+bento run --name my-app claude . --kit claude-history
+# see and delete kept volumes; remove the sandbox first
+bento volume ls
+bento volume rm NAME
+```
+
+- Anyone who creates a sandbox with that name on your account gets the data, whichever kits it uses
+  at that path. `create` says when it reuses a volume.
+- `size` is a limit, 512 MiB when the kit gives none (a smaller size still gets 512 MiB). The disk
+  takes space on your computer as data is written, up to that size.
+- A kit that changes a kept volume's `size`, `mode` or `tmpfs` is refused, and nothing is changed.
+  Remove the volume to start empty with the new settings.
+- The data is only on this computer, in one file per volume under bento's data directory. Losing the
+  disk or running `bento reset` destroys it. If a volume's file is missing, `create` and `start`
+  fail rather than starting empty.
+- A sandbox with volumes can't be forked, and `template save` leaves their data out.
+- Docker's own data (`dockerd@1`) isn't a volume: it goes with the sandbox.
+- A `tmpfs: true` volume is in memory and emptied on every stop.
 
 ### The builder sandbox
 

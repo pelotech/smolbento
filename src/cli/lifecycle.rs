@@ -65,6 +65,27 @@ pub(crate) fn create_reported<R: Runner>(
     report_sandbox(p, req, &workload, opts.clone);
     let kits = Some(kit_plan(ctx, req, workload, opts, p)?);
     if let Some(sb) = replacing {
+        // Refused now rather than after the delete.
+        let volumes = kits.as_ref().map_or(&[][..], |p| &p.merged.volumes);
+        let (mounts, _) = crate::kits::volume::plan(&ctx.paths.volumes(), &req.name, volumes)?;
+        // A tmpfs has no kept record to compare with, only the sandbox's own.
+        // tck: volume@1/recreate-config-compatible
+        let tmpfs = sb.meta.volumes.iter().filter(|v| v.disk.is_none());
+        for old in tmpfs {
+            if let Some(new) = (mounts.iter()).find(|m| m.path == old.path && *m != old) {
+                let setting = match new {
+                    m if m.disk.is_some() => "tmpfs setting",
+                    m if m.size != old.size => "size",
+                    _ => "mode",
+                };
+                bail!(
+                    "{}'s tmpfs volume {} has another {setting} in its kits now\n  try: the \
+                     earlier kit, or bento rm {0} and create it again",
+                    sb.name(),
+                    old.path
+                );
+            }
+        }
         delete_machine(ctx, sb)?;
     }
     let mut steps = CreateSteps::new(p);
@@ -290,6 +311,13 @@ fn stop_quietly<R: Runner>(ctx: &Ctx<R>, sb: &Sandbox) -> Result<()> {
 /// Deletes a sandbox and its per-sandbox policy; `forget_secrets` also drops its own secrets.
 fn delete_sandbox<R: Runner>(ctx: &Ctx<R>, sb: &Sandbox, forget_secrets: bool) -> Result<()> {
     delete_keeping_remote(ctx, sb, forget_secrets)?;
+    if !crate::kits::volume::kept(&ctx.paths.volumes(), Some(sb.name()))?.is_empty() {
+        eprintln!(
+            "Kept {0}'s volumes for a sandbox of the same name\n  to delete them: bento volume rm \
+             $(bento volume ls -q --sandbox {0})",
+            sb.name()
+        );
+    }
     let mut repos: Vec<String> = sb.meta.cloned_repos().into_iter().map(|c| c.top).collect();
     // Every extra clone is one of its workspaces; `remove_remote` takes only smolbento's own.
     if sb.meta.clones_unreadable {
@@ -318,6 +346,16 @@ pub(crate) fn delete_keeping_remote<R: Runner>(
 
 /// Deletes the machine and what serves it; the sandbox's policy rules and secrets stay.
 fn delete_machine<R: Runner>(ctx: &Ctx<R>, sb: &Sandbox) -> Result<()> {
+    // Its volumes outlive it, and only a stop promises to write them out.
+    if sb.is_running()
+        && sb.meta.volume_disks().next().is_some()
+        && let Err(e) = ctx.vm.stop(&sb.machine)
+    {
+        crate::warning!(
+            "stopping {} first: {e:#}; its volumes may miss the last writes",
+            sb.name()
+        );
+    }
     ctx.vm.delete(&sb.machine)?;
     // The units serving its sockets go with it.
     if let Err(e) = ctx.services.remove(sb.name()) {

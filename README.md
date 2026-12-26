@@ -69,6 +69,8 @@ in [`kits/`](kits):
   sandboxes. It never sees the host's.
 - [`git-signing`](kits/git-signing): commits signed with a key from your SSH agent, for any
   agent (`--kit git-signing`).
+- [`claude-history`](kits/claude-history): Claude Code's chats, kept when the sandbox is removed
+  (`--kit claude-history`).
 - [`nix`](kits/nix): Nix with flakes, direnv and nix-direnv, for any agent (`--kit nix`).
 
 See [Kits](docs/kits.md#kits) to add your own.

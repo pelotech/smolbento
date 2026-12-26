@@ -124,6 +124,7 @@ Sign a kit with `bento kit sign --help`.
 | `~/.local/share/smolbento/env/` | Your approval record for each environment file (`<name>.toml`) |
 | `~/.local/share/smolbento/templates/` | Saved templates: `templates.json` and the `<id>.smolmachine` packs |
 | `~/.local/share/smolbento/egress/<sandbox>/` | A hosted-egress sandbox's CA (its private key included; it can sign for any host, and the egress process decrypts only secret hosts and hosts with request rules), its interceptor token and `egress.log` (denied connections, unresolved secrets by name), in a 0700 directory. Removed with the sandbox. |
+| `~/.local/share/smolbento/volumes/` | [Kit volumes](kits.md#kit-volumes): a disk file and a `.json` record each, kept after their sandboxes are removed. `bento reset` deletes them. |
 | `~/.local/share/smolbento/kit-host-mounts/` | Kit [host mounts](kits.md#kit-host-mounts), kept after their sandboxes are removed |
 | `~/Library/Application Support/smolbento/launchd/dev.smolbento.<id>.<sandbox>.<agent\|bridge\|egress>.plist` (macOS), `~/.config/systemd/user/smolbento-<id>-<sandbox>-<agent\|bridge\|egress>.socket` and `…@.service` (`….service` for egress) (Linux) | [Host service](usage.md#host-services) units, one per socket of a sandbox; `<id>` is a short hash of the data dir. Removed with the sandbox. |
 | `~/Library/Application Support/smolbento/sock/` (macOS), `$XDG_RUNTIME_DIR/smolbento/` (Linux) | Their sockets, mode 0600 in a private (0700) directory. Without a service manager, sockets are `/tmp/sbt-<uid>/`, served while attached. |
@@ -162,6 +163,7 @@ name turned into `_`). Its details are stored as labels on that machine. The cor
 | `sbx.kits` | Kits applied at create, pinned to their digests, and which of their capabilities the sandbox got (`selected`) or skipped (`skipped`), by position |
 | `sbx.create` | The command that created it and the folder it ran in, for `bento recreate` |
 | `sbx.git-identity` | The Git name and email a kit's `git-identity@1` gave it |
+| `sbx.volumes` | Where each kit volume is mounted, and its disk on this computer |
 | `sbx.version` | The smolbento version that created it |
 
 The rest (secrets bound at create, host access, skills, and so on) are `sbx.*` labels too.

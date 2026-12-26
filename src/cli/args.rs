@@ -130,6 +130,9 @@ pub enum Cmd {
     /// Secrets for agents: sandboxes see placeholders, smolvm sends the real value
     #[command(subcommand, visible_alias = "secrets")]
     Secret(SecretCmd),
+    /// List or remove the volumes kept for kits (volume@1)
+    #[command(subcommand)]
+    Volume(VolumeCmd),
     /// Inspect, validate and add kits
     #[command(subcommand)]
     Kit(KitCmd),
@@ -160,8 +163,6 @@ pub enum Cmd {
     Ttl(Passthrough),
     #[command(hide = true)]
     Attach(Passthrough),
-    #[command(hide = true)]
-    Volume(Passthrough),
     /// git runs this for a clone sandbox's remote (`uploadpack`); stdout is git's stream
     #[command(name = "_upload-pack", hide = true)]
     UploadPack {
