@@ -95,6 +95,7 @@ fn build_with<R: Runner>(ctx: &Ctx<R>, dir: &Path, mint: Minter) -> Result<PathB
         .tempdir_in(&cache)
         .with_context(|| format!("creating a temp dir in {}", cache.display()))?;
     let kit_tar = tmp.path().join("kit.tar");
+    let built = cache.join("built");
 
     // Every setup on the smolvm home shares the builder: another build could delete, recreate or
     // stop it under this one.
@@ -133,15 +134,17 @@ fn build_with<R: Runner>(ctx: &Ctx<R>, dir: &Path, mint: Minter) -> Result<PathB
                 Ok(())
             }
         })
-        .and_then(|()| run_build(ctx, &sb.machine, dir, &desc, &kit_tar, &unbound));
+        .and_then(|()| run_build(ctx, &sb.machine, dir, &desc, &kit_tar, &built, &unbound));
     if !was_running
         && sb.is_running()
         && let Err(e) = ctx.vm.stop(&sb.machine)
     {
         crate::warning!("stopping the {BUILDER} sandbox: {e:#}");
     }
-    result?;
-    unpack(&kit_tar, &cache.join("built"), tmp.path())
+    match result? {
+        Some(cached) => Ok(cached),
+        None => unpack(&kit_tar, &built, tmp.path()),
+    }
 }
 
 /// The builder's binding for its `i`th stored registry (sorted by host): smolvm sets the
@@ -273,15 +276,17 @@ fn root(machine: &str, cmd: &[&str]) -> ExecSpec {
 /// Selects the kit frontend for a descriptor without the syntax line.
 const FRONTEND: &str = "BUILDKIT_SYNTAX=docker/sandbox-kit:3";
 
-/// Copies the context in, builds it, copies the OCI tar out, and always removes `/build/<n>`.
+/// Copies the context in and builds it, and always removes `/build/<n>`. Returns the kit in
+/// `built` when this image is there already, else copies it out as the tar `kit_tar`.
 fn run_build<R: Runner>(
     ctx: &Ctx<R>,
     machine: &str,
     dir: &Path,
     desc: &str,
     kit_tar: &Path,
+    built: &Path,
     unbound: &[String],
-) -> Result<()> {
+) -> Result<Option<PathBuf>> {
     let n = format!(
         "/build/{}-{}",
         std::process::id(),
@@ -291,7 +296,7 @@ fn run_build<R: Runner>(
     // `schemaVersion`) has the build name the frontend instead.
     let frontend_named = fs::read(dir.join(desc)).is_ok_and(|b| starts_with_syntax(&b));
     let exec = |cmd: &[&str]| ctx.vm.exec_captured(&root(machine, cmd));
-    let (ctx_dir, guest_kit_tar) = (format!("{n}/ctx"), format!("{n}/kit.tar"));
+    let (ctx_dir, guest_kit) = (format!("{n}/ctx"), format!("{n}/kit"));
     let result = (|| {
         exec(&["mkdir", "-p", &n]).context("preparing the build in the builder")?;
         // Like a Docker build context: links stay links instead of pulling in what they point at.
@@ -300,7 +305,8 @@ fn run_build<R: Runner>(
             .context("copying the kit into the builder")?;
         let (file, output) = (
             format!("{ctx_dir}/{desc}"),
-            format!("type=oci,dest={guest_kit_tar}"),
+            // A directory: writing one tar of every layer takes seconds, and copying it out more.
+            format!("type=oci,tar=false,dest={guest_kit}"),
         );
         let mut build = vec!["docker", "buildx", "build"];
         if !frontend_named {
@@ -308,9 +314,16 @@ fn run_build<R: Runner>(
         }
         build.extend(["-f", &file, "--output", &output, &ctx_dir]);
         exec(&build).map_err(|e| build_error(dir, &e, unbound))?;
+        // The same image as an earlier build stays in the builder.
+        let index = exec(&["cat", &format!("{guest_kit}/index.json")]);
+        let cached = index.ok().and_then(|o| index_key(&o.stdout));
+        if let Some(cached) = cached.map(|key| built.join(key)).filter(|p| p.is_dir()) {
+            return Ok(Some(cached));
+        }
         ctx.vm
-            .download(machine, &guest_kit_tar, kit_tar)
-            .context("copying the built kit out of the builder")
+            .archive(machine, &guest_kit, kit_tar)
+            .context("copying the built kit out of the builder")?;
+        Ok(None)
     })();
     if let Err(e) = exec(&["rm", "-rf", &n]) {
         crate::warning!("removing {n} in the {BUILDER} sandbox: {e:#}");
@@ -385,14 +398,21 @@ fn image_key(kit_tar: &Path) -> Result<Option<String>> {
         }
         let mut text = String::new();
         entry.take(1 << 20).read_to_string(&mut text)?;
-        let index: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
-        let digests: Option<Vec<&str>> = (index["manifests"].as_array())
-            .filter(|m| !m.is_empty())
-            .and_then(|m| m.iter().map(|m| m["digest"].as_str()).collect());
-        let key = |d: Vec<&str>| util::sha256_digest(d.join("\n").as_bytes())[7..].to_string();
-        return Ok(digests.map(key));
+        return Ok(index_key(&text));
     }
     Ok(None)
+}
+
+/// `image_key` of a layout's `index.json`.
+fn index_key(index: &str) -> Option<String> {
+    let index: serde_json::Value = serde_json::from_str(index).ok()?;
+    let digests: Vec<&str> = (index["manifests"]
+        .as_array()
+        .filter(|m| !m.is_empty())?
+        .iter())
+    .map(|m| m["digest"].as_str())
+    .collect::<Option<_>>()?;
+    Some(util::sha256_digest(digests.join("\n").as_bytes())[7..].to_string())
 }
 
 /// Unpacks the OCI layout tar into `<built>/<its image key>`, unless that exists already. A tar
