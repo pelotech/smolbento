@@ -1,6 +1,7 @@
 //! Format-neutral kit model. Parsers (v3, v2) produce it; the resolver and apply code consume it.
 
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
 use std::path::PathBuf;
 
 use anyhow::{Result, bail};
@@ -278,6 +279,7 @@ pub enum CapBody {
         auto_start: bool,
     },
     AgentSessions,
+    Acp(Acp),
     /// `ssh-agent@1`: the user's SSH agent in these phases. Unrestricted signs anything; a
     /// bounded entry signs only `sign` namespaces and `authenticate` logins.
     SshAgent {
@@ -413,6 +415,23 @@ pub struct Hook {
     /// `env` lists them. Set on v3 startup hooks when merged; a `clean_env` hook gets only what it
     /// lists anyway.
     pub listed_runtime_env: bool,
+}
+
+/// `acp@1`: how to run `agent` for an editor. Checked and otherwise unused: `bento exec -i` runs it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Acp {
+    /// Normalized, once parsed.
+    pub agent: String,
+    pub command: HookCmd,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    #[serde(rename = "protocolVersion", default = "acp_v1")]
+    pub protocol_version: NonZeroU32,
+}
+
+fn acp_v1() -> NonZeroU32 {
+    NonZeroU32::MIN
 }
 
 /// A hook's command, read from a v3 `lifecycle@1` config as a string or an argv list.

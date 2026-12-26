@@ -661,6 +661,32 @@ fn skill(source: &str, name: &str) -> CapBody {
     }
 }
 
+/// tck: acp@1/agent-unique, acp@1/composition
+#[test]
+fn acp_agents_are_unique_in_a_kit_and_agree_across_kits() {
+    const ACP: &str = "com.docker.sandbox/acp@1";
+    let acp = |program: &str| {
+        CapBody::Acp(Acp {
+            agent: "claude".into(),
+            command: HookCmd::Argv(vec![program.into()]),
+            env: Default::default(),
+            protocol_version: std::num::NonZeroU32::MIN,
+        })
+    };
+    let w = || workload("w").cap(ACP, true, acp("a"));
+    run(w(), vec![mixin("m").cap(ACP, false, acp("a"))]).unwrap();
+    let e = run(w(), vec![mixin("m").cap(ACP, false, acp("b"))]).unwrap_err();
+    assert!(
+        format!("{e:#}").contains("kits w and m run claude differently"),
+        "{e:#}"
+    );
+    let e = run(w().cap(ACP, true, acp("a")), vec![]).unwrap_err();
+    assert!(
+        format!("{e:#}").contains("kit w: two acp@1 entries run claude"),
+        "{e:#}"
+    );
+}
+
 /// agent-sessions@2 is exclusive with @1 across kits too: two kits describing the workload's
 /// agent are two authors (spec agent-sessions@2 "Shape").
 #[test]

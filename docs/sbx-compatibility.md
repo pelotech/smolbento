@@ -319,6 +319,7 @@ for an optional entry.
 | `privileged@1` | Yes | Accepted, with no effect of its own: a kit's steps can already run as root (`user: "0"`), so smolbento passes no extra flag |
 | `dockerd@1` | Yes | Yes: dockerd starts before startup steps, waited for up to 60 s, and the start fails if it doesn't answer (`/var/log/dockerd.log`). Elevation needs nothing extra: smolbento starts dockerd as root, and a kit's steps can run as root (`user: "0"`). Granted without asking while `docker.enabled` is on (`tck: dockerd@1/explicit-consent` is a SHOULD); with it off, a required one is refused and an optional one skipped |
 | `agent-sessions@1`, `@2` | Declaration only (`@2` not measured) | Declaration only; the two are exclusive |
+| `acp@1` | Not measured | Declaration only: checked as the spec says. Run its command with `bento exec -i` ([Use an agent from your editor](usage.md#use-an-agent-from-your-editor)) |
 | `host-mount@1` | Yes | Yes: a directory on your machine, shared by the kit's sandboxes and kept after `rm` (see below). A path holding `:` is refused, because smolvm reads it as host:guest (the spec allows it) |
 | `ssh-agent@1` | Yes | Yes, with `sign` and `authenticate` limits, served by a service unit ([SSH agent](#ssh-agent)) |
 | `agent-skills@1`, `agent-skill@1` | Yes | Yes ([Skills](#skills)). `kit add` refuses a kit with either, as it does `host-mount@1`. `agent-skill@1` with `name: null` means no name |
@@ -327,7 +328,7 @@ for an optional entry.
 | `fuse@1` | Not measured | Yes: every sandbox already has `/dev/fuse` and full capabilities inside its VM, whether a kit asks or not. So there is no separate consent, removing the kit doesn't take FUSE away, and the spec's `fuse@1/no-elevation` isn't met. An environment file's `fuse: false` takes it away: a required `fuse@1` is then refused, an optional one skipped |
 | `gpu@1`, `guest-pid@1`, `display@1` | Not measured | No, but their configs are checked as the spec reads them. `create --gpu` gives a sandbox Vulkan over virtio-gpu |
 | `open-url@1` | Not measured | Yes. Only a sandbox whose kit asks opens URLs, unless `browser.always` is `true`. `kit add` refuses it, as the grant is set at create. The image needs `curl` |
-| `kvm@1`, `auto-restart@1`, `docker-auth@1`, `host-port@1`, `acp@1` | Not measured | No |
+| `kvm@1`, `auto-restart@1`, `docker-auth@1`, `host-port@1` | Not measured | No |
 | `clipboard@1` | Not measured | No, but its config is checked as the spec reads it. smolbento can't read the host clipboard or carry images, and its text copy stays behind `clipboard.textCopy` for every sandbox, as in sbx, where the spec ties both directions to the kit's grant ([Browser and clipboard](usage.md#browser-and-clipboard)) |
 
 ### What works as in sbx

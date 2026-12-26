@@ -1350,6 +1350,62 @@ capabilities:
     assert_eq!(k.caps[0].body, CapBody::Pending);
 }
 
+/// tck: acp@1/config-valid (the spec's own cases)
+#[test]
+fn acp_config_is_checked() {
+    use serde_json::{Value, json};
+    let acp = |config: Value| body("com.docker.sandbox/acp@1", Some(config));
+    let same = acp(json!({"agent": "claude", "command": ["a"], "env": {}, "protocolVersion": 1}));
+    assert_eq!(
+        acp(json!({"agent": "claude", "command": ["a"]})).unwrap(),
+        same.unwrap()
+    );
+    for ok in [
+        json!({"agent": "claude", "command": "adapter --stdio", "env": {"EMPTY": ""}}),
+        json!({"agent": "claude", "command": ["adapter", ""], "protocolVersion": 2}),
+    ] {
+        assert!(matches!(acp(ok).unwrap(), CapBody::Acp(_)));
+    }
+    assert!(body("com.docker.sandbox/acp@1", None).is_err());
+    let bad_with = |key: &str, value: Value| {
+        let mut c = json!({"agent": "claude", "command": ["adapter"]});
+        c[key] = value;
+        assert!(acp(c.clone()).is_err(), "{c}");
+    };
+    for agent in [
+        json!(null),
+        json!("claude@1.0.0"),
+        json!("Claude"),
+        json!(" claude "),
+    ] {
+        bad_with("agent", agent);
+    }
+    for command in [
+        json!(null),
+        json!("  "),
+        json!([]),
+        json!([" ", "arg"]),
+        json!(["adapter", null]),
+        json!(["adapter", 3]),
+        json!(["adapter", "\0"]),
+    ] {
+        bad_with("command", command);
+    }
+    for env in [
+        json!(null),
+        json!({"MODE": null}),
+        json!({"MODE": 7}),
+        json!({"BAD-NAME": "x"}),
+        json!({"MODE": "\0"}),
+    ] {
+        bad_with("env", env);
+    }
+    for version in [json!(null), json!(0), json!(-1), json!(1.5)] {
+        bad_with("protocolVersion", version);
+    }
+    bad_with("loadSession", json!(true));
+}
+
 /// tck: open-url@1/no-config
 #[test]
 fn open_url_takes_no_config() {

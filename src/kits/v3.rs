@@ -14,7 +14,7 @@ use serde_json::Value;
 
 use super::descriptor::{self, ApiKeyCfg, OAuthCfg, ResourcesCfg};
 use crate::kits::model::*;
-use crate::kits::{CAP_NS, args, capability};
+use crate::kits::{CAP_NS, args, capability, guest};
 use crate::skills::Mode;
 
 /// Parses a published descriptor (SPEC-v3 §9): the one Docker's kit frontend wrote into a kit
@@ -378,6 +378,31 @@ fn no_config(config: Option<Value>) -> Result<()> {
     Ok(())
 }
 
+fn acp(config: Option<Value>) -> Result<Acp> {
+    let mut a: Acp = decode(config)?;
+    a.agent = match capability::parse_provide(&a.agent) {
+        Ok(p) if p.version.is_none() && a.agent.trim() == a.agent => p.name,
+        _ => bail!(
+            "agent {:?} must be a name from `provides`, without a version",
+            a.agent
+        ),
+    };
+    let words = match &a.command {
+        HookCmd::Shell(s) => std::slice::from_ref(s),
+        HookCmd::Argv(argv) => argv,
+    };
+    if words.first().is_none_or(|w| w.trim().is_empty()) {
+        bail!("command is empty");
+    }
+    if let Some(name) = a.env.keys().find(|k| !guest::is_env_name(k)) {
+        bail!("{name:?} isn't an environment variable name");
+    }
+    if words.iter().chain(a.env.values()).any(|s| s.contains('\0')) {
+        bail!("command and env can't contain NUL");
+    }
+    Ok(a)
+}
+
 /// The top-level config fields of `ty` that stay text when a whole reference fills them (SPEC-v3
 /// §6): a volume's size and octal mode, which would otherwise read as numbers.
 pub(crate) fn text_fields(ty: &str) -> &'static [&'static str] {
@@ -563,6 +588,7 @@ pub(crate) fn body(ty: &str, config: Option<Value>) -> Result<CapBody> {
         }
         // Its command templates matter to the agent launcher, not to the kit model.
         "agent-sessions@1" | "agent-sessions@2" => CapBody::AgentSessions,
+        "acp@1" => CapBody::Acp(acp(config)?),
         "ssh-agent@1" => ssh_agent(decode(config)?)?,
         "agent-skills@1" => {
             let c: AgentSkillsCfg = decode(config)?;
@@ -610,7 +636,7 @@ pub(crate) fn body(ty: &str, config: Option<Value>) -> Result<CapBody> {
                 name,
             }
         }
-        // usb-device, kit-registry, agent-interactive-sessions, acp and anything unknown.
+        // usb-device, kit-registry, agent-interactive-sessions and anything unknown.
         _ => CapBody::Unsupported,
     })
 }
