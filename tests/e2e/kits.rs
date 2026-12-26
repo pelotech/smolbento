@@ -693,6 +693,64 @@ setup:
     assert!(reachable(&e, "https://httpbin.org"), "the kit's allow rule");
 }
 
+/// A kit's volumes are mounted before its install steps, outlive the sandbox for the next one of
+/// its name, and go with `volume rm`. One is larger than the blank disk, so it's grown.
+#[test]
+#[ignore = "boots real VMs; run with `just e2e`"]
+pub(crate) fn volumes_outlive_the_sandbox() {
+    let e = E2e::new("volumes");
+    let kit = e.v3_kit_dir(
+        "e2e-volumes",
+        r#"schemaVersion: "3"
+kind: mixin
+displayName: V
+version: "1.0.0"
+capabilities:
+  - type: com.docker.sandbox/volume@1
+    config: {path: /data/big, size: 2g, mode: "0750"}
+  - type: com.docker.sandbox/volume@1
+    config: {path: /data}
+  - type: com.docker.sandbox/volume@1
+    config: {path: /scratch, tmpfs: true, mode: "1777"}
+  - type: com.docker.sandbox/lifecycle@1
+    config:
+      install:
+        - command: echo run >> /data/installs; stat -c '%u %a' /data/big > /data/big/owner
+"#,
+    );
+    e.real_agent_kits();
+    let create = || e.create(&e.name, &["--kit", &kit, "shell"]);
+    create();
+    let kb = root_out(&e.name, "df -k /data/big | awk 'END {print $2}'");
+    assert!(kb.trim().parse::<u64>().unwrap() > 1 << 20, "{kb}");
+    assert_eq!(root_out(&e.name, "cat /data/big/owner").trim(), "1000 750");
+    root_out(&e.name, "echo x > /scratch/x; chown 4321 /data/big/owner");
+
+    e.ok(&["stop", &e.name]);
+    e.ok(&["start", &e.name]);
+    let kept = "cat /data/installs; stat -c %u /data/big/owner; ls /scratch";
+    assert_eq!(root_out(&e.name, kept), "run\n4321\n");
+
+    // Written just before: the running sandbox is stopped first, so it's on the disk.
+    root_out(&e.name, "echo late >> /data/installs");
+    e.ok(&["rm", "-f", &e.name]);
+    create();
+    assert_eq!(
+        root_out(&e.name, "cat /data/installs; ls /data/big"),
+        "run\nlate\nrun\nowner\n"
+    );
+    let names = || e.ok(&["volume", "ls", "-q", "--sandbox", &e.name]);
+    let out = e.sbt(&["volume", "rm", names().lines().next().unwrap()]);
+    assert!(!out.status.success(), "a sandbox has it");
+    e.ok(&["rm", "-f", &e.name]);
+    let kept = names();
+    let mut rm = vec!["volume", "rm"];
+    rm.extend(kept.lines());
+    assert_eq!(rm.len(), 4);
+    e.ok(&rm);
+    assert_eq!(names(), "");
+}
+
 /// Debian (it has bash and `usermod`) plus accounts `somebody` (uid 1234) and `numbered`
 /// (uid 4321), a `BASH_ENV` file, `WORKDIR /x`, and env vars `E2E_DECLARED` and `E2E_UNDECLARED`,
 /// published as a workload kit whose image `USER` is `user`. Its command reports who and where it

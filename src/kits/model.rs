@@ -255,6 +255,8 @@ pub enum CapBody {
     Volume {
         path: String,
         tmpfs: bool,
+        /// In bytes.
+        size: Option<u64>,
         mode: Option<String>,
     },
     /// A runtime-owned host directory at `path`, shared by the kit's sandboxes. `mode` is applied

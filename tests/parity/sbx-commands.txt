@@ -257,3 +257,8 @@ policy check http https://api.example.com/v1/items
 policy check http --sandbox my-sandbox --method POST https://api.example.com/v1/items
 policy check http --json 'https://api.example.com/search?team=platform'
 secret set-custom --host api.example.com --env API_KEY --header X-Api-Key --value-stdin
+volume ls --sandbox my-sandbox
+volume list -q
+volume ls --json
+volume rm sandbox-volume-0123abcd
+volume remove a b

@@ -1,0 +1,22 @@
+# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+kind: mixin
+displayName: Claude history
+description: Keeps Claude Code's chats when the sandbox is removed, for the next one of its name.
+# x-release-please-start-version
+version: "0.50.0"
+# x-release-please-end
+provides: [claude-history]
+
+capabilities:
+  # Claude Code keeps each project's chats and memory here, one directory per project.
+  - type: com.docker.sandbox/volume@1
+    config:
+      path: /home/agent/.claude/projects
+      size: 5g
+
+  # Mounting the volume makes `.claude` as root when the image doesn't have it.
+  - type: com.docker.sandbox/lifecycle@1
+    config:
+      install:
+        - command: "chown agent: /home/agent/.claude"

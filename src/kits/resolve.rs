@@ -45,11 +45,15 @@ fn context_version(ty: &str) -> u8 {
     if ty.ends_with("@1") { 1 } else { 2 }
 }
 
-/// A `volume@1` request: a directory on the sandbox's disk, or a tmpfs with `mode`.
+/// A `volume@1` request: a disk of its own (see `super::volume`), or a tmpfs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Volume {
+    /// The kit that first declared it: a host mount there conflicts with it.
+    pub kit: String,
     pub path: String,
     pub tmpfs: bool,
+    /// In bytes.
+    pub size: Option<u64>,
     pub mode: Option<String>,
 }
 
@@ -143,16 +147,15 @@ pub struct Merged {
     pub dockerd: Engine,
     /// `ssh-agent@1` entries merged per phase, plus a built-in agent's implicit runtime grant.
     pub ssh_agent: AgentGrant,
-    /// The kit that first declared each volume path: a host mount there conflicts with it.
-    volume_kits: BTreeMap<String, String>,
-    /// The kit that first declared `dockerd@1`: it owns `/var/lib/docker` and below.
+    /// The kit that first declared `dockerd@1`: it owns `ENGINE_STORE`.
     dockerd_kit: Option<String>,
 }
 
-const ENGINE_STORE: &str = "/var/lib/docker";
+/// Docker's and containerd's data, on the sandbox's own disk.
+pub const ENGINE_STORE: [&str; 2] = ["/var/lib/docker", "/var/lib/containerd"];
 /// Paths reach here canonical: volume@1's cleaned at parse, host-mount@1's required canonical.
 fn in_engine_store(path: &str) -> bool {
-    std::path::Path::new(path).starts_with(ENGINE_STORE)
+    (ENGINE_STORE.iter()).any(|d| std::path::Path::new(path).starts_with(d))
 }
 
 impl Merged {
@@ -162,38 +165,27 @@ impl Merged {
         }
     }
 
-    fn add_volume(
-        &mut self,
-        kit: &str,
-        path: &str,
-        tmpfs: bool,
-        mode: &Option<String>,
-    ) -> Result<()> {
+    fn add_volume(&mut self, new: Volume) -> Result<()> {
+        let (kit, path) = (&new.kit, &new.path);
         self.check_engine_store(kit, path)?;
-        if let Some(h) = self.host_mounts.iter().find(|h| h.path == path) {
+        if let Some(h) = self.host_mounts.iter().find(|h| h.path == *path) {
             bail!("{}", one_owner(&h.kit, kit, path));
         }
-        match self.volumes.iter().find(|v| v.path == path) {
-            Some(v) if v.tmpfs != tmpfs || v.mode != *mode => {
+        match self.volumes.iter().find(|v| v.path == *path) {
+            Some(v) if (v.tmpfs, v.size, &v.mode) != (new.tmpfs, new.size, &new.mode) => {
                 bail!("kit {kit}: volume {path} conflicts with another kit's request")
             }
             Some(_) => {}
-            None => {
-                self.volumes.push(Volume {
-                    path: path.into(),
-                    tmpfs,
-                    mode: mode.clone(),
-                });
-                self.volume_kits.insert(path.into(), kit.into());
-            }
+            None => self.volumes.push(new),
         }
         Ok(())
     }
 
     fn add_host_mount(&mut self, k: &Kit, path: &str, mode: &Option<String>) -> Result<()> {
         self.check_engine_store(&k.name, path)?;
-        let owner = self.host_mounts.iter().find(|h| h.path == path);
-        if let Some(a) = owner.map(|h| &h.kit).or(self.volume_kits.get(path)) {
+        let mut owners = (self.host_mounts.iter().map(|h| (&h.kit, &h.path)))
+            .chain(self.volumes.iter().map(|v| (&v.kit, &v.path)));
+        if let Some((a, _)) = owners.find(|(_, p)| *p == path) {
             bail!("{}", one_owner(a, &k.name, path));
         }
         self.host_mounts.push(HostMount {
@@ -209,7 +201,7 @@ impl Merged {
     fn check_engine_store(&self, kit: &str, path: &str) -> Result<()> {
         match &self.dockerd_kit {
             Some(d) if in_engine_store(path) => {
-                bail!("kit {kit}: {path} is in {ENGINE_STORE}, which kit {d}'s dockerd@1 owns")
+                bail!("kit {kit}: {path} is Docker's own storage, which kit {d}'s dockerd@1 owns")
             }
             _ => Ok(()),
         }
@@ -218,22 +210,10 @@ impl Merged {
     /// Elevation and a private, persistent engine store; the engine starts if any kit says so.
     fn add_dockerd(&mut self, kit: &str, auto_start: bool) -> Result<()> {
         if self.dockerd_kit.is_none() {
-            if let Some(v) = self.volumes.iter().find(|v| in_engine_store(&v.path)) {
-                let owner = self.volume_kits.get(&v.path).map_or("another kit", |o| o);
-                bail!(
-                    "kit {kit}: dockerd@1 owns {ENGINE_STORE}, but {owner} uses {}",
-                    v.path
-                );
-            }
-            if let Some(h) = self.host_mounts.iter().find(|h| in_engine_store(&h.path)) {
-                bail!(
-                    "kit {kit}: dockerd@1 owns {ENGINE_STORE}, but {} uses {}",
-                    h.kit,
-                    h.path
-                );
-            }
-            for dir in [ENGINE_STORE, "/var/lib/containerd"] {
-                self.add_volume(kit, dir, false, &None)?;
+            let mut others = (self.volumes.iter().map(|v| (&v.kit, &v.path)))
+                .chain(self.host_mounts.iter().map(|h| (&h.kit, &h.path)));
+            if let Some((other, path)) = others.find(|(_, p)| in_engine_store(p)) {
+                bail!("kit {kit}: dockerd@1 owns Docker's storage, but {other} uses {path}");
             }
             self.dockerd_kit = Some(kit.into());
         }
@@ -594,9 +574,18 @@ pub fn resolve_for(
                     });
                 }
                 CapBody::Port { container, udp } => merged.add_port(*container, *udp),
-                CapBody::Volume { path, tmpfs, mode } => {
-                    merged.add_volume(&k.name, path, *tmpfs, mode)?;
-                }
+                CapBody::Volume {
+                    path,
+                    tmpfs,
+                    size,
+                    mode,
+                } => merged.add_volume(Volume {
+                    kit: k.name.clone(),
+                    path: path.clone(),
+                    tmpfs: *tmpfs,
+                    size: *size,
+                    mode: mode.clone(),
+                })?,
                 CapBody::HostMount { path, mode } => merged.add_host_mount(k, path, mode)?,
                 CapBody::AgentSkills { path, mode } => merged.skill_dirs.push(SkillDir {
                     path: path.clone(),

@@ -322,6 +322,35 @@ fn a_guest_path_smolvm_cant_use_is_refused_before_the_machine_is_made() {
     }
 }
 
+#[test]
+fn a_volume_that_would_hide_a_workspace_is_refused_before_the_machine_is_made() {
+    for (path, ok) in [
+        ("/w", false),
+        ("/w/p", false),
+        ("/w/p/cache", true),
+        ("/w2", true),
+    ] {
+        let vm = created_vm();
+        let req = CreateRequest {
+            workspaces: vec![crate::workspace::Workspace {
+                path: "/w/p".into(),
+                target: None,
+                read_only: false,
+            }],
+            kit_volumes: vec![super::super::labels::VolumeMount {
+                path: path.into(),
+                disk: None,
+                size: None,
+                mode: None,
+            }],
+            ..request()
+        };
+        let made = create(&vm, &req, &plan(), |_| unreachable!(), &mut |_| {});
+        assert_eq!(made.is_ok(), ok, "{path}: {:?}", made.err());
+        assert!(ok || vm.runner().call_lines().is_empty());
+    }
+}
+
 const LAUNCH: &str = "exec dockerd >/var/log/dockerd.log 2>&1";
 const PROBE: &str = "curl -sf --unix-socket /var/run/docker.sock http://localhost/_ping >/dev/null \
                      2>&1 || docker version >/dev/null 2>&1";

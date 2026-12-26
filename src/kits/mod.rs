@@ -17,6 +17,7 @@ pub mod smolfile;
 pub mod trust;
 pub mod v2;
 pub mod v3;
+pub mod volume;
 pub mod warn;
 
 /// The namespace of the kit spec's capability types (`com.docker.sandbox/<name>@<version>`).

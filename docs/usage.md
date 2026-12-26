@@ -200,6 +200,7 @@ bento fork claude-myrepo --name claude-try-b
 ```
 
 `fork` copies a running sandbox (memory, processes and disk) and prints the new names, one per line.
+A sandbox with [kit volumes](kits.md#kit-volumes) can't be forked.
 A stopped sandbox is started first. Copies are copy-on-write, so they're quick and small. After that
 they diverge. A file written in one isn't seen in the others or the original.
 
@@ -501,7 +502,7 @@ bento recreate claude-myrepo --kit ./my-kit
 Use it to pick up a newer kit, or a setting that's fixed at create. It loads the kits first, then
 deletes the sandbox and runs the `create` or `run` that made it again, in the same folder.
 
-- **Kept:** your folders on this computer, the options, kits added with `kit add`, the sandbox's own
+- **Kept:** your folders on this computer, [kit volumes](kits.md#kit-volumes), the options, kits added with `kit add`, the sandbox's own
   secrets and network rules, its ID, and the Git name and email its kits gave it.
 - **Lost:** everything else in the sandbox: installed packages, Docker images, sign-ins, chat
   history. Ports and folders added after it was created aren't added again.

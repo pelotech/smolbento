@@ -131,6 +131,11 @@ not listed here.
 - **Published ports** listen on `127.0.0.1` and `[::1]`, up to 4096 per machine. Ports below 1024 work
   on macOS too. `-p ADDRESS:HOST:GUEST` publishes on another host address, but only at create or on a
   stopped machine: `machine update` refuses one on a running machine.
+- **Extra disks:** `--disk PATH` at create attaches a host file, which the guest sees as `/dev/vdc`,
+  `/dev/vdd`… in the order given. smolvm never formats or mounts it. `machine stop` writes it out;
+  `delete` doesn't promise to, so stop first. A machine with one can't be branched. Kit volumes are
+  copies of the blank ext4 disk `storage-template.ext4` beside the smolvm binary, grown with the
+  `resize2fs` in its `agent-rootfs` before the first mount (it fails on a mounted disk).
 - **Files:** `machine cp` uploads a directory like `cp -r` (following symlinks), but downloads single
   files only. `machine files --name M upload-folder|download|archive|list` (`--name` only, absolute
   guest paths, a running machine) uploads a folder keeping links as links (the destination's parent

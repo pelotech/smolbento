@@ -65,6 +65,7 @@ fn vol(path: &str, tmpfs: bool) -> CapBody {
     CapBody::Volume {
         path: path.into(),
         tmpfs,
+        size: None,
         mode: None,
     }
 }
@@ -586,8 +587,10 @@ fn conflicting_volume_configs_fail_and_identical_ones_merge() {
     assert_eq!(
         p.merged.volumes,
         [Volume {
+            kit: "a".into(),
             path: "/data".into(),
             tmpfs: false,
+            size: None,
             mode: None
         }]
     );
@@ -1378,16 +1381,8 @@ fn dockerd_merges_auto_start_true_wins() {
 fn dockerd_brings_the_engine_store() {
     for auto_start in [true, false] {
         let p = run(workload("w").cap(DD, false, dockerd(auto_start)), vec![]).unwrap();
-        let got: Vec<_> = (p.merged.volumes.iter())
-            .map(|v| (&*v.path, v.tmpfs, v.mode.as_deref()))
-            .collect();
-        assert_eq!(
-            got,
-            [
-                ("/var/lib/docker", false, None),
-                ("/var/lib/containerd", false, None)
-            ]
-        );
+        assert!(p.merged.volumes.is_empty(), "on the sandbox's own disk");
+        assert_ne!(p.merged.dockerd, Engine::Off);
     }
 }
 

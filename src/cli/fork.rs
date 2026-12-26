@@ -55,6 +55,9 @@ fn check_forkable(sb: &Sandbox) -> Result<()> {
     if sb.meta.writable_host_folder() {
         bail!("fork needs a sandbox with no writable host folder; create it with --clone");
     }
+    if sb.meta.volume_disks().next().is_some() {
+        bail!("forking a sandbox with a kit's volumes isn't supported: they belong to its name");
+    }
     Ok(())
 }
 
@@ -529,7 +532,7 @@ mod tests {
 
     #[test]
     fn refusals_make_no_branch() {
-        let cases: [Refusal; 4] = [
+        let cases: [Refusal; 5] = [
             (
                 &[("sbx.workspaces", "[\"/w/p\"]")],
                 &["fork", "a"],
@@ -544,6 +547,11 @@ mod tests {
                 &[("sbx.fork-of", "x")],
                 &["fork", "a"],
                 "forking a fork isn't supported yet",
+            ),
+            (
+                &[("sbx.volumes", r#"[{"path":"/data","disk":"/d/v"}]"#)],
+                &["fork", "a"],
+                "kit's volumes isn't supported",
             ),
             (
                 &[],

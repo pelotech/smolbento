@@ -68,6 +68,19 @@ pub const CREATE: &str = "sbx.create";
 /// The git identity (`git-identity@1`) the sandbox was given, as `[name, email]`.
 pub const GIT_IDENTITY: &str = "sbx.git-identity";
 
+/// How a sandbox mounts a kit's `volume@1`: its disk on the host, or none for a tmpfs.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct VolumeMount {
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disk: Option<String>,
+    /// In bytes, as the kit asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+}
+
 /// A `create` or `run` command line, after the program's name, and the folder it ran in.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Created {
@@ -111,6 +124,8 @@ pub const SSH_AGENT: &str = "sbx.ssh-agent";
 pub const EGRESS: &str = "sbx.egress";
 /// Kit host mounts: a JSON object of guest path to host directory.
 pub const HOST_MOUNTS: &str = "sbx.host-mounts";
+/// The kits' `volume@1`s, parents first (JSON `VolumeMount`s).
+pub const VOLUMES: &str = "sbx.volumes";
 /// The host folders `bento mount` added, as JSON in the form of `sbx.workspaces`.
 pub const MOUNTS: &str = "sbx.mounts";
 /// Created with `/dev/fuse` taken away (an environment file's `sandboxOptions.fuse: false`).
@@ -346,6 +361,7 @@ pub struct Meta {
     pub service: bool,
     /// Kit host mounts: guest path to host directory.
     pub host_mounts: BTreeMap<String, String>,
+    pub volumes: Vec<VolumeMount>,
     /// Folders `bento mount` added, as in `workspaces`: smolvm drops them at a stop, and each
     /// start adds them again (`sbx.mounts`).
     pub added_mounts: Vec<String>,
@@ -410,6 +426,10 @@ impl Meta {
             (
                 HOST_MOUNTS,
                 (!self.host_mounts.is_empty()).then(|| json(&self.host_mounts)),
+            ),
+            (
+                VOLUMES,
+                (!self.volumes.is_empty()).then(|| json(&self.volumes)),
             ),
             (
                 MOUNTS,
@@ -478,6 +498,7 @@ impl Meta {
             bridge: flag(BRIDGE),
             service: flag(SERVICE),
             host_mounts: json(labels, HOST_MOUNTS).unwrap_or_default(),
+            volumes: json(labels, VOLUMES).unwrap_or_default(),
             added_mounts: json(labels, MOUNTS).unwrap_or_default(),
             ssh_agent: text(SSH_AGENT).and_then(|j| AgentLabel::from_label(&j)),
             egress,
@@ -575,6 +596,11 @@ impl Meta {
         self.mounts().iter().map(|m| m.arg()).collect()
     }
 
+    /// The disks of its block volumes, in the order they're attached.
+    pub fn volume_disks(&self) -> impl Iterator<Item = &str> {
+        self.volumes.iter().filter_map(|v| v.disk.as_deref())
+    }
+
     /// A mounted host folder the sandbox can write: a copy would share it with the original.
     pub fn writable_host_folder(&self) -> bool {
         if self.added_mounts.iter().any(|m| !m.ends_with(":ro")) {
@@ -601,11 +627,12 @@ impl Meta {
             .collect()
     }
 
-    /// Whether `bento fork` can copy it: no writable host folder, not itself a fork, and not an
+    /// Whether `bento fork` can copy it: no writable host folder or volume, not itself a fork, and not an
     /// internal sandbox (`_builder`), which would only pay branchable's memory cost.
     pub fn forkable(&self) -> bool {
         self.fork_of.is_none()
             && !self.writable_host_folder()
+            && self.volume_disks().next().is_none()
             && !super::name::is_internal(&self.name)
     }
 }

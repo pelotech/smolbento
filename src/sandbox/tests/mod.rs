@@ -36,6 +36,8 @@ pub(super) fn plan() -> StartPlan {
         remove: vec!["GONE".into()],
         clones: vec![],
         branchable: true,
+        new_volumes: Vec::new(),
+        guest_tools: "/engine/agent-rootfs".into(),
         kit: None,
     }
 }

@@ -454,7 +454,6 @@ pub(crate) fn body(ty: &str, config: Option<Value>) -> Result<CapBody> {
         }
         "volume@1" => {
             let c: VolumeCfg = decode(config)?;
-            no_colon("volume@1", &c.path)?;
             // Cleaned as the storage key is (SPEC-v3 §7.1).
             let path = crate::util::clean_path(std::path::Path::new(&c.path))
                 .to_string_lossy()
@@ -465,11 +464,17 @@ pub(crate) fn body(ty: &str, config: Option<Value>) -> Result<CapBody> {
                     c.path
                 );
             }
-            check_octal_mode("volume@1", c.mode.as_deref())?;
+            // As values, so two spellings of one setting match. Empty is unset.
+            let set = |v: Option<String>| v.filter(|v| !v.is_empty());
+            let mode = set(c.mode);
+            check_octal_mode("volume@1", mode.as_deref())?;
             CapBody::Volume {
                 path,
                 tmpfs: c.tmpfs,
-                mode: c.mode,
+                size: set(c.size)
+                    .map(|s| crate::util::parse_size(&s, "volume@1 size"))
+                    .transpose()?,
+                mode: mode.map(|m| format!("{:0>4}", m)),
             }
         }
         "host-mount@1" => {
@@ -480,7 +485,13 @@ pub(crate) fn body(ty: &str, config: Option<Value>) -> Result<CapBody> {
                     c.path
                 );
             }
-            no_colon("host-mount@1", &c.path)?;
+            // smolvm's `-v` reads `:` as the host:guest separator.
+            if c.path.contains(':') {
+                bail!(
+                    "host-mount@1 path {:?} can't contain ':' (smolvm reads it as host:guest)",
+                    c.path
+                );
+            }
             check_octal_mode("host-mount@1", c.mode.as_deref())?;
             CapBody::HostMount {
                 path: c.path,
@@ -1055,11 +1066,8 @@ fn check_gpu(c: GpuCfg) -> Result<()> {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-// Some fields are only accepted, so published descriptors parse.
-#[allow(dead_code)]
 struct VolumeCfg {
     path: String,
-    // smolvm volumes are not sized per mount.
     size: Option<String>,
     #[serde(default)]
     tmpfs: bool,
@@ -1100,14 +1108,6 @@ fn check_octal_mode(cap: &str, mode: Option<&str>) -> Result<()> {
         && !((3..=4).contains(&m.len()) && m.bytes().all(|b| (b'0'..=b'7').contains(&b)))
     {
         bail!("{cap} mode {m:?} must be octal");
-    }
-    Ok(())
-}
-
-/// smolvm's `-v` reads `:` as the host:guest separator, so a guest path can't hold one.
-fn no_colon(ty: &str, path: &str) -> Result<()> {
-    if path.contains(':') {
-        bail!("{ty} path {path:?} can't contain ':' (smolvm reads it as host:guest)");
     }
     Ok(())
 }

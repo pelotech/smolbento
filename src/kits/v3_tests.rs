@@ -1440,11 +1440,12 @@ fn volume_path(path: &str) -> Result<String> {
 }
 
 /// volume@1's path is REQUIRED and absolute; it's compared as the storage key cleans it (§7.1), so
-/// it's cleaned here. smolvm reads `:` as host:guest, so a path can't hold one.
+/// it's cleaned here.
 #[test]
 fn volume_paths_are_cleaned_and_must_be_absolute() {
     assert_eq!(volume_path("/a/./b//c/").unwrap(), "/a/b/c");
     assert_eq!(volume_path("/a/../b").unwrap(), "/b");
+    assert_eq!(volume_path("/a:b").unwrap(), "/a:b");
     // So the engine-store check (dockerd@1/engine-store-owned) sees one spelling.
     assert_eq!(
         volume_path("/var/lib/x/../docker").unwrap(),
@@ -1461,11 +1462,6 @@ fn volume_paths_are_cleaned_and_must_be_absolute() {
             format!("volume@1 path {path:?} must be an absolute path other than /"),
         );
     }
-    let e = volume_path("/a:b").unwrap_err();
-    assert_eq!(
-        e.root_cause().to_string(),
-        "volume@1 path \"/a:b\" can't contain ':' (smolvm reads it as host:guest)"
-    );
 }
 
 fn volume_mode(mode: &str) -> Result<CapBody> {

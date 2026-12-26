@@ -104,111 +104,151 @@ pub fn create_managed(dirs: &[HostDir]) -> Result<()> {
             create_dir(&d.host, m.mode)
                 .with_context(|| format!("creating {}", d.host.display()))?;
         }
-        let record = d.host.with_extension("json");
-        if !record.exists() {
+        if read_record(&d.host)?.is_none() {
             let r = Record {
-                kit: m.kit.clone(),
+                owner: m.kit.clone(),
                 path: d.guest.clone(),
+                size: None,
+                mode: None,
             };
-            crate::config::write_atomic(
-                &record,
-                &serde_json::to_vec(&r)?,
-                Some(0o600),
-                crate::config::Symlink::Replace,
-            )?;
+            write_record(&d.host, &r)?;
         }
     }
     Ok(())
 }
 
-/// A managed directory's record: `<dir>.json`. The directory's name is a hash, so this is the
-/// only place its kit and path can be read back.
-#[derive(Serialize, Deserialize)]
-struct Record {
-    kit: String,
-    path: String,
+/// What a kept directory (or a volume's disk, see `super::volume`) is for: `<it>.json`. Its name
+/// is a hash, so this is the only place its owner and path can be read back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Record {
+    /// The kit identity, or the sandbox a volume belongs to.
+    #[serde(alias = "kit")]
+    pub owner: String,
+    pub path: String,
+    /// The size and mode a volume was asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
 }
 
-/// A kept managed directory, as `kit mounts ls` lists it.
+pub fn read_record(host: &Path) -> Result<Option<Record>> {
+    let record = host.with_extension("json");
+    let read = || -> Result<Option<Record>> {
+        match std::fs::read(&record) {
+            Ok(text) => Ok(Some(serde_json::from_slice(&text)?)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    };
+    read().with_context(|| format!("reading {}", record.display()))
+}
+
+pub fn write_record(host: &Path, r: &Record) -> Result<()> {
+    crate::config::write_atomic(
+        &host.with_extension("json"),
+        &serde_json::to_vec(r)?,
+        Some(0o600),
+        crate::config::Symlink::Replace,
+    )
+}
+
+/// A kept directory or disk, as `kit mounts ls` lists it.
 #[derive(Debug, Serialize)]
 pub struct Kept {
     pub id: String,
-    pub kit: String,
+    #[serde(rename = "kit")]
+    pub owner: String,
     pub path: String,
     pub host_path: PathBuf,
+    #[serde(skip)]
+    pub size: Option<u64>,
 }
 
-/// The managed directories under `root` that have a record, by kit then path.
+/// The short name of a kept directory or disk.
+pub fn id(host: &Path) -> String {
+    let short = |p: Option<&Path>| {
+        let n = p.and_then(Path::file_name).unwrap_or_default();
+        n.to_string_lossy().chars().take(12).collect::<String>()
+    };
+    format!("{}-{}", short(host.parent()), short(Some(host)))
+}
+
+/// What is kept under `root`, by owner then path.
 pub fn kept(root: &Path) -> Result<Vec<Kept>> {
     let mut kept = Vec::new();
-    let Ok(kits) = std::fs::read_dir(root) else {
+    let Ok(owners) = std::fs::read_dir(root) else {
         return Ok(kept);
     };
-    for kit_dir in kits {
-        let kit_dir = kit_dir?.path();
-        let Ok(entries) = std::fs::read_dir(&kit_dir) else {
+    for dir in owners {
+        let Ok(entries) = std::fs::read_dir(dir?.path()) else {
             continue;
         };
         for e in entries {
             let record = e?.path();
-            let host = record.with_extension("");
-            if record.extension().is_none_or(|x| x != "json") || !host.is_dir() {
+            if record.extension().is_none_or(|x| x != "json") {
                 continue;
             }
-            let text =
-                std::fs::read(&record).with_context(|| format!("reading {}", record.display()))?;
-            let r: Record = serde_json::from_slice(&text)
-                .with_context(|| format!("reading {}", record.display()))?;
-            let short = |p: &Path| {
-                let n = p.file_name().unwrap_or_default().to_string_lossy();
-                n.chars().take(12).collect::<String>()
-            };
-            kept.push(Kept {
-                id: format!("{}-{}", short(&kit_dir), short(&host)),
-                kit: r.kit,
-                path: r.path,
-                host_path: host,
-            });
+            let host = record.with_extension("");
+            if let Some(r) = read_record(&host)? {
+                kept.push(Kept {
+                    id: id(&host),
+                    owner: r.owner,
+                    path: r.path,
+                    host_path: host,
+                    size: r.size,
+                });
+            }
         }
     }
-    kept.sort_by(|a, b| (&a.kit, &a.path).cmp(&(&b.kit, &b.path)));
+    kept.sort_by(|a, b| (&a.owner, &a.path).cmp(&(&b.owner, &b.path)));
     Ok(kept)
 }
 
-/// Removes the kept directory `id` names (from `kept`), its contents and record; the kit's
-/// directory too once it holds nothing else.
-pub fn remove(root: &Path, id: &str) -> Result<()> {
-    let Some(k) = kept(root)?.into_iter().find(|k| k.id == id) else {
-        bail!("no kept host mount {id:?}; see: bento kit mounts ls");
+/// Removes what `k` names and its record; the owner's directory too once it holds nothing else.
+pub fn remove(k: &Kept) -> Result<()> {
+    let gone = if k.host_path.is_dir() {
+        std::fs::remove_dir_all(&k.host_path)
+    } else {
+        std::fs::remove_file(&k.host_path)
     };
-    std::fs::remove_dir_all(&k.host_path)
-        .with_context(|| format!("removing {}", k.host_path.display()))?;
+    match gone {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            return Err(e).with_context(|| format!("removing {}", k.host_path.display()));
+        }
+        _ => {}
+    }
     std::fs::remove_file(k.host_path.with_extension("json"))?;
     if let Some(parent) = k.host_path.parent() {
-        // Fails while another of the kit's directories is there, as it should.
+        // Fails while something else of the owner's is there, as it should.
         let _ = std::fs::remove_dir(parent);
     }
     Ok(())
 }
 
+/// The owner's directory, which only the user can enter.
+pub fn create_parent(host: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    let Some(parent) = host.parent() else {
+        return Ok(());
+    };
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(parent)
+}
+
 /// One managed directory. A directory that appears meanwhile (a concurrent first create of the
 /// same kit) is reused as it is.
 fn create_dir(host: &Path, mode: u32) -> std::io::Result<()> {
-    let mut builder = std::fs::DirBuilder::new();
-    builder.recursive(true);
-    {
-        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-        if let Some(parent) = host.parent() {
-            builder.mode(0o700).create(parent)?;
-        }
-        match builder.recursive(false).mode(mode).create(host) {
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(e),
-            // The create mode is filtered by the umask; set it exactly.
-            Ok(()) => std::fs::set_permissions(host, std::fs::Permissions::from_mode(mode))?,
-        }
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    create_parent(host)?;
+    match std::fs::DirBuilder::new().mode(mode).create(host) {
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(e) => Err(e),
+        // The create mode is filtered by the umask; set it exactly.
+        Ok(()) => std::fs::set_permissions(host, std::fs::Permissions::from_mode(mode)),
     }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -298,7 +338,7 @@ mod tests {
         create_managed(std::slice::from_ref(&d)).unwrap();
         let kept = kept(root.path()).unwrap();
         assert_eq!(kept.len(), 1);
-        assert_eq!(kept[0].kit, "/k");
+        assert_eq!(kept[0].owner, "/k");
         assert_eq!(kept[0].path, "/home/agent/.cache");
         assert_eq!(kept[0].host_path, d.host);
         assert!(!kept[0].id.is_empty());
@@ -325,20 +365,12 @@ mod tests {
     }
 
     #[test]
-    fn remove_takes_only_a_listed_id() {
+    fn remove_takes_the_record_and_empty_parent() {
         let root = tempfile::tempdir().unwrap();
         let d = managed(root.path(), "/k", "/data");
         create_managed(std::slice::from_ref(&d)).unwrap();
         std::fs::write(d.host.join("keep"), "1").unwrap();
-        for id in ["", "..", "../x", "nope"] {
-            let e = remove(root.path(), id).unwrap_err();
-            assert_eq!(
-                e.to_string(),
-                format!("no kept host mount {id:?}; see: bento kit mounts ls")
-            );
-        }
-        let id = kept(root.path()).unwrap()[0].id.clone();
-        remove(root.path(), &id).unwrap();
+        remove(&kept(root.path()).unwrap()[0]).unwrap();
         assert!(!d.host.exists());
         assert!(kept(root.path()).unwrap().is_empty());
         // The kit's directory goes with its last mount.

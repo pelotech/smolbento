@@ -1,0 +1,31 @@
+---
+source: tests/help.rs
+expression: help(&path)
+---
+List the kept volumes
+
+Usage: bento volume ls [OPTIONS]
+
+Options:
+  -D, --debug
+          Enable debug logging: each smolvm call, and SMOLBENTO_LOG at info unless set
+
+      --sandbox <SANDBOX>
+          Only this sandbox name's volumes
+
+  -q, --quiet
+          Only show volume names
+
+      --format <FORMAT>
+          Output format: table, json or yaml
+
+          [possible values: table, json, yaml]
+
+      --no-input
+          Never prompt; commands that need an answer fail with the command to run instead
+
+      --json
+          Output in JSON format
+
+  -h, --help
+          Print help

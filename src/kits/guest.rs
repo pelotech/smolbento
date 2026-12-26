@@ -219,40 +219,6 @@ pub fn startup_script(kit: &str, hooks: &[&Hook]) -> String {
     s
 }
 
-/// Mounts tmpfs volumes (lost on stop, so this runs on every start, first: `00-volumes.sh`). A
-/// failed mount is logged, not fatal. `(path, mode)`.
-pub fn tmpfs_script(volumes: &[(String, Option<String>)]) -> String {
-    let mut s = format!(
-        "#!/bin/sh\n# tmpfs volumes of the sandbox's kits (written by smolbento).\n{}",
-        crate::util::MOUNT_SH
-    );
-    for (path, mode) in volumes {
-        let p = sh_quote(path);
-        // /proc/mounts escapes a space, tab, newline and backslash in a path as octal.
-        let escaped: String = path
-            .chars()
-            .map(|c| match c {
-                ' ' => "\\040".to_string(),
-                '\t' => "\\011".to_string(),
-                '\n' => "\\012".to_string(),
-                '\\' => "\\134".to_string(),
-                c => c.to_string(),
-            })
-            .collect();
-        let mounted = sh_quote(&format!(" {escaped} tmpfs "));
-        let opts = mode
-            .as_ref()
-            .map(|m| format!("-o mode={} ", sh_quote(m)))
-            .unwrap_or_default();
-        s.push_str(&format!(
-            "mkdir -p {p} && {{ grep -qsF {mounted} /proc/mounts || mount -t tmpfs {opts}tmpfs {p}; }} \
-             || echo {} \"(exit $?)\"\n",
-            sh_quote(&format!("smolbento: mounting tmpfs {path} failed"))
-        ));
-    }
-    s
-}
-
 /// Sets the exec user's global git identity (`git-identity@1`).
 pub fn git_identity_script(name: &str, email: &str) -> String {
     format!(

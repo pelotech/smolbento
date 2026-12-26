@@ -108,6 +108,8 @@ pub struct CreateSpec {
     /// `--from`: a saved template's pack, which stands in for `--image` (smolvm refuses both).
     pub from: Option<PathBuf>,
     pub mounts: Vec<Mount>,
+    /// Host disk images, `/dev/vdc` on in the guest; smolvm doesn't mount them.
+    pub disks: Vec<String>,
     /// `--mount-socket`: (host socket, guest path), connected to the host path at connect time.
     pub mount_sockets: Vec<(PathBuf, String)>,
     pub workdir: Option<String>,
@@ -154,6 +156,9 @@ impl CreateSpec {
         }
         for m in &self.mounts {
             flag(&mut a, "-v", m.arg());
+        }
+        for d in &self.disks {
+            flag(&mut a, "--disk", d);
         }
         for (host, guest) in &self.mount_sockets {
             flag(

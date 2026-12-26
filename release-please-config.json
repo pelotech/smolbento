@@ -7,7 +7,7 @@
   "packages": {
     ".": {
       "exclude-paths": ["kits/nix"],
-      "extra-files": [{ "type": "generic", "path": "kits/git-signing/git-signing.yaml" }, { "type": "generic", "path": "kits/antigravity-login/antigravity-login.yaml" }]
+      "extra-files": [{ "type": "generic", "path": "kits/git-signing/git-signing.yaml" }, { "type": "generic", "path": "kits/antigravity-login/antigravity-login.yaml" }, { "type": "generic", "path": "kits/claude-history/claude-history.yaml" }]
     },
     "kits/nix": {
       "release-type": "simple",

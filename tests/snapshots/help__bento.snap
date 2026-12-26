@@ -32,6 +32,7 @@ Commands:
   umount      Remove a folder added with `bento mount`
   policy      Network policy
   secret      Secrets for agents: sandboxes see placeholders, smolvm sends the real value [alias: secrets]
+  volume      List or remove the volumes kept for kits (volume@1)
   kit         Inspect, validate and add kits
   mcp         Register MCP servers for sandboxes
   env         Manage a sandbox declared in an sbxenv.yaml file

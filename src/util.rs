@@ -180,11 +180,17 @@ pub fn sha256_file(path: &Path) -> std::io::Result<String> {
 /// Parses `40g`, `512m`, `1TiB` or a byte count into bytes; `what` names the value in errors.
 pub fn parse_size(value: &str, what: &str) -> Result<u64> {
     let v = value.trim().to_ascii_lowercase();
-    let split = v.find(|c: char| !c.is_ascii_digit()).unwrap_or(v.len());
+    let split = (v.find(|c: char| !c.is_ascii_digit() && c != '.')).unwrap_or(v.len());
     let (num, unit) = v.split_at(split);
-    let n: u64 = num
-        .parse()
-        .with_context(|| format!("invalid {what} '{value}'"))?;
+    // `1.5g` is read exactly: 15 g / 10.
+    let (whole, fraction) = num.split_once('.').unwrap_or((num, ""));
+    let digits: Option<u128> = format!("{whole}{fraction}").parse().ok();
+    let tenths = u32::try_from(fraction.len())
+        .ok()
+        .and_then(|n| 10u128.checked_pow(n));
+    let (Some(n), Some(tenths)) = (digits.filter(|_| !whole.is_empty()), tenths) else {
+        bail!("invalid {what} '{value}'");
+    };
     let shift = match unit.trim_end_matches(['b', 'i']) {
         "" => 0,
         "k" => 10,
@@ -193,8 +199,12 @@ pub fn parse_size(value: &str, what: &str) -> Result<u64> {
         "t" => 40,
         _ => bail!("invalid {what} unit in '{value}' (use k, m, g or t)"),
     };
-    n.checked_mul(1 << shift)
-        .with_context(|| format!("{what} '{value}' is too large"))
+    let bytes =
+        (n.checked_mul(1 << shift)).with_context(|| format!("{what} '{value}' is too large"))?;
+    if bytes % tenths != 0 {
+        bail!("{what} '{value}' isn't a whole number of bytes");
+    }
+    u64::try_from(bytes / tenths).with_context(|| format!("{what} '{value}' is too large"))
 }
 
 /// `parse_size` in whole GiB, rounded up and at least 1, as smolvm's disk sizes take them.
@@ -265,7 +275,7 @@ pub fn clean_path(path: &Path) -> PathBuf {
 /// Goes before a guest script (run as root) that uses `mount` or `umount`: defines them through
 /// perl's `syscall` in an image without them, as Docker's hardened agent images are. Takes only the
 /// forms our scripts use: `mount --bind SRC DIR`, `mount -o remount,bind,ro DIR`, `mount -t tmpfs
-/// [-o OPTIONS] tmpfs DIR` and `umount [-l] DIR`.
+/// [-o OPTIONS] tmpfs DIR`, `mount -t ext4 -o OPTIONS DEVICE DIR` and `umount [-l] DIR`.
 pub const MOUNT_SH: &str = r#"command -v mount >/dev/null 2>&1 && command -v umount >/dev/null 2>&1 || {
 sys() {
 command -v perl >/dev/null 2>&1 || { echo "the image has neither mount nor perl" >&2; return 127; }
@@ -278,6 +288,7 @@ mount() {
 case "$1 $2" in
 "--bind "*) sys mount "$2" "$3" none 4096 "" ;;
 "-o remount,bind,ro") sys mount none "$3" none 4129 "" ;;
+"-t ext4") sys mount "$5" "$6" ext4 0 "$4" ;;
 "-t tmpfs") if [ "$3" = -o ]; then sys mount tmpfs "$6" tmpfs 0 "$4"; else sys mount tmpfs "$4" tmpfs 0 ""; fi ;;
 *) echo "mount: unsupported: $*" >&2; return 1 ;;
 esac
@@ -332,6 +343,10 @@ mod tests {
                 "mount -t tmpfs tmpfs /d",
                 "[mount][tmpfs][/d][tmpfs][0][]\n",
             ),
+            (
+                "mount -t ext4 -o discard /dev/vdc /d",
+                "[mount][/dev/vdc][/d][ext4][0][discard]\n",
+            ),
             ("umount /d", "[umount][][/d][][0]\n"),
             ("umount -l /d", "[umount][][/d][][2]\n"),
         ] {
@@ -349,6 +364,12 @@ mod tests {
         assert_eq!(parse_size("40g", "size").unwrap(), 40 << 30);
         assert_eq!(parse_size("1TiB", "size").unwrap(), 1 << 40);
         assert_eq!(parse_size(" 7 ", "size").unwrap(), 7);
+        assert_eq!(parse_size("1.5g", "size").unwrap(), 1536 << 20);
+        // Too close to 1g for a float to tell apart.
+        assert_ne!(
+            parse_size("1.0000000000000001g", "size").ok(),
+            Some(1 << 30)
+        );
         let err = parse_size("20x", "cache size").unwrap_err().to_string();
         assert!(err.contains("invalid cache size unit"), "{err}");
         assert!(parse_size("", "size").is_err());
