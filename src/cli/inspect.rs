@@ -204,6 +204,7 @@ mod tests {
                         provides: vec![],
                         format: None,
                         args: Default::default(),
+                        ..Default::default()
                     })
                     .to_vec(),
                 ..Default::default()

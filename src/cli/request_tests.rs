@@ -182,7 +182,7 @@ fn create_with_a_mixin_kit_applies_it() {
     assert!(
             create.contains(&format!(
                 "--label sbx.kits=[{{\"name\":\"shell\",\"ref\":\"{shell}\",\"format\":\"v2\"}},{{\"name\":\"tool\",\"ref\":\"{kit}\",\"format\":\"v2\",\"args\":{{\"mode\":\"slow\"}}}},{}]",
-                r#"{"name":"docker","ref":"builtin:docker"}"#
+                r#"{"name":"docker","ref":"builtin:docker","selected":[0]}"#
             )),
             "{create}"
         );
@@ -1356,7 +1356,7 @@ fn kit_docker_adds_dockerd_to_any_template() {
     assert!(
         line.contains(&format!(
             ",{}]",
-            r#"{"name":"docker","ref":"builtin:docker"}"#
+            r#"{"name":"docker","ref":"builtin:docker","selected":[0]}"#
         )),
         "{line}"
     );

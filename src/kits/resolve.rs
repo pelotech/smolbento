@@ -60,6 +60,8 @@ pub struct Skipped {
     pub what: String,
     /// Why, for the warning.
     pub reason: &'static str,
+    /// The skipped entry's `Cap::index`, when all of it is skipped.
+    pub index: Option<usize>,
 }
 
 const NOT_SUPPORTED: &str = "not supported";
@@ -70,6 +72,7 @@ impl Skipped {
             kit: kit.into(),
             what: what.into(),
             reason: NOT_SUPPORTED,
+            index: None,
         }
     }
 }
@@ -452,9 +455,10 @@ fn without(kit: &mut Kit, name: &str, why: &str, reason: &'static str) -> Result
         bail!("kit {}: {group}{name}: {why}", kit.name);
     }
     let mut skipped = Vec::new();
-    if kit.caps.iter().any(|c| c.ty == ty && c.group.is_none()) {
+    if let Some(c) = kit.caps.iter().find(|c| c.ty == ty && c.group.is_none()) {
         skipped.push(Skipped {
             reason,
+            index: c.index,
             ..Skipped::new(&kit.name, ty.clone())
         });
     }
@@ -563,7 +567,10 @@ pub fn resolve_for(
             match &cap.body {
                 CapBody::Unsupported => {
                     if cap.optional {
-                        skipped.push(Skipped::new(&k.name, &cap.ty));
+                        skipped.push(Skipped {
+                            index: cap.index,
+                            ..Skipped::new(&k.name, &cap.ty)
+                        });
                         continue;
                     }
                     bail!("kit {}: {} is not supported by smolbento", k.name, cap.ty);

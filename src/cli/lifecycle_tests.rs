@@ -233,7 +233,7 @@ fn create_builds_the_machine_from_the_preset() {
     assert!(
         kits.ends_with(&format!(
             ",{}]",
-            r#"{"name":"docker","ref":"builtin:docker"}"#
+            r#"{"name":"docker","ref":"builtin:docker","selected":[0]}"#
         )),
         "{kits}"
     );
@@ -479,6 +479,7 @@ fn record(reference: &str) -> crate::sandbox::labels::KitRecord {
         provides: vec![],
         format: None,
         args: Default::default(),
+        ..Default::default()
     }
 }
 
