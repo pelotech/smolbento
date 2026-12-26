@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.49.1](https://github.com/pelotech/smolbento/compare/v0.49.0...v0.49.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **deps:** pin smolvm 1.45.13 ([#422](https://github.com/pelotech/smolbento/issues/422)) ([3d73642](https://github.com/pelotech/smolbento/commit/3d73642a37541ef3970ce13b755a042ed9888c18))
+
 ## [0.49.0](https://github.com/pelotech/smolbento/compare/v0.48.0...v0.49.0) (2026-12-25)
 
 
