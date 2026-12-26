@@ -9,7 +9,7 @@ use anyhow::{Context, Result, bail};
 use crate::kits::compose;
 use crate::kits::env_ref;
 use crate::kits::guest;
-use crate::kits::model::{CapBody, Content, CredReq, Delivery, Hook, Kit, Source};
+use crate::kits::model::{Cap, CapBody, Content, CredReq, Delivery, Hook, Kit, Source};
 use crate::kits::registry::auth::Logins;
 use crate::kits::resolve::{KitContext, KitCred, Merged, Plan};
 use crate::policy::rules::is_under;
@@ -202,12 +202,26 @@ pub fn apply(
     // session user, root for `_builder`).
     let user = req.rec.workload_user(&req.name);
     steps.startup_d = startup_d(&kits, m, &tmpfs, user);
-    if m.git_identity
-        && let Some(step) = git_identity_step(&kits, host_git(), user)?
-    {
-        steps.install.insert(0, step);
-    }
-    record_kits(&kits, &plan.args, req)?;
+    let git_step = if m.git_identity {
+        git_identity_step(&kits, host_git(), user)?
+    } else {
+        None
+    };
+    let skills_dir =
+        (kits.iter().flat_map(|k| &k.caps)).any(|c| matches!(c.body, CapBody::AgentSkills { .. }));
+    // shortcut: an optional credential skipped for having no value still counts as selected; record
+    // it once something reads that.
+    let got = |c: &Cap| match &c.body {
+        CapBody::Unsupported => false,
+        CapBody::GitIdentity => git_step.is_some(),
+        CapBody::AgentSkill { .. } => skills_dir,
+        CapBody::AgentContext(_) => {
+            context_version.is_none_or(|v| c.ty.ends_with(&format!("@{v}")))
+        }
+        _ => true,
+    };
+    record_kits(&kits, plan, got, req)?;
+    steps.install.splice(0..0, git_step);
     steps.kit_names = req.rec.kits.iter().map(|k| k.name.clone()).collect();
     req.rec.long_running = m.long_running;
     // `sbx.docker` records a `dockerd@1` grant; the engine start reads it on every boot. A
@@ -398,15 +412,27 @@ fn set_workload_fields(req: &mut CreateRequest, workload: &Kit, agent_files: Vec
     });
 }
 
-/// Each kit's record, with the args it resolved with, pushed on `req.kits` (the `sbx.kits` label).
+/// Each kit's record, with the args it resolved with and what was selected of its capabilities,
+/// pushed on `req.kits` (the `sbx.kits` label). `got` says whether the sandbox has an entry.
 fn record_kits(
     kits: &[&Kit],
-    args: &BTreeMap<String, BTreeMap<String, String>>,
+    plan: &Plan,
+    got: impl Fn(&Cap) -> bool,
     req: &mut CreateRequest,
 ) -> Result<()> {
     for k in kits {
         let mut r = kit_record(k)?;
-        r.args = args.get(&k.name).cloned().unwrap_or_default();
+        r.args = plan.args.get(&k.name).cloned().unwrap_or_default();
+        // An entry `without` took out is only in `plan.skipped`.
+        let out = plan.skipped.iter().filter(|s| s.kit == k.name);
+        r.skipped = out.filter_map(|s| s.index).collect();
+        for c in &k.caps {
+            match c.index {
+                Some(i) if got(c) => r.selected.push(i),
+                Some(i) if !r.skipped.contains(&i) => r.skipped.push(i),
+                _ => {}
+            }
+        }
         req.rec.kits.push(r);
     }
     Ok(())
@@ -420,7 +446,7 @@ pub fn kit_record(k: &Kit) -> Result<KitRecord> {
         provides: k.provides.clone(),
         // None for a kit that mixes with either.
         format: crate::kits::resolve::mixing_format(k),
-        args: BTreeMap::new(),
+        ..Default::default()
     })
 }
 

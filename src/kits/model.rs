@@ -190,6 +190,8 @@ pub struct Cap {
     /// Read from the config as written. One with a reference is read again from `config` once
     /// `resolve` expands it.
     pub body: CapBody,
+    /// Its place in a v3 kit's `capabilities`; none for a group's member or a v2 kit's.
+    pub index: Option<usize>,
     /// Set for a member of a capability group: its members are selected together.
     pub group: Option<Group>,
     /// A v3 config holding a `${{ kit.args.* }}` or `${{ kit.env.* }}` reference, kept for
@@ -204,6 +206,7 @@ impl Cap {
             ty: ty.into(),
             optional,
             body,
+            index: None,
             group: None,
             config: None,
         }

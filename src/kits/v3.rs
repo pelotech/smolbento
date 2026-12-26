@@ -249,7 +249,10 @@ fn caps(items: Vec<CapabilityItem>) -> Result<Vec<Cap>> {
     for (i, item) in items.into_iter().enumerate() {
         let path = format!("capabilities[{i}]");
         let Some(g) = item.group else {
-            caps.push(cap(item, &path)?);
+            caps.push(Cap {
+                index: Some(i),
+                ..cap(item, &path)?
+            });
             continue;
         };
         if !item.ty.is_empty() || item.config.is_some() || item.optional.is_some() {

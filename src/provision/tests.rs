@@ -547,6 +547,7 @@ fn kit_k() -> KitRecord {
         provides: Vec::new(),
         format: None,
         args: Default::default(),
+        ..Default::default()
     }
 }
 

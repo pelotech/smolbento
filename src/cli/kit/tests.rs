@@ -16,6 +16,7 @@ fn rec(name: &str, reference: &str, provides: &[&str], format: Option<Format>) -
         provides: provides.iter().map(|p| p.to_string()).collect(),
         format,
         args: Default::default(),
+        ..Default::default()
     }
 }
 
@@ -1099,6 +1100,7 @@ fn add_applies_a_network_and_hook_mixin_live() {
         &["net@1.0.0"],
         Some(Format::V3),
     ));
+    kits[1].selected = vec![0, 1, 2];
     let want = labels::kits_value(&kits);
     let record = pos("record", &|l| {
         l.starts_with("machine update") && l.contains("--label")

@@ -40,7 +40,7 @@ pub fn kits_value(kits: &[KitRecord]) -> String {
 }
 
 /// One applied kit in the `sbx.kits` label: what `kit add` checks a new kit against.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct KitRecord {
     pub name: String,
     /// The pinned ref (`REF@sha256:…`), or a local kit's path.
@@ -55,6 +55,13 @@ pub struct KitRecord {
     /// recreates the kit with these.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub args: BTreeMap<String, String>,
+    /// The entries of the kit's `capabilities` the sandbox got at create, by position. Groups
+    /// aren't listed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub selected: Vec<usize>,
+    /// The optional ones it was created without.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skipped: Vec<usize>,
 }
 pub const COMMAND: &str = "sbx.command";
 /// The image config's `User` a v3 workload kit's agent runs as (`0` for root).
@@ -802,6 +809,7 @@ mod tests {
                         provides: vec!["agent".into()],
                         format: Some(crate::kits::model::Format::V3),
                         args: [("model".to_string(), "x".to_string())].into(),
+                        ..Default::default()
                     },
                     KitRecord {
                         name: "b".into(),
@@ -809,6 +817,7 @@ mod tests {
                         provides: vec![],
                         format: None,
                         args: Default::default(),
+                        ..Default::default()
                     },
                 ],
                 command: Some(vec!["wl".into(), "--a b".into()]),

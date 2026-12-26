@@ -689,6 +689,7 @@ fn image_command_kits_and_long_running() {
         provides: provides.iter().map(|p| p.to_string()).collect(),
         format: Some(format),
         args: Default::default(),
+        ..Default::default()
     };
     assert_eq!(
         req.rec.kits,
@@ -855,6 +856,51 @@ fn hooks_and_files_become_steps() {
         steps.startup_d[0].1.contains(r"runuser -u '\''agent'\''"),
         "{}",
         steps.startup_d[0].1
+    );
+}
+
+/// Each kit's record says which of its entries the sandbox got (SPEC-v3 §7.1.1), by their place in
+/// the descriptor: a skipped one, or a group, doesn't shift the rest.
+#[test]
+fn records_what_was_selected_of_each_kit() {
+    let ty = |n: &str| format!("com.docker.sandbox/{n}");
+    let doc = serde_json::json!({
+        "schemaVersion": "3", "kind": "mixin", "displayName": "M", "version": "1.0.0",
+        "capabilities": [
+            {"type": ty("kvm@1"), "optional": true},
+            {"group": {"optional": true, "capabilities": [{"type": ty("fuse@1")}]}},
+            {"type": ty("dockerd@1"), "optional": true},
+            {"type": ty("git-identity@1"), "optional": true},
+            {"type": ty("agent-skill@1"), "optional": true, "config": {"path": "/s/review"}},
+            {"type": ty("open-url@1")},
+        ],
+    });
+    let mut m = crate::kits::v3::parse(&doc.to_string(), Source::Local("/k/m".into())).unwrap();
+    let off = crate::kits::resolve::without_dockerd(&mut m).unwrap();
+    let mut p = plan(vec![m]);
+    p.skipped.extend(off);
+    let mut req = request();
+    run(&p, &mut req, &mut Policy::default()).unwrap();
+    let r = &req.rec.kits[1];
+    assert_eq!(
+        (&r.selected[..], &r.skipped[..]),
+        (&[5][..], &[0, 2, 3, 4][..])
+    );
+
+    p.mixins[0].caps.push(Cap::new(
+        ty("agent-skills@1"),
+        false,
+        CapBody::AgentSkills {
+            path: "/s".into(),
+            mode: Default::default(),
+        },
+    ));
+    let mut req = request();
+    run(&p, &mut req, &mut Policy::default()).unwrap();
+    assert_eq!(
+        req.rec.kits[1].selected,
+        [4, 5],
+        "a skills directory gives the skill a place"
     );
 }
 

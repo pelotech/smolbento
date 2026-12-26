@@ -7,7 +7,7 @@ conformance suite at `SPEC_COMMIT` (`src/kits/mod.rs`) against smolbento, throug
 ## What is claimed
 
 The adapter claims `ssh-agent@1`, `host-mount@1`, `lifecycle@1`, `network-policy@1`/`@2`,
-`agent-context@1`/`@2`, `long-running@1`, `open-url@1`, `privileged@1`, `resources@1` and `sbx@1`, under the
+`agent-context@1`/`@2`, `agent-skill@1`, `agent-skills@1`, `long-running@1`, `open-url@1`, `privileged@1`, `resources@1` and `sbx@1`, under the
 `balanced` mode (sbx's default: under `allow-all` a kit's bounded allow bounds nothing, as the mode
 already grants the host).
 
@@ -23,7 +23,7 @@ The failures left are:
 - `lifecycle@1/hook-env-restricted`: install steps keep the proxy and CA variables, a difference
   recorded in [sbx compatibility](../../docs/sbx-compatibility.md#kits).
 - `SPEC-v3 §7.1.1/validate-expanded-declarations`, `atomic-selection` and `§7.1.2/exact-version`:
-  they use the suite's selection controls (`--reject-capability`, selection records) that smolbento
+  they use the suite's selection controls (`--reject-capability`, records of groups) that smolbento
   doesn't have. A record isn't only what was skipped: the adapter returns retained selected and
   skipped records with each member's original kit and path, and the effective permission surface,
   and `selection-policy` needs `recreate`. So these wait for `recreate`.
@@ -54,9 +54,8 @@ Each of these has checks that fail:
   [sbx compatibility](../../docs/sbx-compatibility.md#kits)).
 - `fuse@1`: a kit asking for it works, but every sandbox has `/dev/fuse` and full capabilities in its
   VM, asked for or not, so `no-elevation` fails, and so do the checks that take the grant away.
-- `git-identity@1`: `recreate` and selection records are missing. `git-identity@1/global-defaults`
+- `git-identity@1`: `recreate` is missing. `git-identity@1/global-defaults`
   passes.
-- `agent-skills@1` and `agent-skill@1`: selection records.
 - `credential@1`: `inject-only-no-env` finds the CA variables that install steps keep, the
   recorded difference above. The rest that ran pass.
 

@@ -325,6 +325,7 @@ mod tests {
                         provides: vec![],
                         format: None,
                         args: Default::default(),
+                        ..Default::default()
                     }],
                     command: vec!["bash".into(), "-l".into()],
                     ..Default::default()

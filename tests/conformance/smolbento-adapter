@@ -116,6 +116,8 @@ capabilities)
 		echo com.docker.sandbox/network-policy@2
 		echo com.docker.sandbox/agent-context@1
 		echo com.docker.sandbox/agent-context@2
+		echo com.docker.sandbox/agent-skill@1
+		echo com.docker.sandbox/agent-skills@1
 		echo com.docker.sandbox/long-running@1
 		echo com.docker.sandbox/open-url@1
 		echo com.docker.sandbox/privileged@1
@@ -302,9 +304,18 @@ host-mount-rm)
 	;;
 
 selection)
-	# smolbento keeps no selection records; the surface is the sandbox's host mounts, from inspect.
+	# The `sbx.kits` label records what was selected of each kit (groups aren't recorded). A local
+	# kit's reference is its directory, which the suite names its fixture after. The surface is the
+	# sandbox's host mounts, from inspect.
+	kits=$(sbt "$1" smolvm machine status --name "sbx-$1" --json | jq -r '.labels["sbx.kits"] // "[]"')
 	sbt "$1" inspect "$1" --json |
-		jq '{selection: {capabilities: []}, surface: {hostMountPaths: (.mounts // {} | keys)}}'
+		jq --argjson kits "$kits" '
+			def records($key): [$kits[] | (.ref | split("/") | last) as $kit | (.[$key] // [])[]
+				| "capabilities[\(.)]" as $path | {kit: $kit, path: $path} as $source
+				| {path: $path, source: $source, members: [$path], memberSources: [$source]}
+				+ if $key == "skipped" then {rejected: [$path]} else {} end];
+			{selection: {capabilities: [], selected: records("selected"), skipped: records("skipped")},
+			 surface: {hostMountPaths: (.mounts // {} | keys)}}'
 	;;
 
 rm)
