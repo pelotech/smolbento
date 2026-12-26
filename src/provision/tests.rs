@@ -1055,6 +1055,44 @@ fn a_v3_workload_without_a_grant_gets_no_agent() {
     assert!(!hook.contains("SSH_AUTH_SOCK &&"), "{hook}");
 }
 
+/// tck: open-url@1/required-unsatisfiable-refused, open-url@1/guest-interface
+#[test]
+fn an_open_url_grant_is_recorded_and_refused_when_required_without_a_browser() {
+    use crate::kits::model::{Cap, CapBody};
+    let create = |optional, env: &[(&str, &str)]| {
+        let cap = Cap::new("com.docker.sandbox/open-url@1", optional, CapBody::OpenUrl);
+        let (t, result, _) = kit_agent_create(env, false, vec![cap]);
+        (t, result)
+    };
+    let off = [("SMOLBENTO_BROWSER_ENABLED", "false")];
+    for (optional, env) in [(false, &[][..]), (true, &off)] {
+        let (t, result) = create(optional, env);
+        result.unwrap();
+        let line = t.create_line();
+        assert!(line.contains("--label sbx.open-url=true"), "{line}");
+        assert!(
+            line.contains("-e BROWSER=/usr/local/bin/xdg-open"),
+            "{line}"
+        );
+    }
+    for (env, why) in [
+        (off, "browser.enabled is false"),
+        ([("SSH_CONNECTION", "x")], "there's no display over SSH"),
+    ] {
+        let (t, result) = create(false, &env);
+        assert_eq!(
+            format!("{:#}", result.unwrap_err()),
+            format!("kit k: com.docker.sandbox/open-url@1 needs your browser, but {why}")
+        );
+        assert!(!t.calls().iter().any(|l| l.starts_with("machine create")));
+    }
+    let cap = Cap::new("com.docker.sandbox/open-url@1", false, CapBody::OpenUrl);
+    let (t, mut req) = (test_env(&[]), agent_request(false));
+    let plan = agent_plan(false, vec![cap]);
+    let e = settle_open_url(&t.ctx, &mut req, Some(&plan), |_| false).unwrap_err();
+    assert!(e.to_string().contains("isn't a private directory"), "{e}");
+}
+
 #[test]
 fn a_required_grant_without_an_agent_refuses_before_creating() {
     for (env, why) in [

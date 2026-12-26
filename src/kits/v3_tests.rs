@@ -1350,6 +1350,14 @@ capabilities:
     assert_eq!(k.caps[0].body, CapBody::Pending);
 }
 
+/// tck: open-url@1/no-config
+#[test]
+fn open_url_takes_no_config() {
+    let ty = "com.docker.sandbox/open-url@1";
+    assert_eq!(body(ty, None).unwrap(), CapBody::OpenUrl);
+    assert!(body(ty, Some(serde_json::json!({}))).is_err());
+}
+
 /// tck: dockerd@1 config section (no id): `autoStart` defaults true, no other field.
 #[test]
 fn dockerd_config_decodes_strictly() {

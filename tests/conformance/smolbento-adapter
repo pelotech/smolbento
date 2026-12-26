@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Conformance adapter: drives smolbento through docs/spec/conformance.md of docker/sandbox-kit-spec.
 # It claims com.docker.sandbox/ssh-agent@1, host-mount@1, lifecycle@1, network-policy@1/@2,
-# agent-context@1/@2, long-running@1, privileged@1, resources@1 and sbx@1, and implements the verbs
-# those checks call. Needs jq (`just conformance` provides it).
+# agent-context@1/@2, long-running@1, open-url@1, privileged@1, resources@1 and sbx@1, and implements
+# the verbs those checks call. Needs jq (`just conformance` provides it).
 #
 # Environment:
 #   SMOLBENTO_BIN      the binary to drive (default: smolbento on PATH)
@@ -56,7 +56,7 @@ sbt() {
 		unset SMOLBENTO_SSH_KNOWN_HOSTS_FILE || true
 	fi
 	SMOLBENTO_CONFIG_DIR=$home/config SMOLBENTO_DATA_DIR=$home/data SMOLBENTO_CACHE_DIR=$home/cache \
-		SMOLBENTO_KIT_ALLOW_LOCAL_KITS=true SMOLBENTO_IMAGE_CACHE_SIZE=30g \
+		SMOLBENTO_OPEN_CMD=true SMOLBENTO_KIT_ALLOW_LOCAL_KITS=true SMOLBENTO_IMAGE_CACHE_SIZE=30g \
 		"$bin" "$@"
 }
 
@@ -117,6 +117,7 @@ capabilities)
 		echo com.docker.sandbox/agent-context@1
 		echo com.docker.sandbox/agent-context@2
 		echo com.docker.sandbox/long-running@1
+		echo com.docker.sandbox/open-url@1
 		echo com.docker.sandbox/privileged@1
 		echo com.docker.sandbox/resources@1
 		echo com.docker.sandbox/sbx@1
@@ -154,11 +155,11 @@ create)
 			case "$2" in off) git_config=/dev/null ;; *) git_config=$2 ;; esac
 			shift 2
 			;;
-		--docker-auth-config | --open-url-budget)
-			echo "unsupported option: $1" >&2
-			exit 2
-			;;
-		--open-url-isolated)
+		# The opener is always inert (`sbt`), and only opened URLs count against the limit: the
+		# suite opens fewer than that.
+		--open-url-isolated) shift ;;
+		--open-url-budget) shift 2 ;;
+		--docker-auth-config)
 			echo "unsupported option: $1" >&2
 			exit 2
 			;;

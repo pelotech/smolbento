@@ -277,11 +277,14 @@ xdg-open https://github.com/login/device
 git diff | wl-copy
 ```
 
-The sandbox opens URLs in your browser and, once you allow it, copies text to your clipboard,
-whenever it runs. Both use [host services](#host-services).
+The sandbox opens URLs in your browser when its kit asks to and, once you allow it, copies text to
+your clipboard, whenever it runs. Both use [host services](#host-services).
 
-- Only `https://` URLs open. Others, or any URL when nothing serves the socket, print `Open this URL
-  in your browser: URL`.
+- URLs open from a sandbox whose kit asks to (`open-url@1`). Of the built-in agents, `copilot`,
+  `docker-agent` and `shell` don't ask. To let every sandbox open them:
+  `bento settings set browser.always true`. It works at once, in sandboxes that already run too.
+- Only `http://` and `https://` URLs without a login in them open, at most 10 a minute per sandbox. A
+  URL that doesn't open is printed (`Open this URL in your browser: URL`), and `xdg-open` fails.
 - Copying is off until you run `bento settings set clipboard.textCopy true`. It's text only. Reading
   the clipboard (`wl-paste`, `xclip -o`, `xsel -o`) prints nothing, and images can't be pasted. A
   copy that's off, or made when nothing serves the socket, fails
@@ -293,7 +296,7 @@ whenever it runs. Both use [host services](#host-services).
   SSH), URLs are printed instead.
 - `bento settings set browser.enabled false` stops URL opening and the login relay. Copying still
   works.
-- The shims need `curl` in the image. `BROWSER` is `xdg-open`, so agents such as Claude Code's
+- The shims need `curl` in the image. `BROWSER` names `xdg-open`, so agents such as Claude Code's
   `/login` open the browser.
 - Forks don't get units or shims; they use the parent's bridge while the parent is served.
 

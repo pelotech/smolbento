@@ -269,6 +269,7 @@ pub enum CapBody {
     Sbx,
     GitIdentity,
     LongRunning,
+    OpenUrl,
     Privileged,
     /// `fuse@1`: what every sandbox has, unless its environment file sets `fuse: false`.
     Fuse,

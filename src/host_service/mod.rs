@@ -229,7 +229,7 @@ impl HostServices {
         &self.sock_dir
     }
 
-    fn socket_path(&self, name: &str, kind: Kind) -> PathBuf {
+    pub fn socket_path(&self, name: &str, kind: Kind) -> PathBuf {
         // Short: the isolated setups of the conformance adapter put the directory near the limit.
         let id = &hex::encode(Sha256::digest(name.as_bytes()))[..10];
         self.sock_dir
@@ -433,6 +433,7 @@ impl HostServices {
         {
             let _ = fs::remove_file(slot);
         }
+        let _ = fs::remove_file(crate::bridge::opens_file(&unit.socket));
         let socket_kind = fs::symlink_metadata(&unit.socket).map(|m| m.file_type());
         let present = unit.files.iter().any(|f| f.exists())
             || socket_kind.as_ref().is_ok_and(FileTypeExt::is_socket);

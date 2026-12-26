@@ -66,6 +66,10 @@ pub fn defaults(
         ("SANDBOX_VM_ID".to_string(), req.name.clone()),
         ("SBX_AGENT".to_string(), req.agent.clone()),
     ];
+    // For the workload and the kits' hooks too, not only sessions (`session_env`).
+    if req.rec.open_url {
+        env.push(("BROWSER".into(), crate::bridge::GUEST_OPENER.into()));
+    }
     for svc in services {
         let mode = if logins.contains(svc) {
             "oauth"
@@ -100,7 +104,7 @@ pub fn apply(req: &mut CreateRequest, services: &[String], logins: &[String]) {
 const TTY_HOST_VARS: [&str; 4] = ["TZ", "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "COLORTERM"];
 
 /// Adds a session's variables to `env`, never over one it already sets (`-e` wins): the host's
-/// `TTY_HOST_VARS` on a TTY, and, in a sandbox with the browser bridge, `BROWSER=xdg-open`.
+/// `TTY_HOST_VARS` on a TTY, and, in a sandbox with the browser bridge, `BROWSER`.
 /// Without a `DISPLAY` a Linux agent assumes it has no browser and only prints the URL; `BROWSER`
 /// makes it call the bridge's `xdg-open` (sbx sets `WAYLAND_DISPLAY` for its compositor instead).
 pub fn session_env(
@@ -117,7 +121,7 @@ pub fn session_env(
         }
     }
     if bridge {
-        env_default(env, "BROWSER", "xdg-open");
+        env_default(env, "BROWSER", crate::bridge::GUEST_OPENER);
     }
 }
 
@@ -290,7 +294,7 @@ mod tests {
     fn a_bridged_sandbox_points_browser_at_the_shim() {
         let mut e = Vec::new();
         session_env(&BTreeMap::new(), false, true, &mut e);
-        assert_eq!(e, vars(&[("BROWSER", "xdg-open")]));
+        assert_eq!(e, vars(&[("BROWSER", "/usr/local/bin/xdg-open")]));
         let mut e = Vec::new();
         session_env(&BTreeMap::new(), true, false, &mut e);
         assert!(e.is_empty(), "no bridge, no BROWSER: {e:?}");

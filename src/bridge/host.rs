@@ -1,11 +1,13 @@
 //! The host commands behind the bridge (browser, clipboard) and when a session serves it.
 
 use std::collections::BTreeMap;
-use std::io::Write;
+use std::io::{Read, Write};
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
 
@@ -28,8 +30,8 @@ pub fn has_display(env: &BTreeMap<String, String>, linux: bool) -> bool {
     !set("SSH_CONNECTION") || (linux && (set("DISPLAY") || set("WAYLAND_DISPLAY")))
 }
 
-/// What a sandbox may do on the host through the bridge: open URLs (`browser.enabled`) and copy
-/// text to the clipboard (`clipboard.textCopy`).
+/// What a sandbox may do on the host through the bridge: open URLs (`browser.enabled`, when its
+/// kit asked to or `browser.always` is on) and copy text to the clipboard (`clipboard.textCopy`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Allowed {
     pub browser: bool,
@@ -37,9 +39,10 @@ pub struct Allowed {
 }
 
 impl Allowed {
-    pub fn from_settings(settings: &Settings) -> Result<Allowed> {
+    pub fn new(settings: &Settings, sb: &Sandbox) -> Result<Allowed> {
         Ok(Allowed {
-            browser: settings.bool("browser.enabled")?,
+            browser: settings.bool("browser.enabled")?
+                && (sb.meta.rec.open_url || settings.bool("browser.always")?),
             copy: settings.bool("clipboard.textCopy")?,
         })
     }
@@ -48,18 +51,27 @@ impl Allowed {
 /// Handlers that run the host's browser and clipboard commands, or the env overrides, and relay
 /// login callbacks into the sandbox with the `smolvm` binary. With `linger` (the sandbox's relay
 /// slot files) a login's relay outlives the handlers, for a process that serves one connection.
+/// `socket` is the bridge's: the opened URLs are counted beside it.
 pub fn handlers(
     env: &BTreeMap<String, String>,
     allowed: Allowed,
     smolvm: &crate::smolvm::locate::SmolvmCmd,
     sb: &Sandbox,
-    linger: Option<Vec<std::path::PathBuf>>,
+    socket: &Path,
+    linger: Option<Vec<PathBuf>>,
 ) -> Handlers {
+    let opens = opens_file(socket);
     let open_cmd = env.get(OPEN_CMD).cloned();
     let copy_cmd = env.get(COPY_CMD).cloned();
     Handlers {
         allowed,
-        open: Box::new(move |url| open_url(open_cmd.as_deref(), url)),
+        open: Box::new(move |url| {
+            admit(
+                &opens,
+                SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
+            )?;
+            open_url(open_cmd.as_deref(), url)
+        }),
         copy: Box::new(move |text| copy_text(copy_cmd.as_deref(), text)),
         // As the session user: any user reaches the guest's loopback; the image may have no `agent`.
         relay: relay(smolvm, &sb.machine, sb.meta.rec.session_user(), linger),
@@ -72,7 +84,7 @@ fn relay(
     smolvm: &crate::smolvm::locate::SmolvmCmd,
     machine: &str,
     user: &str,
-    linger: Option<Vec<std::path::PathBuf>>,
+    linger: Option<Vec<PathBuf>>,
 ) -> Relay {
     let runner = ProcessRunner::for_cmd(smolvm);
     let exec = Box::new(move |args: &[String]| {
@@ -102,12 +114,13 @@ pub fn attach(
     if !sb.meta.bridge || sb.meta.service || !has_display(env, cfg!(target_os = "linux")) {
         return None;
     }
-    let allowed = Allowed::from_settings(settings).unwrap_or_else(|e| {
+    let allowed = Allowed::new(settings, sb).unwrap_or_else(|e| {
         crate::warning!("not opening URLs or copying from the sandbox: {e:#}");
         Allowed::default()
     });
-    let h = handlers(env, allowed, smolvm, sb, None);
-    http::serve(&super::host_socket(sb.name()), h).unwrap_or_else(|e| {
+    let socket = super::host_socket(sb.name());
+    let h = handlers(env, allowed, smolvm, sb, &socket, None);
+    http::serve(&socket, h).unwrap_or_else(|e| {
         crate::warning!("{}: no browser and clipboard bridge: {e:#}", sb.name());
         None
     })
@@ -120,6 +133,38 @@ fn open_url(cmd: Option<&str>, url: &str) -> Result<()> {
         "xdg-open"
     });
     launch(program, &[url], OPEN_GRACE)
+}
+
+/// The most URLs a sandbox opens in a minute.
+const MAX_OPENS: usize = 10;
+
+/// Where the times of a bridge's opened URLs are kept, beside its `socket`.
+pub fn opens_file(socket: &Path) -> PathBuf {
+    socket.with_extension("opens")
+}
+
+/// Counts one more URL, or refuses it past `MAX_OPENS` in a minute. In a file, as a unit serves
+/// each connection in its own process.
+fn admit(file: &Path, now: u64) -> Result<()> {
+    let mut f = std::fs::OpenOptions::new()
+        .read(true)
+        .append(true)
+        .create(true)
+        .mode(0o600)
+        .open(file)?;
+    f.lock()?;
+    let mut times = String::new();
+    f.read_to_string(&mut times)?;
+    let recent: Vec<&str> = (times.lines())
+        .filter(|t| t.parse().is_ok_and(|t: u64| now.saturating_sub(t) < 60))
+        .collect();
+    if recent.len() >= MAX_OPENS {
+        bail!("more than {MAX_OPENS} URLs in a minute");
+    }
+    let kept: String = recent.iter().map(|t| format!("{t}\n")).collect();
+    f.set_len(0)?;
+    writeln!(f, "{kept}{now}")?;
+    Ok(())
 }
 
 /// How long an opener has to fail before its URL counts as opened.
@@ -245,15 +290,56 @@ mod tests {
         script
     }
 
-    fn test_handlers(vars: &[(&str, &str)], browser: bool) -> Handlers {
-        let sb = Sandbox {
+    fn sandbox() -> Sandbox {
+        Sandbox {
             meta: Default::default(),
             machine: "sbx-test".into(),
             state: crate::smolvm::MachineState::Running,
             ports: Vec::new(),
             image: None,
             open: false,
-        };
+        }
+    }
+
+    /// tck: open-url@1/revoked (settings are read again for each request)
+    #[test]
+    fn urls_open_for_kits_that_asked_or_with_browser_always() {
+        for (asked, vars, want) in [
+            (false, vec![], false),
+            (true, vec![], true),
+            (false, vec![("SMOLBENTO_BROWSER_ALWAYS", "true")], true),
+            (true, vec![("SMOLBENTO_BROWSER_ENABLED", "false")], false),
+            (
+                false,
+                vec![
+                    ("SMOLBENTO_BROWSER_ENABLED", "false"),
+                    ("SMOLBENTO_BROWSER_ALWAYS", "true"),
+                ],
+                false,
+            ),
+        ] {
+            let t = crate::testutil::test_env(&vars);
+            let mut sb = sandbox();
+            sb.meta.rec.open_url = asked;
+            let got = Allowed::new(&t.ctx.settings, &sb).unwrap().browser;
+            assert_eq!(got, want, "{asked} {vars:?}");
+        }
+    }
+
+    /// tck: open-url@1/bounded-requests
+    #[test]
+    fn a_sandbox_opens_a_limited_number_of_urls_a_minute() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = opens_file(&dir.path().join("s.sock"));
+        for _ in 0..MAX_OPENS {
+            admit(&file, 1000).unwrap();
+        }
+        assert!(admit(&file, 1059).is_err());
+        admit(&file, 1060).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "1060\n");
+    }
+
+    fn test_handlers(vars: &[(&str, &str)], browser: bool, dir: &Path) -> Handlers {
         let allowed = Allowed {
             browser,
             copy: true,
@@ -264,7 +350,14 @@ mod tests {
             managed: false,
             home: "/nonexistent".into(),
         };
-        handlers(&env(vars), allowed, &smolvm, &sb, None)
+        handlers(
+            &env(vars),
+            allowed,
+            &smolvm,
+            &sandbox(),
+            &dir.join("s.sock"),
+            None,
+        )
     }
 
     fn read(dir: &Path, what: &str) -> String {
@@ -275,7 +368,7 @@ mod tests {
     fn the_overrides_get_the_url_and_the_text() {
         let dir = tempfile::tempdir().unwrap();
         let cmd = recorder(dir.path(), 0).display().to_string();
-        let h = test_handlers(&[(OPEN_CMD, &cmd), (COPY_CMD, &cmd)], true);
+        let h = test_handlers(&[(OPEN_CMD, &cmd), (COPY_CMD, &cmd)], true, dir.path());
         (h.open)("https://example.com/?a=b c").unwrap();
         assert_eq!(read(dir.path(), "args"), "https://example.com/?a=b c\n");
         assert_eq!(read(dir.path(), "stdin"), "");
@@ -288,11 +381,15 @@ mod tests {
     fn a_failing_or_missing_command_is_an_error() {
         let dir = tempfile::tempdir().unwrap();
         let cmd = recorder(dir.path(), 3).display().to_string();
-        let h = test_handlers(&[(OPEN_CMD, &cmd), (COPY_CMD, &cmd)], true);
+        let h = test_handlers(&[(OPEN_CMD, &cmd), (COPY_CMD, &cmd)], true, dir.path());
         assert!((h.open)("https://x").is_err());
         assert!((h.copy)(b"x").is_err());
         let missing = dir.path().join("missing").display().to_string();
-        let h = test_handlers(&[(OPEN_CMD, &missing), (COPY_CMD, &missing)], true);
+        let h = test_handlers(
+            &[(OPEN_CMD, &missing), (COPY_CMD, &missing)],
+            true,
+            dir.path(),
+        );
         let err = (h.open)("https://x").unwrap_err();
         assert!(format!("{err:#}").contains("running"), "{err:#}");
         assert!((h.copy)(b"x").is_err());
@@ -300,8 +397,8 @@ mod tests {
 
     #[test]
     fn handlers_carry_the_browser_setting() {
-        assert!(test_handlers(&[], true).allowed.browser);
-        assert!(!test_handlers(&[], false).allowed.browser);
+        assert!(test_handlers(&[], true, Path::new("")).allowed.browser);
+        assert!(!test_handlers(&[], false, Path::new("")).allowed.browser);
     }
 
     #[test]

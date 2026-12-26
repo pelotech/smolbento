@@ -43,6 +43,7 @@ trim=
 const XDG_OPEN: &str = r#"[ $# -eq 1 ] || { echo "usage: $n URL" >&2; exit 1; }
 printf %s "$1" | post open && exit 0
 echo "Open this URL in your browser: $1"
+exit 1
 "#;
 
 /// `-t`: text types only, as sbx's `wl-copy`.
@@ -348,14 +349,15 @@ mod tests {
     }
 
     #[test]
-    fn xdg_open_prints_the_url_when_the_bridge_fails_or_curl_is_missing() {
+    /// tck: open-url@1/opener-result
+    fn xdg_open_prints_the_url_and_fails_without_the_bridge_or_curl() {
         let url = "http://localhost:3000/";
         let fallback = format!("Open this URL in your browser: {url}\n");
         // 7: no listener; 28: curl's `-m` timeout, a listener that never answered.
         for g in [Guest::new(Some(7)), Guest::new(Some(28)), Guest::new(None)] {
             assert_eq!(
                 g.run("xdg-open", &[url], ""),
-                (0, fallback.clone(), "".into())
+                (1, fallback.clone(), "".into())
             );
         }
         let (code, _, err) = Guest::new(Some(0)).run("xdg-open", &[], "");

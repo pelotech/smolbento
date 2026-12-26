@@ -541,6 +541,7 @@ pub fn prepare_create<R: Runner>(
     for note in settle_agent(ctx, req, kits, bridge::ensure_private_dir)? {
         eprintln!("{note}");
     }
+    settle_open_url(ctx, req, kits, bridge::ensure_private_dir)?;
     let mut policy = ensure_policy(ctx)?;
     let secrets = SecretsFile::load(&ctx.paths)?;
     bind_user_secrets(req, &secrets)?;
@@ -932,14 +933,8 @@ fn settle_agent<R: Runner>(
     if grant.is_empty() || name::is_internal(&req.name) {
         return Ok(vec![]);
     }
-    // The agent's socket goes where the bridge's does, checked only when there's an agent: in
-    // the units' directory only when host services are usable AND the socket paths fit the OS
-    // limit (matching `HostServices::plan()`).
-    let dir = if ctx.services.fits(&req.name) {
-        ctx.services.sock_dir().to_path_buf()
-    } else {
-        bridge::socket_dir()
-    };
+    // Checked only when there's an agent.
+    let dir = socket_dir(ctx, &req.name);
     let backing = match agent::host_agent(&ctx.settings, &ctx.env)? {
         Ok(_) if !private(&dir) => Err(agent::Unavailable::UnsafeDir(dir)),
         b => b,
@@ -947,6 +942,43 @@ fn settle_agent<R: Runner>(
     let (label, notes) = agent::settle(&req.name, grant, &backing)?;
     req.ssh_agent = label;
     Ok(notes)
+}
+
+/// Where a new sandbox's bridge and agent sockets go: the units' directory only when host services
+/// are usable and the socket paths fit the OS limit (matching `HostServices::plan()`).
+fn socket_dir<R: Runner>(ctx: &Ctx<R>, name: &str) -> PathBuf {
+    if ctx.services.fits(name) {
+        ctx.services.sock_dir().to_path_buf()
+    } else {
+        bridge::socket_dir()
+    }
+}
+
+/// Records the kits' `open-url@1` grant, refused when a kit requires it and this host can't open
+/// URLs. An optional one is kept: the bridge checks the settings on every request.
+fn settle_open_url<R: Runner>(
+    ctx: &Ctx<R>,
+    req: &mut CreateRequest,
+    kits: Option<&Plan>,
+    private: impl FnOnce(&Path) -> bool,
+) -> Result<()> {
+    let Some(merged) = kits.map(|p| &p.merged) else {
+        return Ok(());
+    };
+    req.rec.open_url = merged.open_url;
+    let Some(kit) = &merged.open_url_required else {
+        return Ok(());
+    };
+    let why = if !ctx.settings.bool("browser.enabled")? {
+        "browser.enabled is false"
+    } else if !bridge::has_display(&ctx.env, cfg!(target_os = "linux")) {
+        "there's no display over SSH"
+    } else if !private(&socket_dir(ctx, &req.name)) {
+        "its socket directory isn't a private directory owned by you"
+    } else {
+        return Ok(());
+    };
+    bail!("kit {kit}: com.docker.sandbox/open-url@1 needs your browser, but {why}");
 }
 
 /// What a create says when the sandbox gets host access: the localhost rule opens every host port.

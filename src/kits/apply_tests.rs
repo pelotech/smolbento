@@ -675,6 +675,7 @@ fn image_command_kits_and_long_running() {
         false,
         CapBody::LongRunning,
     );
+    m = with(m, "open-url@1", true, CapBody::OpenUrl);
     m.provides = vec!["a".into(), "b".into()];
     let p = plan(vec![m]);
     let mut req = request();

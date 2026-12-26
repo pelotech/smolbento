@@ -22,7 +22,7 @@ pub type Relay = Box<dyn Fn(u16) + Send + Sync>;
 
 /// What the requests do; tests inject their own opener and copier.
 pub struct Handlers {
-    /// The `browser.enabled` and `clipboard.textCopy` settings.
+    /// What the settings and the sandbox's kit allow.
     pub allowed: super::Allowed,
     pub open: Opener,
     pub copy: Copier,
@@ -202,30 +202,45 @@ fn route(h: &Handlers, req: &Request) -> Response {
 
 fn open(h: &Handlers, body: &[u8]) -> Response {
     if !h.allowed.browser {
-        return Response::new(403, "browser is disabled");
+        return Response::new(403, "opening URLs is off for this sandbox");
     }
     let Ok(url) = std::str::from_utf8(body) else {
         return bad_request();
     };
-    // sbx's rule and text; the shim then prints the URL for the user instead.
-    if !url
-        .get(..8)
-        .is_some_and(|s| s.eq_ignore_ascii_case("https://"))
-    {
-        return Response::new(400, "only https URLs are supported");
-    }
-    // Characters never valid in a URL: they would reach `open`/`xdg-open` (a shell script).
-    if url
-        .chars()
-        .any(|c| c.is_control() || c.is_whitespace() || "`\"\\<>{}|^".contains(c))
-    {
-        return Response::new(400, "invalid URL");
+    if let Err(why) = check_url(url) {
+        return Response::new(400, why);
     }
     // A login's callback server in the sandbox: relay the browser's callback to it.
     if let Some(port) = callback_port(url) {
         (h.relay)(port);
     }
     done((h.open)(url))
+}
+
+/// Longest URL that opens.
+const MAX_URL: usize = 16 << 10;
+
+/// `open-url@1`'s rules for what the host opens: an absolute HTTP or HTTPS URL with a host and no
+/// login in it. Checked on the raw text too, since `Url` repairs or drops what's malformed.
+fn check_url(url: &str) -> Result<(), &'static str> {
+    let rest = url.split_once("://").filter(|(scheme, _)| {
+        scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http")
+    });
+    let Some((_, rest)) = rest else {
+        return Err("only http and https URLs are supported");
+    };
+    // Characters never valid in a URL: they would reach `open`/`xdg-open` (a shell script).
+    let bad = |c: char| c.is_control() || c.is_whitespace() || "`\"\\<>{}|^".contains(c);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if url.len() > MAX_URL
+        || url.contains(bad)
+        || authority.is_empty()
+        || authority.contains('@')
+        || reqwest::Url::parse(url).is_err()
+    {
+        return Err("invalid URL");
+    }
+    Ok(())
 }
 
 /// The port of a URL's (URL-decoded) `redirect_uri` when it is `http://localhost:PORT…` or

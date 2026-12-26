@@ -21,14 +21,16 @@ fn serve<R: Runner>(ctx: &Ctx<R>, name: &str) -> Result<Server> {
     if !sb.meta.bridge {
         bail!("sandbox '{name}' has no browser and clipboard bridge (sandboxes get one at create)");
     }
+    let socket = bridge::host_socket(sb.name());
     let handlers = bridge::handlers(
         &ctx.env,
-        bridge::Allowed::from_settings(&ctx.settings)?,
+        bridge::Allowed::new(&ctx.settings, &sb)?,
         &ctx.smolvm,
         &sb,
+        &socket,
         None,
     );
-    bridge::serve(&bridge::host_socket(sb.name()), handlers)?
+    bridge::serve(&socket, handlers)?
         .with_context(|| format!("another session already serves sandbox '{name}'s bridge"))
 }
 

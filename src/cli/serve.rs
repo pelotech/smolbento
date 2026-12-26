@@ -109,9 +109,10 @@ fn bridge<R: Runner>(ctx: &Ctx<R>, sb: &Sandbox, conn: &UnixStream, slot: File) 
     }
     let handlers = bridge::handlers(
         &ctx.env,
-        bridge::Allowed::from_settings(&ctx.settings)?,
+        bridge::Allowed::new(&ctx.settings, sb)?,
         &ctx.smolvm,
         sb,
+        &ctx.services.socket_path(sb.name(), Kind::Bridge),
         Some(ctx.services.relay_slot_files(sb.name())),
     );
     bridge::serve_connection(conn, &handlers);

@@ -92,6 +92,8 @@ pub(crate) fn bridge_opens_urls_copies_text_and_relays_login_callbacks() {
     // In the units' environment too: they read it from the `bento` that wrote them.
     e.vars
         .push(("SMOLBENTO_OPEN_CMD", opener.display().to_string()));
+    // The sandbox has no kit to ask for it.
+    e.vars.push(("SMOLBENTO_BROWSER_ALWAYS", "true".into()));
     e.vars
         .push(("SMOLBENTO_COPY_CMD", copier.display().to_string()));
     // Copying to the host clipboard is off by default, as in sbx.
@@ -106,9 +108,9 @@ pub(crate) fn bridge_opens_urls_copies_text_and_relays_login_callbacks() {
     assert_eq!(guest("xdg-open https://example.invalid/x"), "");
     assert_eq!(read(&opened), "https://example.invalid/x\n");
     assert_eq!(
-        guest("xdg-open http://example.invalid/y"),
-        "Open this URL in your browser: http://example.invalid/y\n",
-        "only https URLs open"
+        guest("xdg-open file:///y || true"),
+        "Open this URL in your browser: file:///y\n",
+        "only http and https URLs open"
     );
     guest("printf hi | wl-copy");
     assert_eq!(read(&copied), "hi");
@@ -148,7 +150,7 @@ pub(crate) fn bridge_opens_urls_copies_text_and_relays_login_callbacks() {
         // Nobody attached: the shims fall back and the relay is gone.
         drop(bridge);
         assert_eq!(
-            guest("xdg-open https://example.invalid/z"),
+            guest("xdg-open https://example.invalid/z || true"),
             "Open this URL in your browser: https://example.invalid/z\n"
         );
         assert_eq!(read(&opened).lines().count(), 2, "nothing more opened");
@@ -173,6 +175,8 @@ pub(crate) fn host_services_serve_a_detached_sandbox_and_are_removed_with_it() {
     );
     e.vars
         .push(("SMOLBENTO_OPEN_CMD", opener.display().to_string()));
+    // The sandbox has no kit to ask for it.
+    e.vars.push(("SMOLBENTO_BROWSER_ALWAYS", "true".into()));
     e.create_alpine_with("apk add -q curl openssh-client");
     if unit_files(&e, &e.name).is_empty() {
         // CI's runners have one: a run there that found none would pass having checked nothing.
