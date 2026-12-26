@@ -400,9 +400,9 @@ fn locate<R: Runner>(
     )
 }
 
-/// A canonical host path when REF is an explicit path (`/x`, `./x`, `../x`, `~/x`, `.`, `..`),
-/// else `None`. A relative name is never a path, even if it exists, as in sbx.
-fn local_path<R: Runner>(
+/// A canonical host path when REF is an explicit path (`/x`, `./x`, `../x`, `~/x`, `.`, `..`) or,
+/// in kit position, a name that exists here; else `None`.
+pub(crate) fn local_path<R: Runner>(
     ctx: &Ctx<R>,
     reference: &str,
     position: Position,

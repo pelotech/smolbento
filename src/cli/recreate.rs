@@ -66,11 +66,8 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, a: &RecreateArgs) -> Result<i32> {
     let here = |p: &str| ctx.cwd.join(p).display().to_string();
     let mut flags = Vec::new();
     for k in &a.kit {
-        let kit = if super::kit::is_local(k) {
-            here(k)
-        } else {
-            k.clone()
-        };
+        let local = crate::kits::load::local_path(ctx, k, crate::kits::load::Position::Kit)?;
+        let kit = local.map_or(k.clone(), |p| p.display().to_string());
         flags.extend(["--kit".into(), kit]);
     }
     for v in &a.kit_args.kit_arg {
@@ -149,7 +146,7 @@ mod tests {
         };
         assert_eq!(
             t(&["-D", "run", "claude", ".", "--cpus", "2", "--", "fix it"]).unwrap(),
-            "-D run --name claude-proj claude . --cpus 2"
+            "-D run claude . --cpus 2 --name claude-proj"
         );
         assert_eq!(
             t(&["create", "--name=claude-proj", "claude"]).unwrap(),
@@ -207,6 +204,43 @@ mod tests {
         }
         let policy = std::fs::read_to_string(t.ctx.paths.policy_file()).unwrap();
         assert!(policy.contains("bad.example"), "{policy}");
+    }
+
+    /// Kits given now go after the recorded ones, with paths that still work from where it was
+    /// created: `net` is a folder here, not a registry name.
+    #[test]
+    fn added_kits_are_recorded_last_by_path() {
+        let mut t = kit_env();
+        let kit = |name: &str| {
+            let k = format!(
+                r#"{{"schemaVersion":"3","kind":"mixin","name":"{name}","capabilities":[]}}"#
+            );
+            v3_kit(&t, name, &k, &[]);
+            t.ctx.cwd.join(name).canonicalize().unwrap()
+        };
+        let (base, net) = (kit("base"), kit("net"));
+        let base = base.to_str().unwrap();
+        let args = [
+            "create",
+            "--name",
+            "claude-proj",
+            "claude",
+            ".",
+            "--kit",
+            base,
+        ];
+        let label = created_label(&t, &args);
+        existing(&t, &[("sbx.create", &label)]);
+        t.sbt(&["recreate", "claude-proj", "-f", "--kit", "net"])
+            .unwrap();
+        let mut want = args.to_vec();
+        want.extend(["--kit", net.to_str().unwrap()]);
+        let want = created_label(&t, &want);
+        let create = t.create_line();
+        assert!(
+            create.contains(&format!("--label sbx.create={want}")),
+            "{create}"
+        );
     }
 
     #[test]

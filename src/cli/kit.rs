@@ -443,11 +443,6 @@ fn check_kit<R: Runner>(
     Ok(plan.skipped_warnings())
 }
 
-/// Whether `reference` is a path on this computer.
-pub(super) fn is_local(reference: &str) -> bool {
-    ["file", "directory"].contains(&reference_kind(reference))
-}
-
 /// What sort of reference `validate --format json` reports, from the text alone (a failed load
 /// has no source): sbx's `directory` for a kit directory.
 fn reference_kind(reference: &str) -> &'static str {
@@ -716,7 +711,8 @@ fn add_running<R: Runner>(
     let rec = &sb.meta.rec;
     if let (Some(mut created), Some(added)) = (rec.create.clone(), kits.last()) {
         // A registry kit is looked up again by the reference given, not the digest it had.
-        let kit = match is_local(reference) {
+        // A local kit's record has its full path.
+        let kit = match std::path::Path::new(&added.reference).is_absolute() {
             true => &added.reference,
             false => reference,
         };

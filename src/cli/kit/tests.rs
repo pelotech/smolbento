@@ -1040,10 +1040,11 @@ fn add_records_the_kit_for_recreate() {
     let create = r#"{"cwd":"/w","args":["create","shell","."]}"#;
     dev_sandbox_labeled(&t, "running", &[("sbx.create", create)], &base());
     v3_kit(&t, "net", NET_KIT, &[]);
-    t.sbt(&["kit", "add", "dev", "./net", "--yes"]).unwrap();
+    // A bare name that exists here is a path too, and kits keep the order they were added in.
+    t.sbt(&["kit", "add", "dev", "net", "--yes"]).unwrap();
     let net = t.ctx.cwd.join("net").canonicalize().unwrap();
     let want = format!(
-        r#"sbx.create={{"cwd":"/w","args":["create","--kit","{}","shell","."]}}"#,
+        r#"sbx.create={{"cwd":"/w","args":["create","shell",".","--kit","{}"]}}"#,
         net.display()
     );
     assert!(
