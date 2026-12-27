@@ -527,11 +527,7 @@ pub(crate) fn body(ty: &str, config: Option<Value>) -> Result<CapBody> {
             }
         }
         "lifecycle@1" => CapBody::Lifecycle(lifecycle(decode(config)?)?),
-        // Not provided (no host clipboard reads, nor images), but checked as the spec reads it.
-        "clipboard@1" => {
-            check_clipboard(config)?;
-            CapBody::Unsupported
-        }
+        "clipboard@1" => clipboard(config)?,
         "gpu@1" => check_gpu(decode(config)?)?,
         // A sandbox has its own PID namespace (`guest-pid@1` asks for the VM's), and no display.
         "guest-pid@1" | "display@1" => {
@@ -1009,12 +1005,18 @@ struct ClipboardCfg {
 
 /// clipboard@1's config rules: each entry a lowercase media type, `type/*` or `*/*`, by its
 /// canonical name and once, and an entry that turns both directions off is refused.
-fn check_clipboard(config: Option<Value>) -> Result<()> {
+fn clipboard(config: Option<Value>) -> Result<CapBody> {
+    let all = || vec!["*/*".to_string()];
     static PATTERN: std::sync::LazyLock<regex_lite::Regex> = std::sync::LazyLock::new(|| {
         let token = "[a-z0-9][a-z0-9!#$&^_.+-]*";
         regex_lite::Regex::new(&format!(r"^(\*/\*|{token}/(\*|{token}))$")).unwrap()
     });
-    let Some(config) = config else { return Ok(()) };
+    let Some(config) = config else {
+        return Ok(CapBody::Clipboard {
+            read: all(),
+            write: all(),
+        });
+    };
     // A null would read as the default, which grants every type.
     let Some(fields) = config.as_object() else {
         bail!("config must be an object");
@@ -1039,10 +1041,11 @@ fn check_clipboard(config: Option<Value>) -> Result<()> {
             }
         }
     }
-    if c.read.is_some_and(|l| l.is_empty()) && c.write.is_some_and(|l| l.is_empty()) {
+    let (read, write) = (c.read.unwrap_or_else(all), c.write.unwrap_or_else(all));
+    if read.is_empty() && write.is_empty() {
         bail!("read and write both admit nothing; an entry granting nothing is refused");
     }
-    Ok(())
+    Ok(CapBody::Clipboard { read, write })
 }
 
 #[derive(Deserialize)]

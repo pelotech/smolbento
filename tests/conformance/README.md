@@ -52,6 +52,10 @@ containers. No adapter verb is involved, so the adapter can't report it.
 
 ## Not claimed
 
+`clipboard@1` passes its 11 checks against the suite's directory clipboard
+(`--clipboard-isolated`), but smolbento can't read a real host clipboard or carry images yet, so
+it isn't claimed and a kit's required request is refused.
+
 Each of these has checks that fail:
 
 - `fuse@1`: a kit asking for it works, but every sandbox has `/dev/fuse` and full capabilities in its

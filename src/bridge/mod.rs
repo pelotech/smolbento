@@ -1,6 +1,7 @@
 //! The browser and clipboard bridge: guest shims (`xdg-open`, `wl-copy`, …) that reach the host
 //! over a socket smolvm mounts into the sandbox, served while a user is attached.
 
+mod clipboard;
 mod host;
 mod http;
 pub(crate) mod listener;
@@ -13,6 +14,7 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
+pub use clipboard::Grant;
 pub use host::{Allowed, attach, handlers, has_display, opens_file};
 pub use http::{Handlers, serve, serve_connection};
 pub use listener::Server;

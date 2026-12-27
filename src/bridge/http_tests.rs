@@ -7,15 +7,52 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 
+/// A clipboard that records what was written to it and holds nothing; `fail` makes writes fail.
+struct Recorder {
+    seen: Arc<Mutex<Vec<String>>>,
+    fail: bool,
+}
+
+impl Store for Recorder {
+    fn types(&self) -> Result<Vec<&'static str>> {
+        Ok(Vec::new())
+    }
+
+    fn read(&self, _: &str) -> Result<Option<Vec<u8>>> {
+        Ok(None)
+    }
+
+    fn write(&self, _: &str, data: &[u8]) -> Result<()> {
+        let text = String::from_utf8_lossy(data);
+        self.seen.lock().unwrap().push(format!("copy {text}"));
+        if self.fail {
+            bail!("no clipboard");
+        }
+        Ok(())
+    }
+}
+
+fn filter(types: &[&str]) -> Vec<String> {
+    types.iter().map(|t| t.to_string()).collect()
+}
+
+/// A response's body as text.
+fn text(r: &Response) -> &str {
+    std::str::from_utf8(&r.body).unwrap()
+}
+
 /// Handlers that record what they were asked to open, copy and relay; `fail` makes opening
-/// and copying fail.
+/// and copying fail. The sandbox may write every type and read none.
 fn recording(enabled: bool, fail: bool) -> (Handlers, Arc<Mutex<Vec<String>>>) {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let (o, c, r) = (seen.clone(), seen.clone(), seen.clone());
     let h = Handlers {
         allowed: super::super::Allowed {
             browser: enabled,
-            copy: true,
+            clipboard: super::super::Grant {
+                read: Vec::new(),
+                write: filter(&["*/*"]),
+            },
         },
         open: Box::new(move |url| {
             o.lock().unwrap().push(format!("open {url}"));
@@ -24,15 +61,7 @@ fn recording(enabled: bool, fail: bool) -> (Handlers, Arc<Mutex<Vec<String>>>) {
             }
             Ok(())
         }),
-        copy: Box::new(move |text| {
-            c.lock()
-                .unwrap()
-                .push(format!("copy {}", String::from_utf8_lossy(text)));
-            if fail {
-                bail!("no clipboard");
-            }
-            Ok(())
-        }),
+        clipboard: Box::new(Recorder { seen: c, fail }),
         relay: Box::new(move |port| r.lock().unwrap().push(format!("relay {port}"))),
     };
     (h, seen)
@@ -254,7 +283,11 @@ fn open_takes_only_http_and_https_urls_with_a_host() {
     for url in ["file:///etc/passwd", "javascript:x", "", "https"] {
         let r = route(&h, &post("/open", url));
         assert_eq!(r.status, 400, "{url}");
-        assert_eq!(r.body, "only http and https URLs are supported\n", "{url}");
+        assert_eq!(
+            text(&r),
+            "only http and https URLs are supported\n",
+            "{url}"
+        );
     }
     for url in [
         "https://",
@@ -277,11 +310,7 @@ fn open_takes_only_http_and_https_urls_with_a_host() {
         "https://a/\u{85}",
     ] {
         let r = route(&h, &post("/open", url));
-        assert_eq!(
-            (r.status, r.body.as_str()),
-            (400, "invalid URL\n"),
-            "{url:?}"
-        );
+        assert_eq!((r.status, text(&r)), (400, "invalid URL\n"), "{url:?}");
     }
     let bad_utf8 = Request {
         body: b"https://\xff".to_vec(),
@@ -291,22 +320,110 @@ fn open_takes_only_http_and_https_urls_with_a_host() {
     assert!(seen.lock().unwrap().is_empty());
 }
 
+/// tck: clipboard@1/write-refused, clipboard@1/write-filtered
 #[test]
-fn copy_is_forbidden_unless_text_copy_is_enabled() {
+fn copy_is_forbidden_for_a_type_the_sandbox_may_not_write() {
     let (mut h, seen) = recording(true, false);
-    h.allowed.copy = false;
+    h.allowed.clipboard.write = filter(&["text/*"]);
+    for path in [
+        "/copy?type=image/png",
+        "/copy?type=image/x-png",
+        "/copy?type=",
+    ] {
+        let r = route(&h, &post(path, "secret"));
+        assert_eq!(r.status, 403, "{path}");
+        assert!(!text(&r).contains("secret"), "{path}");
+    }
+    assert!(seen.lock().unwrap().is_empty());
+    // A name for text is text, and text is what a copy is unless it says otherwise.
+    for path in [
+        "/copy",
+        "/copy?type=UTF8_STRING",
+        "/copy?type=text/plain%3Bcharset=utf-8",
+    ] {
+        assert_eq!(route(&h, &post(path, "x")).status, 204, "{path}");
+    }
+    h.allowed.clipboard.write = Vec::new();
     let r = route(&h, &post("/copy", "secret"));
     assert_eq!(
-        (r.status, r.body.as_str()),
+        (r.status, text(&r)),
         (
             403,
-            "copying to the host clipboard is off; enable it with \
-             `bento settings set clipboard.textCopy true`\n"
+            "this sandbox may not write that to the host clipboard; create it with a kit that \
+             asks to (clipboard@1), or run `bento settings set clipboard.always true`\n"
         )
     );
-    assert!(seen.lock().unwrap().is_empty());
     // Opening URLs still works.
     assert_eq!(route(&h, &post("/open", "https://example.com")).status, 204);
+}
+
+/// Handlers over a directory clipboard holding text and an image, for a sandbox that may read
+/// `read`.
+fn holding(read: &[&str]) -> (Handlers, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("text"), "tëxt\n").unwrap();
+    fs::write(dir.path().join("image.png"), b"\x89PNG\0").unwrap();
+    let (mut h, _) = recording(true, false);
+    h.allowed.clipboard.read = filter(read);
+    h.clipboard = Box::new(clipboard::Dir(dir.path().into()));
+    (h, dir)
+}
+
+/// tck: clipboard@1/text-delivered, clipboard@1/image-delivered, clipboard@1/current-contents
+#[test]
+fn paste_answers_with_what_the_clipboard_holds_now() {
+    let (h, dir) = holding(&["*/*"]);
+    let r = route(&h, &post("/types", ""));
+    assert_eq!((r.status, text(&r)), (200, "text/plain\nimage/png\n"));
+    for name in ["text/plain", "UTF8_STRING", "text/plain;charset=utf-8"] {
+        let r = route(&h, &post("/paste", name));
+        assert_eq!((r.status, text(&r)), (200, "tëxt\n"), "{name}");
+    }
+    for name in ["image/png", "image/x-png"] {
+        let r = route(&h, &post("/paste", name));
+        assert_eq!((r.status, &r.body[..]), (200, &b"\x89PNG\0"[..]), "{name}");
+    }
+    assert_eq!(route(&h, &post("/paste", "text/html")).status, 204);
+    // Read again for each request.
+    fs::remove_file(dir.path().join("text")).unwrap();
+    assert_eq!(route(&h, &post("/paste", "text/plain")).status, 204);
+    assert_eq!(text(&route(&h, &post("/types", ""))), "image/png\n");
+    fs::remove_file(dir.path().join("image.png")).unwrap();
+    assert_eq!(route(&h, &post("/types", "")).status, 204);
+}
+
+/// tck: clipboard@1/read-filtered, clipboard@1/read-withheld
+#[test]
+fn paste_withholds_what_the_sandbox_may_not_read() {
+    let (h, _dir) = holding(&["image/*"]);
+    assert_eq!(text(&route(&h, &post("/types", ""))), "image/png\n");
+    assert_eq!(route(&h, &post("/paste", "image/png")).status, 200);
+    for name in ["text/plain", "STRING", "TEXT", "COMPOUND_TEXT", "", "*/*"] {
+        let r = route(&h, &post("/paste", name));
+        assert_eq!((r.status, &r.body[..]), (204, &b""[..]), "{name}");
+    }
+    let (h, _dir) = holding(&[]);
+    for path in ["/types", "/paste"] {
+        let r = route(&h, &post(path, "text/plain"));
+        assert_eq!((r.status, &r.body[..]), (204, &b""[..]), "{path}");
+    }
+}
+
+/// tck: clipboard@1/typed-write, clipboard@1/text-replaced
+#[test]
+fn a_copy_replaces_the_whole_clipboard() {
+    let (mut h, dir) = holding(&[]);
+    assert_eq!(route(&h, &post("/copy?type=image/png", "png")).status, 204);
+    assert_eq!(fs::read(dir.path().join("image.png")).unwrap(), b"png");
+    assert!(!dir.path().join("text").exists());
+    assert_eq!(route(&h, &post("/copy", "a\r\n b\n\n")).status, 204);
+    assert_eq!(fs::read(dir.path().join("text")).unwrap(), b"a\r\n b\n\n");
+    assert!(!dir.path().join("image.png").exists());
+    // A refused or failed write leaves it as it was (tck: clipboard@1/write-result).
+    assert_eq!(route(&h, &post("/copy?type=text/html", "x")).status, 502);
+    h.allowed.clipboard.write = filter(&["image/*"]);
+    assert_eq!(route(&h, &post("/copy", "x")).status, 403);
+    assert_eq!(fs::read(dir.path().join("text")).unwrap(), b"a\r\n b\n\n");
 }
 
 #[test]
@@ -314,7 +431,7 @@ fn open_is_forbidden_when_the_browser_is_disabled() {
     let (h, seen) = recording(false, false);
     let r = route(&h, &post("/open", "https://example.com"));
     assert_eq!(
-        (r.status, r.body.as_str()),
+        (r.status, text(&r)),
         (403, "opening URLs is off for this sandbox\n")
     );
     assert!(seen.lock().unwrap().is_empty());
@@ -326,9 +443,9 @@ fn open_is_forbidden_when_the_browser_is_disabled() {
 fn a_failed_open_or_copy_is_a_bad_gateway() {
     let (h, _) = recording(true, true);
     let r = route(&h, &post("/open", "https://example.com"));
-    assert_eq!((r.status, r.body.as_str()), (502, "no browser\n"));
+    assert_eq!((r.status, text(&r)), (502, "no browser\n"));
     let r = route(&h, &post("/copy", "x"));
-    assert_eq!((r.status, r.body.as_str()), (502, "no clipboard\n"));
+    assert_eq!((r.status, text(&r)), (502, "no clipboard\n"));
 }
 
 #[test]
@@ -356,13 +473,21 @@ fn responses_close_the_connection() {
         &mut out,
         &Response {
             status: 204,
-            body: String::new(),
+            body: Vec::new(),
         },
     )
     .unwrap();
     assert_eq!(
         String::from_utf8(out).unwrap(),
         "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"
+    );
+    // Clipboard content is bytes.
+    let mut out = Vec::new();
+    write_response(&mut out, &Response::content(vec![0xff, 0])).unwrap();
+    assert_eq!(
+        out,
+        b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 2\r\n\
+          Connection: close\r\n\r\n\xff\0"
     );
 }
 

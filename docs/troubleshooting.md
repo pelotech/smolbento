@@ -196,9 +196,10 @@ before the sandbox is made.
 
 ## `failed to write host clipboard`
 
-The full message is `<command>: failed to write host clipboard (copying may be off: …)`. Cause:
-copying is off, or nothing serves the clipboard socket. Turn copying on with `bento settings set
-clipboard.textCopy true`; see [Host services](usage.md#host-services) for when the socket is served.
+The full message is `<command>: failed to write host clipboard (this sandbox may have no clipboard
+grant: …)`. Cause: copying is off, it wasn't text, or nothing serves the clipboard socket. Turn
+copying on with `bento settings set clipboard.always true`; see
+[Host services](usage.md#host-services) for when the socket is served.
 
 ## A sandbox won't go away, or `already exists`
 

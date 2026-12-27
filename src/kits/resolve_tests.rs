@@ -1268,6 +1268,47 @@ fn a_gpu_is_granted_once_and_refused_where_the_host_has_none() {
     );
 }
 
+/// tck: clipboard@1/filters-union, clipboard@1/required-unsatisfiable-refused
+#[test]
+fn clipboard_filters_are_merged_and_refused_where_the_host_has_no_clipboard() {
+    let kit = |name: &str, tail: &str| {
+        let doc = format!(
+            "schemaVersion: \"3\"\nkind: mixin\ncapabilities:\n  - type: \
+             com.docker.sandbox/clipboard@1\n{tail}"
+        );
+        crate::kits::v3::parse(&doc, Source::Registry(name.into())).unwrap()
+    };
+    let screenshots = "    config:\n      read: [image/*]\n      write: []\n";
+    let answers = "    config:\n      read: [image/*, text/html]\n      write: [text/*]\n";
+    let p = run(
+        workload("w"),
+        vec![kit("a", screenshots), kit("b", answers)],
+    )
+    .unwrap();
+    assert_eq!(p.merged.clipboard_read, ["image/*", "text/html"]);
+    assert_eq!(p.merged.clipboard_write, ["text/*"]);
+    // A direction one kit leaves unfiltered admits every type.
+    let p = run(workload("w"), vec![kit("a", screenshots), kit("c", "")]).unwrap();
+    assert_eq!(p.merged.clipboard_read, ["image/*", "*/*"]);
+    assert_eq!(p.merged.clipboard_write, ["*/*"]);
+    assert!(
+        run(workload("w"), vec![])
+            .unwrap()
+            .merged
+            .clipboard_read
+            .is_empty()
+    );
+
+    let skipped = without_clipboard(&mut kit("g", "    optional: true\n")).unwrap();
+    assert_eq!(skipped, ["g: com.docker.sandbox/clipboard@1"]);
+    assert_eq!(
+        without_clipboard(&mut kit("g", ""))
+            .unwrap_err()
+            .to_string(),
+        "kit g: clipboard@1: smolbento can't read this host's clipboard or carry images yet"
+    );
+}
+
 /// A required group holding `dockerd@1` refuses like a required `dockerd@1`, naming the group.
 /// tck: SPEC-v3 §7.1.1/atomic-selection
 #[test]

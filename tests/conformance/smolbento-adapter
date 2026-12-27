@@ -23,6 +23,8 @@
 # SMOLBENTO_CONFIG_DIR/DATA_DIR/CACHE_DIR under SMOLBENTO_TCK_HOME. The suite's --ssh-agent and
 # --ssh-known-hosts are stored per sandbox id and set as smolbento's ssh.agentSocketPath and
 # ssh.knownHostsFile environment on every later verb (smolbento serves the agent while exec runs).
+# So is --clipboard-isolated, as SMOLBENTO_CLIPBOARD_DIR: the sandbox is created with that
+# directory as its host clipboard.
 set -eu
 
 bin=${SMOLBENTO_BIN:-smolbento}
@@ -54,6 +56,13 @@ sbt() {
 		export SMOLBENTO_SSH_KNOWN_HOSTS_FILE
 	else
 		unset SMOLBENTO_SSH_KNOWN_HOSTS_FILE || true
+	fi
+	# The suite's directory is the sandbox's host clipboard, never the operator's.
+	if [ -f "$state/$id.clipboard" ]; then
+		SMOLBENTO_CLIPBOARD_DIR=$(cat "$state/$id.clipboard")
+		export SMOLBENTO_CLIPBOARD_DIR
+	else
+		unset SMOLBENTO_CLIPBOARD_DIR || true
 	fi
 	SMOLBENTO_CONFIG_DIR=$home/config SMOLBENTO_DATA_DIR=$home/data SMOLBENTO_CACHE_DIR=$home/cache \
 		SMOLBENTO_OPEN_CMD=true SMOLBENTO_KIT_ALLOW_LOCAL_KITS=true SMOLBENTO_IMAGE_CACHE_SIZE=30g \
@@ -127,7 +136,7 @@ check_claimed() {
 	done
 }
 
-refusals='is not supported by smolbento|this host has no GPU for a sandbox|owns Docker.s storage, but|rejected with --reject-capability|needs an SSH agent, but|needs your git identity|and a sandbox uses one version|both declare | at capabilities\[|another skill already uses the name|needs a skills directory|conflicts with another kit|kept volume .* has |tmpfs volume .* has another |whole number of bytes'
+refusals='is not supported by smolbento|can.t read this host.s clipboard|this host has no GPU for a sandbox|owns Docker.s storage, but|rejected with --reject-capability|needs an SSH agent, but|needs your git identity|and a sandbox uses one version|both declare | at capabilities\[|another skill already uses the name|needs a skills directory|conflicts with another kit|kept volume .* has |tmpfs volume .* has another |whole number of bytes'
 # Runs `sbt` with its output on stderr; 2 for a refusal. smolbento exits 1 for every error, and its
 # refusals are told apart by message, which is why this lives in the adapter.
 or_refused() {
@@ -171,13 +180,14 @@ capabilities)
 	;;
 
 create)
-	name="" agent="" known_hosts="" first="" skills=readwrite store_scenario="" git_config=/dev/null
+	name="" agent="" known_hosts="" clipboard="" first="" skills=readwrite store_scenario="" git_config=/dev/null
 	extra=() refs=()
 	while [ $# -gt 0 ]; do
 		case "$1" in
 		--name) name=$2; shift 2 ;;
 		--ssh-agent) agent=$2; shift 2 ;;
 		--ssh-known-hosts) known_hosts=$2; shift 2 ;;
+		--clipboard-isolated) clipboard=$2; shift 2 ;;
 		--workspace-mode)
 			# A mountless sandbox's workspace is internal: the image's WORKDIR. smolbento has no
 			# workspace-free mode, and the suite's host and cloned sources aren't mapped yet.
@@ -226,11 +236,12 @@ create)
 	[ -n "$name" ] || name=kit-tck-$(od -An -tx1 -N5 /dev/urandom | tr -d ' \n')
 	case "$name" in *[!a-zA-Z0-9_-]*) die "invalid sandbox name: $name" ;; esac
 	id=$name
-	rm -f "$state/$id.agent" "$state/$id.known-hosts"
+	rm -f "$state/$id.agent" "$state/$id.known-hosts" "$state/$id.clipboard"
 	[ -z "$agent" ] || printf '%s\n' "$agent" >"$state/$id.agent"
 	[ -z "$known_hosts" ] || printf '%s\n' "$known_hosts" >"$state/$id.known-hosts"
+	[ -z "$clipboard" ] || printf '%s\n' "$clipboard" >"$state/$id.clipboard"
 	if ! check_claimed "$first" ${extra[@]+"${extra[@]}"}; then
-		rm -f "$state/$id.agent" "$state/$id.known-hosts"
+		rm -f "$state/$id.agent" "$state/$id.known-hosts" "$state/$id.clipboard"
 		exit 2
 	fi
 	# The isolated store holds only the suite's marker skill (§2.3), so the missing and empty
@@ -265,7 +276,7 @@ create)
 	export GIT_CONFIG_GLOBAL=$git_config GIT_CONFIG_NOSYSTEM=1
 	or_refused "$id" create --no-progress --skills "$skills" --name "$id" "$first" ${extra[@]+"${extra[@]}"} || status=$?
 	if [ "$status" -ne 0 ]; then
-		rm -f "$state/$id.agent" "$state/$id.known-hosts"
+		rm -f "$state/$id.agent" "$state/$id.known-hosts" "$state/$id.clipboard"
 		exit "$status"
 	fi
 	echo "$id"
@@ -425,7 +436,7 @@ rm)
 	id=$1
 	status=0
 	sbt "$id" rm --force "$id" >&2 || status=$?
-	rm -f "$state/$id.agent" "$state/$id.known-hosts"
+	rm -f "$state/$id.agent" "$state/$id.known-hosts" "$state/$id.clipboard"
 	exit "$status"
 	;;
 

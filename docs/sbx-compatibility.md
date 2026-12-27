@@ -121,7 +121,7 @@ take effect only with `--cloud`.
 | Published ports | Any host IP | Loopback only: `127.0.0.1` and `[::1]`. smolvm takes another address only at create or on a stopped machine, while `ports --publish` publishes on a running sandbox |
 | Automatic publishing | None: ports are published on request (`sbx port publish`) | None. smolvm's `--auto-ports` (publish every port a guest listens on) isn't used: sbx publishes on request, and auto-publishing would open ports without the user asking |
 | `cp` of a directory out of a sandbox | As `docker cp`: into an existing directory, merging | Placed the same way, but refused if the copy's target already exists: it's unpacked whole and moved into place, never merged |
-| Browser and clipboard | Shims post to the daemon's proxy with `curl` and `jq`; copies work from any `exec`; image paste behind `clipboard.imagePaste`; `SBX_HOST_SESSION_ID` routes requests | Same shims and texts over a socket smolvm mounts at `/run/smolbento/bridge.sock`, with `curl` only, served by a [host service](usage.md#host-services) whenever the sandbox runs. Copying is off until `clipboard.textCopy` is `true`, as in sbx 0.51. No image paste (sbx doesn't read clipboard text either) and no `SBX_HOST_SESSION_ID` ([Browser and clipboard](usage.md#browser-and-clipboard)) |
+| Browser and clipboard | Shims post to the daemon's proxy with `curl` and `jq`; copies work from any `exec`; image paste behind `clipboard.imagePaste`; `SBX_HOST_SESSION_ID` routes requests | Same shims and texts over a socket smolvm mounts at `/run/smolbento/bridge.sock`, with `curl` only, served by a [host service](usage.md#host-services) whenever the sandbox runs. Copying is off until `clipboard.always` is `true` (sbx's setting is `clipboard.textCopy`), and `clipboard.enabled` turns it off for every sandbox. No image paste (sbx doesn't read clipboard text either) and no `SBX_HOST_SESSION_ID` ([Browser and clipboard](usage.md#browser-and-clipboard)) |
 | `--format`, `--json` | On every command that prints something | The same flags on every command that prints something, except `template inspect` (refused: sbx has it for cloud templates only). Differences in the output: [Output formats](#output-formats) |
 
 ### Sandbox environment
@@ -335,7 +335,7 @@ for an optional entry.
 | `guest-pid@1`, `display@1` | Not measured | No, but their configs are checked as the spec reads them |
 | `open-url@1` | Not measured | Yes. Only a sandbox whose kit asks opens URLs, unless `browser.always` is `true`. `kit add` refuses it, as the grant is set at create. The image needs `curl` |
 | `kvm@1`, `auto-restart@1`, `docker-auth@1`, `host-port@1` | Not measured | No |
-| `clipboard@1` | Not measured | No, but its config is checked as the spec reads it. smolbento can't read the host clipboard or carry images, and its text copy stays behind `clipboard.textCopy` for every sandbox, as in sbx, where the spec ties both directions to the kit's grant ([Browser and clipboard](usage.md#browser-and-clipboard)) |
+| `clipboard@1` | Not measured | Not yet: a kit's request is checked as the spec reads it, then refused when required and skipped when optional, because smolbento can't read the host clipboard or carry images yet. Text copy is a setting for every sandbox (`clipboard.always`), where the spec gives a sandbox with no entry nothing ([Browser and clipboard](usage.md#browser-and-clipboard)) |
 
 ### What works as in sbx
 

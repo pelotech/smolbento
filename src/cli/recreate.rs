@@ -314,6 +314,48 @@ mod tests {
         );
     }
 
+    /// A kit's clipboard is granted to a sandbox whose clipboard is a directory, the only one
+    /// read so far; with the host's it is refused.
+    /// tck: clipboard@1/required-unsatisfiable-refused
+    #[test]
+    fn a_kits_clipboard_is_granted_only_with_a_clipboard_directory() {
+        let kit = r#"{"schemaVersion":"3","kind":"mixin","name":"clip","capabilities":[
+            {"type":"com.docker.sandbox/clipboard@1","config":{"read":["image/*"]}}]}"#;
+        let recreate = |dir: Option<&str>| {
+            let mut t = kit_env();
+            v3_kit(&t, "clip", kit, &[]);
+            let args = [
+                "create",
+                "--name",
+                "claude-proj",
+                "claude",
+                ".",
+                "--kit",
+                "./clip",
+            ];
+            let label = created_label(&t, &args);
+            existing(&t, &[("sbx.create", &label)]);
+            if let Some(dir) = dir {
+                (t.ctx.env).insert("SMOLBENTO_CLIPBOARD_DIR".into(), dir.into());
+            }
+            t.sbt(&["recreate", "claude-proj", "-f"])
+                .map(|_| t.create_line())
+        };
+        let line = recreate(Some("/tmp/clip")).unwrap();
+        for label in [
+            "sbx.clipboard-read=image/*",
+            "sbx.clipboard-write=*/*",
+            "sbx.clipboard-dir=/tmp/clip",
+        ] {
+            assert!(line.contains(label), "{label}: {line}");
+        }
+        let e = recreate(None).unwrap_err();
+        assert!(
+            format!("{e:#}").contains("clipboard@1: smolbento can't read"),
+            "{e:#}"
+        );
+    }
+
     /// A tmpfs volume has no kept record, so its sandbox's own is compared.
     /// tck: volume@1/recreate-config-compatible
     #[test]
