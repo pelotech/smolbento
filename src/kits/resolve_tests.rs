@@ -1305,7 +1305,8 @@ fn clipboard_filters_are_merged_and_refused_where_the_host_has_no_clipboard() {
         without_clipboard(&mut kit("g", ""))
             .unwrap_err()
             .to_string(),
-        "kit g: clipboard@1: smolbento can't read this host's clipboard or carry images yet"
+        "kit g: clipboard@1: this host has no clipboard for a sandbox (no display, or on Linux \
+         neither wl-clipboard nor xclip)"
     );
 }
 

@@ -220,13 +220,13 @@ pub const SETTINGS: &[SettingDef] = &[
         key: "clipboard.enabled",
         env: "SMOLBENTO_CLIPBOARD_ENABLED",
         default: "true",
-        help: "Allow sandboxes to use the host clipboard at all (pbcopy, xclip and the like in the sandbox). Disabling it overrides clipboard.always.",
+        help: "Allow sandboxes whose kit asks to (clipboard@1, as the clipboard kit does) to read and write the host clipboard (pbcopy, pbpaste, xclip and the like in the sandbox)",
     },
     SettingDef {
         key: "clipboard.always",
         env: "SMOLBENTO_CLIPBOARD_ALWAYS",
         default: "false",
-        help: "Let every sandbox copy text to the host clipboard. Needs clipboard.enabled.",
+        help: "Let every sandbox read and write the host clipboard, also one whose kit doesn't ask to (clipboard@1). Needs clipboard.enabled.",
     },
     SettingDef {
         key: "browser.enabled",

@@ -136,7 +136,7 @@ check_claimed() {
 	done
 }
 
-refusals='is not supported by smolbento|can.t read this host.s clipboard|this host has no GPU for a sandbox|owns Docker.s storage, but|rejected with --reject-capability|needs an SSH agent, but|needs your git identity|and a sandbox uses one version|both declare | at capabilities\[|another skill already uses the name|needs a skills directory|conflicts with another kit|kept volume .* has |tmpfs volume .* has another |whole number of bytes'
+refusals='is not supported by smolbento|this host has no clipboard for a sandbox|this host has no GPU for a sandbox|owns Docker.s storage, but|rejected with --reject-capability|needs an SSH agent, but|needs your git identity|and a sandbox uses one version|both declare | at capabilities\[|another skill already uses the name|needs a skills directory|conflicts with another kit|kept volume .* has |tmpfs volume .* has another |whole number of bytes'
 # Runs `sbt` with its output on stderr; 2 for a refusal. smolbento exits 1 for every error, and its
 # refusals are told apart by message, which is why this lives in the adapter.
 or_refused() {
@@ -161,6 +161,7 @@ capabilities)
 		echo com.docker.sandbox/ssh-agent@1
 		echo com.docker.sandbox/volume@1
 		echo com.docker.sandbox/gpu@1
+		echo com.docker.sandbox/clipboard@1
 		echo com.docker.sandbox/dockerd@1
 		echo com.docker.sandbox/host-mount@1
 		echo com.docker.sandbox/lifecycle@1

@@ -35,6 +35,7 @@ finish. If it exits, the machine stays up. `bento run` still starts its own sess
 
 | Reference | Kit |
 |---|---|
+| `clipboard` | Gives the sandbox your [clipboard](usage.md#browser-and-clipboard), both ways |
 | `docker` | The shipped Docker kit |
 | `git-signing` | The shipped [git-signing kit](#the-git-signing-kit) |
 | `claude-history` | Keeps Claude Code's chats when a sandbox is removed ([kit volumes](#kit-volumes)) |
@@ -49,7 +50,7 @@ v2 and v3 kits can't share a sandbox. The built-in agents are v3 kits; `docker` 
 go with either.
 
 A local kit is always a path (`./my-kit`, `../kits/my-kit`, `.`, or absolute). A bare word is never
-a local kit, even if a directory has that name; only `antigravity-login`, `claude-history`, `docker`,
+a local kit, even if a directory has that name; only `antigravity-login`, `claude-history`, `clipboard`, `docker`,
 `git-signing` and `nix` are bare kit names. `bento create my-kit` is an unknown agent and `--kit my-kit` an error. Write
 `docker.io/library/alpine` for the alpine image.
 

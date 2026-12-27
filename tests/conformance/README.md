@@ -7,6 +7,7 @@ conformance suite at `SPEC_COMMIT` (`src/kits/mod.rs`) against smolbento, throug
 ## What is claimed
 
 The adapter claims `ssh-agent@1`, `volume@1`, `dockerd@1`, `host-mount@1`, `lifecycle@1`,
+`clipboard@1`,
 `network-policy@1`/`@2`, `agent-context@1`/`@2`, `agent-skill@1`, `agent-skills@1`,
 `git-identity@1`, `gpu@1`, `long-running@1`, `open-url@1`, `privileged@1`, `resources@1` and
 `sbx@1`, under
@@ -50,11 +51,11 @@ applied, as the VM's size (`--mem`, which the spec allows), but the check reads 
 to give the workload its own cgroup with the VM's memory as `memory.max`, as it already does for pod
 containers. No adapter verb is involved, so the adapter can't report it.
 
-## Not claimed
+The `clipboard@1` checks run against the suite's directory (`--clipboard-isolated`, which the
+adapter sets as `SMOLBENTO_CLIPBOARD_DIR`), so they never read or change your clipboard. They
+don't exercise the host's own clipboard commands.
 
-`clipboard@1` passes its 11 checks against the suite's directory clipboard
-(`--clipboard-isolated`), but smolbento can't read a real host clipboard or carry images yet, so
-it isn't claimed and a kit's required request is refused.
+## Not claimed
 
 Each of these has checks that fail:
 

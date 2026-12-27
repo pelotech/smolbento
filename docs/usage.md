@@ -317,20 +317,27 @@ xdg-open https://github.com/login/device
 git diff | wl-copy
 ```
 
-The sandbox opens URLs in your browser when its kit asks to and, once you allow it, copies text to
-your clipboard, whenever it runs. Both use [host services](#host-services).
+The sandbox opens URLs in your browser and uses your clipboard when its kit asks to, whenever it
+runs. Both use [host services](#host-services).
 
 - URLs open from a sandbox whose kit asks to (`open-url@1`). Of the built-in agents, `copilot`,
   `docker-agent` and `shell` don't ask. To let every sandbox open them:
   `bento settings set browser.always true`. It works at once, in sandboxes that already run too.
 - Only `http://` and `https://` URLs without a login in them open, at most 10 a minute per sandbox. A
   URL that doesn't open is printed (`Open this URL in your browser: URL`), and `xdg-open` fails.
-- Copying is off until you run `bento settings set clipboard.always true`, which lets every sandbox
-  copy. It works at once, in sandboxes that already run too, and `bento settings set
-  clipboard.enabled false` turns the clipboard off for all of them. It's text only. Reading the
-  clipboard (`wl-paste`, `xclip -o`, `xsel -o`, `pbpaste`) prints nothing, and images can't be
-  copied or pasted. A copy that's off, or made when nothing serves the socket, fails
-  ([Troubleshooting](troubleshooting.md#failed-to-write-host-clipboard)).
+- A sandbox gets your clipboard when its kit asks for it (`clipboard@1`): create it with
+  `--kit clipboard`. It then reads what you copied (`pbpaste`, `wl-paste`, `xclip -o`, `xsel -o`)
+  and copies for you to paste (`pbcopy`, `wl-copy`, `xclip`, `xsel`, `clip.exe`), text and PNG
+  images, up to 8 MiB. A kit of your own can ask for less, such as
+  `read: [image/*]` and `write: []` to paste screenshots in and nothing else.
+- While it has the clipboard, a sandbox can read whatever you last copied at any moment, passwords
+  included, and replace it. Give it only to workloads you trust.
+- `bento settings set clipboard.always true` gives every sandbox the whole clipboard, and
+  `bento settings set clipboard.enabled false` takes it from all of them. Both work at once, in
+  sandboxes that already run too.
+- A Linux host needs `wl-clipboard` or `xclip`, and there's no clipboard over SSH. A kit that
+  requires the clipboard is refused there. A copy that isn't allowed, or made when nothing serves
+  the socket, fails ([Troubleshooting](troubleshooting.md#failed-to-write-host-clipboard)).
 - Browser logins work. For a `redirect_uri` of `http://localhost:PORT/…` or
   `http://127.0.0.1:PORT/…`, bento listens on your `127.0.0.1:PORT` for 10 minutes and relays the
   callback. If another program holds that port, it warns and still opens the URL.
