@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.53.0](https://github.com/pelotech/smolbento/compare/v0.52.0...v0.53.0) (2026-12-27)
+
+
+### Features
+
+* **clipboard:** give a sandbox the host clipboard, and ship the clipboard kit ([#443](https://github.com/pelotech/smolbento/issues/443)) ([bb76477](https://github.com/pelotech/smolbento/commit/bb76477be89beba12a578f2e6ecd45969d36f919))
+* **clipboard:** grant the clipboard per kit, and let a sandbox read it ([#442](https://github.com/pelotech/smolbento/issues/442)) ([f6dff47](https://github.com/pelotech/smolbento/commit/f6dff47bb2b11dc5dfc9a832f65d36227bfa98a4))
+* **kits:** give a sandbox a GPU when a kit asks (gpu@1) ([#440](https://github.com/pelotech/smolbento/issues/440)) ([0dd1c2e](https://github.com/pelotech/smolbento/commit/0dd1c2edfe7e464a0fd60f9e7434a4a4fe2e079f))
+
 ## [0.52.0](https://github.com/pelotech/smolbento/compare/v0.51.0...v0.52.0) (2026-12-27)
 
 
