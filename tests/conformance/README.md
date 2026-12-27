@@ -6,10 +6,11 @@ conformance suite at `SPEC_COMMIT` (`src/kits/mod.rs`) against smolbento, throug
 
 ## What is claimed
 
-The adapter claims `ssh-agent@1`, `host-mount@1`, `lifecycle@1`, `network-policy@1`/`@2`,
-`agent-context@1`/`@2`, `agent-skill@1`, `agent-skills@1`, `git-identity@1`, `long-running@1`, `open-url@1`, `privileged@1`, `resources@1` and `sbx@1`, under the
-`balanced` mode (sbx's default: under `allow-all` a kit's bounded allow bounds nothing, as the mode
-already grants the host).
+The adapter claims `ssh-agent@1`, `volume@1`, `host-mount@1`, `lifecycle@1`,
+`network-policy@1`/`@2`, `agent-context@1`/`@2`, `agent-skill@1`, `agent-skills@1`,
+`git-identity@1`, `long-running@1`, `open-url@1`, `privileged@1`, `resources@1` and `sbx@1`, under
+the `balanced` mode (sbx's default: under `allow-all` a kit's bounded allow bounds nothing, as the
+mode already grants the host).
 
 ## Results
 
@@ -30,8 +31,11 @@ The failures left are:
   `-internal`, `-hooks`, `-hooks-internal`, `identity-stable`, `identity-new-after-deletion`).
   They read the environment the workload's agent was launched with by `create` and `start`. Like
   sbx 0.54, smolbento starts an `sbx@1` workload's agent only on `run` (sbx 0.54 runs only
-  `sleep infinity` for the suite's own probe kit), so these checks fail on both. The adapter's
-  `recreate` takes only the sandbox: `bento recreate` adds kits, and never replaces them.
+  `sleep infinity` for the suite's own probe kit), so these checks fail on both.
+
+`bento recreate` adds kits and never replaces them, so for the suite's `recreate` with other kits the
+adapter rewrites the command the sandbox records (its `sbx.create` label) and puts it back if the
+recreate is refused.
 
 The adapter maps `--workspace-mode internal` to a sandbox without a workspace mount (its workspace
 is the image's `WORKDIR`) and refuses `none`, `host` and `cloned`, so those scenario checks skip.

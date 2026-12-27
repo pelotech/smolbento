@@ -351,14 +351,15 @@ selection)
 recreate)
 	id=$1
 	shift
-	# Other kits or arguments go into the command `bento recreate` repeats (the `sbx.create` label),
+	# Other kits go into the command `bento recreate` repeats (the `sbx.create` label),
 	# put back if it refuses: only the adapter needs to replace kits, `--kit` adds one.
 	label=$(sbt "$id" smolvm machine status --name "sbx-$id" --json | jq -r '.labels["sbx.create"]')
 	new=$label
 	refs=() kit_args=()
 	while [ $# -gt 0 ]; do
 		case "$1" in
-		--arg) kit_args+=("$2"); shift 2 ;;
+		# `bento recreate` takes these itself: a later value replaces the recorded one.
+		--arg) kit_args+=(--kit-arg "$2"); shift 2 ;;
 		*) refs+=("$(kit_ref "$1")"); shift ;;
 		esac
 	done
@@ -380,16 +381,10 @@ recreate)
 			| .args += ($ARGS.positional | map(["--kit", .]) | add // [])' \
 			--args ${mixins[@]+"${mixins[@]}"} <<<"$new")
 	fi
-	for a in ${kit_args[@]+"${kit_args[@]}"}; do
-		new=$(jq -c --arg name "${a%%=*}" --arg a "$a" '.args |= (.[7:] as $rest | .[0:7]
-			+ ([range(0; $rest | length; 2) | $rest[.:. + 2]
-				| select((.[0] == "--kit-arg" and (.[1] | startswith($name + "="))) | not)] | add // [])
-			+ ["--kit-arg", $a])' <<<"$new")
-	done
 	set_create() { sbt "$id" smolvm machine update --name "sbx-$id" --label "sbx.create=$1" >&2; }
 	[ "$new" = "$label" ] || set_create "$new"
 	status=0
-	or_refused "$id" recreate --no-progress --force "$id" || status=$?
+	or_refused "$id" recreate --no-progress --force "$id" ${kit_args[@]+"${kit_args[@]}"} || status=$?
 	if [ "$status" -ne 0 ] && [ "$new" != "$label" ]; then set_create "$label" || true; fi
 	exit "$status"
 	;;
