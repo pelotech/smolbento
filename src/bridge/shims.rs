@@ -1,25 +1,28 @@
 //! The guest shims. POSIX `sh`; each sends its request with `curl` over the bridge socket (the body
-//! is the raw URL or text) and falls back when that fails or there is no `curl`. Option handling
+//! is the raw URL, the content to copy or the type to paste) and falls back when that fails or
+//! there is no `curl`. Option handling
 //! follows sbx's shims where it's simple.
 
 use crate::util::sh_quote;
 
 use super::GUEST_SOCKET;
 
-/// What the shims start with: their name (`pbcopy` and `clip.exe` are links
-/// to `wl-copy`); `post PATH`, which sends stdin to the host (`-m 10`: a listener that never
-/// answers can't hang the agent); `need`, for an option's value; and `copy`, which sends stdin to
-/// the host clipboard. With `trim` set, `copy` drops one trailing newline; that goes through a
-/// shell variable, so NUL bytes are lost on that path only (clipboard text has none).
+/// What the shims start with: their name (`pbcopy` and `clip.exe` are links to `wl-copy`);
+/// `post PATH`, which sends stdin to the host and prints the answer (`-m 10`: a listener that never
+/// answers can't hang the agent); `need`, for an option's value; `copy`, which sends stdin to the
+/// host clipboard as `$ty` (text when unset); `paste`, which prints what the host clipboard holds
+/// as `$ty`; and `types`, which lists what it holds. With `trim` set, `copy` drops one trailing
+/// newline; that goes through a shell variable, so NUL bytes are lost on that path only (clipboard
+/// text has none). The host decides what a sandbox may read and write, never these.
 fn prelude() -> String {
     format!(
         r#"#!/bin/sh
 {MARKER}
-# smolbento: reaches the host browser and clipboard while a session is attached.
+# smolbento: reaches the host browser and clipboard.
 n=${{0##*/}}
 post() {{
   command -v curl >/dev/null 2>&1 &&
-    curl -sf -m 10 --unix-socket {GUEST_SOCKET} -X POST -H 'Expect:' --data-binary @- "http://bridge/$1" >/dev/null 2>&1
+    curl -sf -m 10 --unix-socket {GUEST_SOCKET} -X POST -H 'Expect:' --data-binary @- "http://bridge/$1" 2>/dev/null
 }}
 bad() {{ echo "$n: unsupported option $1" >&2; exit 1; }}
 need() {{ [ "$1" -gt 1 ] || {{ echo "$n: option requires an argument" >&2; exit 1; }}; }}
@@ -27,32 +30,34 @@ copy() {{
   if [ -n "$trim" ]; then
     t=$(cat; printf x); t=${{t%x}}; t=${{t%"
 "}}
-    printf %s "$t" | post copy
+    printf %s "$t" | post "copy${{ty:+?type=$ty}}"
   else
-    post copy
-  fi || {{
-    echo "$n: failed to write host clipboard (copying may be off: on the host, bento settings set clipboard.textCopy true)" >&2
+    post "copy${{ty:+?type=$ty}}"
+  fi >/dev/null || {{
+    echo "$n: failed to write host clipboard (this sandbox may have no clipboard grant: on the host, bento settings set clipboard.always true)" >&2
     exit 1
   }}
 }}
+paste() {{ printf %s "$ty" | post paste; }}
+types() {{ post types </dev/null; }}
 trim=
+ty=
 "#
     )
 }
 
 const XDG_OPEN: &str = r#"[ $# -eq 1 ] || { echo "usage: $n URL" >&2; exit 1; }
-printf %s "$1" | post open && exit 0
+printf %s "$1" | post open >/dev/null && exit 0
 echo "Open this URL in your browser: $1"
 exit 1
 "#;
 
-/// `-t`: text types only, as sbx's `wl-copy`.
 const WL_COPY: &str = r#"text=
 while [ $# -gt 0 ]; do
   case $1 in
     -n|--trim-newline) trim=1 ;;
     -p|--primary|-f|--foreground|-o|--paste-once) ;;
-    -t|--type) need $#; shift; case $1 in text/*|TEXT|STRING|UTF8_STRING) ;; *) bad "$1" ;; esac ;;
+    -t|--type) need $#; shift; ty=$1 ;;
     --) shift; text=1; break ;;
     -*) bad "$1" ;;
     *) text=1; break ;;
@@ -62,25 +67,64 @@ done
 if [ -n "$text" ]; then printf %s "$*" | copy; else copy; fi
 "#;
 
-/// Reading the host clipboard isn't supported: no output.
-const WL_PASTE: &str = "# smolbento: host clipboard reads are not supported.\nexit 1\n";
+/// Text gets a newline unless `-n`, as on any host. Without a type it is the text when the
+/// clipboard offers text, else the first type it offers.
+const WL_PASTE: &str = r#"nl=1
+list=
+while [ $# -gt 0 ]; do
+  case $1 in
+    -n|--no-newline) nl= ;;
+    -l|--list-types) list=1 ;;
+    -t|--type) need $#; shift; ty=$1 ;;
+    -p|--primary) ;;
+    *) bad "$1" ;;
+  esac
+  shift
+done
+if [ -n "$list" ]; then types; exit; fi
+if [ -z "$ty" ]; then
+  all=$(types) || exit 1
+  case "
+$all
+" in
+    *"
+text/plain
+"*) ty=text/plain ;;
+    *) ty=${all%%"
+"*} ;;
+  esac
+  [ -n "$ty" ] || exit 1
+fi
+case $nl$ty in
+  1text/*|1TEXT|1STRING|1UTF8_STRING|1COMPOUND_TEXT)
+    t=$(paste; printf x); t=${t%x}
+    [ -z "$t" ] || printf '%s\n' "$t" ;;
+  *) paste ;;
+esac
+"#;
+
+/// `pbpaste`: the clipboard's text.
+const PBPASTE: &str = "ty=text/plain\npaste\n";
 
 /// A line in every shim, so `remove_cmd` takes out only ours, never a real `xclip`.
 const MARKER: &str = "# smolbento bridge shim";
 
-const XCLIP: &str = r#"while [ $# -gt 0 ]; do
+/// `-t TARGETS -o` lists the types; `-o` without a type prints the text.
+const XCLIP: &str = r#"out=
+while [ $# -gt 0 ]; do
   case $1 in
-    -i|-in) ;;
-    -o|-out) exit 1 ;;
+    -i|-in) out= ;;
+    -o|-out) out=1 ;;
     -sel*|-d|-display) need $#; shift ;;
-    -t|-target) need $#; shift; case $1 in text/*|TEXT|STRING|UTF8_STRING) ;; *) bad "$1" ;; esac ;;
+    -t|-target) need $#; shift; ty=$1 ;;
     -r|-rmlastnl) trim=1 ;;
     -q|-quiet|-silent|-verbose|-noutf8) ;;
     *) bad "$1" ;;
   esac
   shift
 done
-copy
+[ -n "$out" ] || { copy; exit; }
+if [ "$ty" = TARGETS ]; then types; else ty=${ty:-text/plain}; paste; fi
 "#;
 
 /// Without `-i` or `-o`, xsel reads when stdin isn't a terminal.
@@ -101,18 +145,15 @@ for a in "$@"; do
   esac
 done
 [ -n "$mode" ] || { [ -t 0 ] && mode=out || mode=in; }
-if [ "$mode" = out ]; then
-  echo "xsel: host clipboard text reads are not supported" >&2
-  exit 1
-fi
-copy
+if [ "$mode" = out ]; then ty=text/plain; paste; else copy; fi
 "#;
 
 /// The shims' file names, and the links to `wl-copy`.
-const SHIMS: [(&str, &str); 5] = [
+const SHIMS: [(&str, &str); 6] = [
     ("xdg-open", XDG_OPEN),
     ("wl-copy", WL_COPY),
     ("wl-paste", WL_PASTE),
+    ("pbpaste", PBPASTE),
     ("xclip", XCLIP),
     ("xsel", XSEL),
 ];
@@ -172,7 +213,8 @@ mod tests {
     use super::*;
 
     /// The shims installed into a temp dir, and a `bin` dir for `PATH` holding `cat` and, unless
-    /// `curl` is `None`, a fake `curl` that records its argv and body then exits with `curl`.
+    /// `curl` is `None`, a fake `curl` that records its argv and body, prints the reply set for the
+    /// request's path (`reply`), then exits with `curl`.
     struct Guest {
         dir: tempfile::TempDir,
     }
@@ -198,7 +240,8 @@ mod tests {
             if let Some(code) = curl {
                 let log = dir.path().display();
                 let fake = format!(
-                    "#!/bin/sh\nprintf '%s\\n' \"$@\" > {log}/args\ncat > {log}/body\nexit {code}\n"
+                    "#!/bin/sh\nprintf '%s\\n' \"$@\" > {log}/args\ncat > {log}/body\nfor u; do :; done\n\
+                     cat \"{log}/reply-${{u##*/}}\" 2>/dev/null\nexit {code}\n"
                 );
                 std::fs::write(bin.join("curl"), fake).unwrap();
                 std::fs::set_permissions(bin.join("curl"), PermissionsExt::from_mode(0o755))
@@ -230,6 +273,11 @@ mod tests {
                 text(out.stdout),
                 text(out.stderr),
             )
+        }
+
+        /// What the host answers a request to `path` with.
+        fn reply(&self, path: &str, body: &str) {
+            std::fs::write(self.path(&format!("reply-{path}")), body).unwrap();
         }
 
         /// What the fake `curl` was sent: its argv and body.
@@ -264,7 +312,9 @@ mod tests {
     fn install_writes_executable_shims_and_links_and_replaces_whats_there() {
         let g = Guest::new(None);
         let shims = g.path("shims");
-        for name in ["xdg-open", "wl-copy", "wl-paste", "xclip", "xsel"] {
+        for name in [
+            "xdg-open", "wl-copy", "wl-paste", "pbpaste", "xclip", "xsel",
+        ] {
             let mode = std::fs::metadata(shims.join(name))
                 .unwrap()
                 .permissions()
@@ -292,7 +342,7 @@ mod tests {
         assert!(
             std::fs::read_to_string(shims.join("xsel"))
                 .unwrap()
-                .contains("xsel")
+                .contains("mode=out")
         );
     }
 
@@ -371,7 +421,7 @@ mod tests {
             ("pbcopy", vec![]),
             ("clip.exe", vec![]),
             ("xclip", vec!["-selection", "clipboard"]),
-            ("xclip", vec!["-sel", "c", "-i", "-t", "text/plain"]),
+            ("xclip", vec!["-sel", "c", "-i"]),
             ("xsel", vec!["-bi"]),
             ("xsel", vec!["--clipboard", "--input"]),
             ("xsel", vec!["-b"]),
@@ -422,8 +472,9 @@ mod tests {
                         1,
                         "".into(),
                         format!(
-                            "{shim}: failed to write host clipboard (copying may be off: on the \
-                             host, bento settings set clipboard.textCopy true)\n"
+                            "{shim}: failed to write host clipboard (this sandbox may have no \
+                             clipboard grant: on the host, bento settings set clipboard.always \
+                             true)\n"
                         )
                     )
                 );
@@ -435,7 +486,6 @@ mod tests {
     fn unsupported_options_fail_without_sending() {
         for (shim, args, bad) in [
             ("wl-copy", vec!["--clear"], "--clear"),
-            ("wl-copy", vec!["-t", "image/png"], "image/png"),
             ("xclip", vec!["-filter"], "-filter"),
             ("xclip", vec!["file.txt"], "file.txt"),
             ("xsel", vec!["-ba"], "-a"),
@@ -474,18 +524,105 @@ mod tests {
         }
     }
 
+    /// tck: clipboard@1/typed-write
     #[test]
-    fn reads_print_nothing_and_fail() {
+    fn a_named_type_is_sent_with_the_copy() {
+        for (shim, args) in [
+            ("wl-copy", vec!["--type", "image/png"]),
+            ("xclip", vec!["-selection", "clipboard", "-t", "image/png"]),
+        ] {
+            let g = Guest::new(Some(0));
+            assert_eq!(g.run(shim, &args, "png").0, 0, "{shim}");
+            assert_eq!(
+                g.sent(),
+                Some((request("copy?type=image/png"), "png".into())),
+                "{shim}"
+            );
+        }
+    }
+
+    /// tck: clipboard@1/text-delivered
+    #[test]
+    fn reads_print_the_text_as_it_is() {
+        for (shim, args) in [
+            ("wl-paste", vec!["--no-newline", "--type", "text/plain"]),
+            ("xclip", vec!["-selection", "clipboard", "-o"]),
+            ("xsel", vec!["--clipboard", "--output"]),
+            ("xsel", vec!["-bo"]),
+            ("pbpaste", vec![]),
+        ] {
+            let g = Guest::new(Some(0));
+            g.reply("paste", "two\nlinés\n\n");
+            assert_eq!(
+                g.run(shim, &args, ""),
+                (0, "two\nlinés\n\n".into(), "".into()),
+                "{shim} {args:?}"
+            );
+            assert_eq!(
+                g.sent(),
+                Some((request("paste"), "text/plain".into())),
+                "{shim}"
+            );
+        }
+        // The name a client asked by is the host's to judge.
         let g = Guest::new(Some(0));
+        g.run("xclip", &["-o", "-t", "UTF8_STRING"], "");
+        assert_eq!(g.sent().unwrap().1, "UTF8_STRING");
+    }
+
+    /// tck: clipboard@1/text-delivered, clipboard@1/image-delivered
+    #[test]
+    fn wl_paste_without_a_type_prefers_text_and_ends_it_with_a_newline() {
+        let g = Guest::new(Some(0));
+        g.reply("types", "image/png\ntext/plain\n");
+        g.reply("paste", "a\n");
+        assert_eq!(g.run("wl-paste", &[], ""), (0, "a\n\n".into(), "".into()));
+        assert_eq!(g.sent().unwrap().1, "text/plain");
+        assert_eq!(g.run("wl-paste", &["-n"], "").1, "a\n");
+        // An image is never given a newline, nor is an empty clipboard.
+        g.reply("types", "image/png\n");
+        assert_eq!(g.run("wl-paste", &[], "").1, "a\n");
+        assert_eq!(g.sent().unwrap().1, "image/png");
+        g.reply("types", "");
         assert_eq!(g.run("wl-paste", &[], ""), (1, "".into(), "".into()));
-        assert_eq!(g.run("xclip", &["-o"], ""), (1, "".into(), "".into()));
-        assert_eq!(
-            g.run("xclip", &["-selection", "clipboard", "-out"], ""),
-            (1, "".into(), "".into())
-        );
-        let msg = "xsel: host clipboard text reads are not supported\n";
-        assert_eq!(g.run("xsel", &["-bo"], ""), (1, "".into(), msg.into()));
-        assert_eq!(g.run("xsel", &["--output"], ""), (1, "".into(), msg.into()));
-        assert_eq!(g.sent(), None);
+        g.reply("paste", "");
+        assert_eq!(g.run("wl-paste", &["-t", "text/plain"], "").1, "");
+    }
+
+    #[test]
+    fn the_types_are_listed() {
+        for (shim, args) in [
+            ("wl-paste", vec!["--list-types"]),
+            (
+                "xclip",
+                vec!["-selection", "clipboard", "-t", "TARGETS", "-o"],
+            ),
+        ] {
+            let g = Guest::new(Some(0));
+            g.reply("types", "text/plain\nimage/png\n");
+            assert_eq!(
+                g.run(shim, &args, ""),
+                (0, "text/plain\nimage/png\n".into(), "".into()),
+                "{shim}"
+            );
+            assert_eq!(g.sent(), Some((request("types"), "".into())), "{shim}");
+        }
+    }
+
+    #[test]
+    fn a_read_the_host_refuses_prints_nothing() {
+        for g in [Guest::new(Some(22)), Guest::new(None)] {
+            for (shim, args) in [
+                ("wl-paste", vec![]),
+                ("wl-paste", vec!["-l"]),
+                ("xclip", vec!["-o"]),
+                ("xsel", vec!["-o"]),
+                ("pbpaste", vec![]),
+            ] {
+                let (code, out, err) = g.run(shim, &args, "");
+                assert_ne!(code, 0, "{shim} {args:?}");
+                assert_eq!((out.as_str(), err.as_str()), ("", ""), "{shim} {args:?}");
+            }
+        }
     }
 }

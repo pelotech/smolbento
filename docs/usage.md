@@ -325,9 +325,11 @@ your clipboard, whenever it runs. Both use [host services](#host-services).
   `bento settings set browser.always true`. It works at once, in sandboxes that already run too.
 - Only `http://` and `https://` URLs without a login in them open, at most 10 a minute per sandbox. A
   URL that doesn't open is printed (`Open this URL in your browser: URL`), and `xdg-open` fails.
-- Copying is off until you run `bento settings set clipboard.textCopy true`. It's text only. Reading
-  the clipboard (`wl-paste`, `xclip -o`, `xsel -o`) prints nothing, and images can't be pasted. A
-  copy that's off, or made when nothing serves the socket, fails
+- Copying is off until you run `bento settings set clipboard.always true`, which lets every sandbox
+  copy. It works at once, in sandboxes that already run too, and `bento settings set
+  clipboard.enabled false` turns the clipboard off for all of them. It's text only. Reading the
+  clipboard (`wl-paste`, `xclip -o`, `xsel -o`, `pbpaste`) prints nothing, and images can't be
+  copied or pasted. A copy that's off, or made when nothing serves the socket, fails
   ([Troubleshooting](troubleshooting.md#failed-to-write-host-clipboard)).
 - Browser logins work. For a `redirect_uri` of `http://localhost:PORT/…` or
   `http://127.0.0.1:PORT/…`, bento listens on your `127.0.0.1:PORT` for 10 minutes and relays the

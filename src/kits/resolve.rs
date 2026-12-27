@@ -160,6 +160,10 @@ pub struct Merged {
     dockerd_kit: Option<String>,
     /// `gpu@1`: the first kit that asks, and its `devices`.
     pub gpu: Option<(String, String)>,
+    /// `clipboard@1`: in each direction, every media type a kit's filter admits (tck:
+    /// clipboard@1/filters-union).
+    pub clipboard_read: Vec<String>,
+    pub clipboard_write: Vec<String>,
 }
 
 /// Docker's and containerd's data: on disks of the sandbox's own (`volume::plan_engine`), or on
@@ -450,6 +454,17 @@ pub fn without_gpu(kit: &mut Kit) -> Result<Vec<Skipped>> {
     )
 }
 
+/// For a host whose clipboard a sandbox can't use in full: `kit` without its `clipboard@1`
+/// requests (tck: clipboard@1/required-unsatisfiable-refused).
+pub fn without_clipboard(kit: &mut Kit) -> Result<Vec<Skipped>> {
+    without(
+        kit,
+        "clipboard@1",
+        "smolbento can't read this host's clipboard or carry images yet",
+        "no host clipboard to read",
+    )
+}
+
 /// For a sandbox without `/dev/fuse`: `kit` without its `fuse@1` requests.
 pub fn without_fuse(kit: &mut Kit) -> Result<Vec<Skipped>> {
     without(
@@ -666,6 +681,18 @@ pub fn resolve_for(
                 }
                 CapBody::Dockerd { auto_start } => merged.add_dockerd(&k.name, *auto_start)?,
                 CapBody::Gpu { devices } => merged.add_gpu(&k.name, devices)?,
+                CapBody::Clipboard { read, write } => {
+                    for (all, more) in [
+                        (&mut merged.clipboard_read, read),
+                        (&mut merged.clipboard_write, write),
+                    ] {
+                        for ty in more {
+                            if !all.contains(ty) {
+                                all.push(ty.clone());
+                            }
+                        }
+                    }
+                }
                 // Nothing to merge; `privileged@1` because a machine already runs its startup
                 // steps as root, `fuse@1` because it has `/dev/fuse` (`without_fuse` if not).
                 CapBody::Privileged

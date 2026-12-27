@@ -1590,22 +1590,31 @@ fn a_malformed_capability_type_is_refused() {
     one_cap(r#"{"type":"com.example-1/x-y2@12","optional":true}"#).unwrap();
 }
 
-/// tck: clipboard@1/config-valid. smolbento doesn't provide the clipboard, but a kit asking for it
-/// is still checked as the spec reads it.
+/// tck: clipboard@1/config-valid. A direction the kit doesn't filter admits every type.
 #[test]
-fn a_clipboard_config_is_checked_though_unsupported() {
+fn a_clipboard_config_is_checked_and_gives_each_directions_types() {
     const CLIP: &str = "com.docker.sandbox/clipboard@1";
     let read = |v: Option<serde_json::Value>| body(CLIP, v);
-    for ok in [
-        None,
-        Some(serde_json::json!({})),
-        Some(serde_json::json!({"read": ["image/*"], "write": []})),
-        Some(serde_json::json!({"read": ["*/*", "text/plain", "application/vnd.a+json"]})),
+    let types = |t: &[&str]| t.iter().map(|t| t.to_string()).collect::<Vec<_>>();
+    for (ok, r, w) in [
+        (None, &["*/*"][..], &["*/*"][..]),
+        (Some(serde_json::json!({})), &["*/*"], &["*/*"]),
+        (
+            Some(serde_json::json!({"read": ["image/*"], "write": []})),
+            &["image/*"],
+            &[],
+        ),
+        (
+            Some(serde_json::json!({"read": ["*/*", "text/plain", "application/vnd.a+json"]})),
+            &["*/*", "text/plain", "application/vnd.a+json"],
+            &["*/*"],
+        ),
     ] {
-        assert!(
-            matches!(read(ok.clone()), Ok(CapBody::Unsupported)),
-            "{ok:?}"
-        );
+        let want = CapBody::Clipboard {
+            read: types(r),
+            write: types(w),
+        };
+        assert_eq!(read(ok.clone()).unwrap(), want, "{ok:?}");
     }
     for (bad, why) in [
         (serde_json::json!(null), "object"),

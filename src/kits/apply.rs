@@ -235,6 +235,8 @@ pub fn apply(
     steps.kit_names = req.rec.kits.iter().map(|k| k.name.clone()).collect();
     req.rec.long_running = m.long_running;
     req.gpu |= m.gpu.is_some();
+    req.rec.clipboard_read = m.clipboard_read.clone();
+    req.rec.clipboard_write = m.clipboard_write.clone();
     // `sbx.docker` records a `dockerd@1` grant; the engine start reads it on every boot. A
     // workload's `provides` lists its tools, not an engine.
     req.engine = m.dockerd;
@@ -1107,6 +1109,8 @@ pub fn needs_recreate(kit: &Kit, args: &BTreeMap<String, String>) -> Result<Vec<
             ("resources@1", _) => "resources",
             ("long-running@1", _) => "long-running",
             ("gpu@1", _) => "GPU",
+            // Its grant is recorded at create.
+            ("clipboard@1", _) => "clipboard",
             ("open-url@1", _) => "opening URLs",
             _ => continue,
         };

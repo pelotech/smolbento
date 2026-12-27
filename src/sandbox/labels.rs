@@ -149,6 +149,11 @@ pub const AGENT_CONTEXT: &str = "sbx.agent-context";
 pub const CREDENTIAL_INSTALL: &str = "sbx.credential-install";
 pub const LONG_RUNNING: &str = "sbx.long-running";
 pub const OPEN_URL: &str = "sbx.open-url";
+/// The media types the kits' `clipboard@1` admits in each direction, comma-separated.
+pub const CLIPBOARD_READ: &str = "sbx.clipboard-read";
+pub const CLIPBOARD_WRITE: &str = "sbx.clipboard-write";
+/// A directory that stands in for the host clipboard (`bridge::clipboard::Dir`), for tests.
+pub const CLIPBOARD_DIR: &str = "sbx.clipboard-dir";
 /// Created without the host loopback deny, because a `localhost` rule applied: only such a
 /// sandbox gets the gateway from `localhost` rules (see `policy::compile::HOST_GATEWAY`).
 pub const HOST_ACCESS: &str = "sbx.host-access";
@@ -277,6 +282,13 @@ pub struct Recorded {
     pub long_running: bool,
     /// A kit asked to open URLs in the host browser (`open-url@1`, `sbx.open-url`).
     pub open_url: bool,
+    /// The media types the sandbox may read from and write to the host clipboard (`clipboard@1`,
+    /// `sbx.clipboard-read` and `-write`); empty for none.
+    pub clipboard_read: Vec<String>,
+    pub clipboard_write: Vec<String>,
+    /// `SMOLBENTO_CLIPBOARD_DIR` at create: the directory used as its host clipboard
+    /// (`sbx.clipboard-dir`).
+    pub clipboard_dir: Option<String>,
     /// Created without the host loopback deny, as a `localhost` rule applied (`sbx.host-access`).
     pub host_access: bool,
     /// Kit credentials whose value is formatted before smolvm sets it as a header, by env var
@@ -459,6 +471,9 @@ impl Meta {
             (CREDENTIAL_INSTALL, list(&self.rec.credential_install)),
             (LONG_RUNNING, flag(self.rec.long_running)),
             (OPEN_URL, flag(self.rec.open_url)),
+            (CLIPBOARD_READ, list(&self.rec.clipboard_read)),
+            (CLIPBOARD_WRITE, list(&self.rec.clipboard_write)),
+            (CLIPBOARD_DIR, self.rec.clipboard_dir.clone()),
             (HOST_ACCESS, flag(self.rec.host_access)),
             (BRIDGE, flag(self.bridge)),
             (SERVICE, flag(self.service)),
@@ -564,6 +579,9 @@ impl Meta {
                 credential_install: list(labels.get(CREDENTIAL_INSTALL)),
                 long_running: flag(LONG_RUNNING),
                 open_url: flag(OPEN_URL),
+                clipboard_read: list(labels.get(CLIPBOARD_READ)),
+                clipboard_write: list(labels.get(CLIPBOARD_WRITE)),
+                clipboard_dir: text(CLIPBOARD_DIR),
                 host_access: flag(HOST_ACCESS),
                 credential_formats: labels
                     .iter()

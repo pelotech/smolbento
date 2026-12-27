@@ -665,6 +665,11 @@ fn image_command_kits_and_long_running() {
     m = with(m, "open-url@1", true, CapBody::OpenUrl);
     let devices = "all".to_string();
     m = with(m, "gpu@1", false, CapBody::Gpu { devices });
+    let clipboard = CapBody::Clipboard {
+        read: vec!["image/*".into()],
+        write: vec!["text/*".into(), "image/png".into()],
+    };
+    m = with(m, "clipboard@1", false, clipboard);
     m.provides = vec!["a".into(), "b".into()];
     let p = plan(vec![m]);
     let mut req = request();
@@ -693,6 +698,9 @@ fn image_command_kits_and_long_running() {
     let labels = create::spec(&req).labels;
     assert_eq!(labels["sbx.long-running"], "true");
     assert_eq!(labels["sbx.command"], r#"["wl","--go"]"#);
+    assert_eq!(labels["sbx.clipboard-read"], "image/*");
+    assert_eq!(labels["sbx.clipboard-write"], "text/*,image/png");
+    assert!(!labels.contains_key("sbx.clipboard-dir"));
 }
 
 #[test]

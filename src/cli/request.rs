@@ -81,6 +81,8 @@ fn base_request<R: Runner>(
             read_only_files: opts.read_only_files.clone(),
             auto_ports,
             env_names,
+            // Internal test override: this directory is the sandbox's host clipboard.
+            clipboard_dir: ctx.env.get("SMOLBENTO_CLIPBOARD_DIR").cloned(),
             ..Default::default()
         },
         name,
@@ -414,6 +416,12 @@ pub(crate) fn kit_plan<R: Runner>(
     if !host_has_gpu() {
         for k in std::iter::once(&mut workload).chain(&mut mixins) {
             skipped.extend(crate::kits::resolve::without_gpu(k)?);
+        }
+    }
+    // Only a clipboard directory is read and takes images, so far.
+    if req.rec.clipboard_dir.is_none() {
+        for k in std::iter::once(&mut workload).chain(&mut mixins) {
+            skipped.extend(crate::kits::resolve::without_clipboard(k)?);
         }
     }
     if !docker_enabled {

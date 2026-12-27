@@ -11,6 +11,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
 
+use super::clipboard::{self, Grant, Store};
 use super::http::{self, Handlers, Relay};
 use super::listener::Server;
 use super::relay::{self, Relays};
@@ -31,11 +32,11 @@ pub fn has_display(env: &BTreeMap<String, String>, linux: bool) -> bool {
 }
 
 /// What a sandbox may do on the host through the bridge: open URLs (`browser.enabled`, when its
-/// kit asked to or `browser.always` is on) and copy text to the clipboard (`clipboard.textCopy`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// kit asked to or `browser.always` is on) and use the clipboard (`clipboard::Grant`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Allowed {
     pub browser: bool,
-    pub copy: bool,
+    pub clipboard: Grant,
 }
 
 impl Allowed {
@@ -43,7 +44,7 @@ impl Allowed {
         Ok(Allowed {
             browser: settings.bool("browser.enabled")?
                 && (sb.meta.rec.open_url || settings.bool("browser.always")?),
-            copy: settings.bool("clipboard.textCopy")?,
+            clipboard: Grant::new(settings, &sb.meta.rec)?,
         })
     }
 }
@@ -72,7 +73,10 @@ pub fn handlers(
             )?;
             open_url(open_cmd.as_deref(), url)
         }),
-        copy: Box::new(move |text| copy_text(copy_cmd.as_deref(), text)),
+        clipboard: match &sb.meta.rec.clipboard_dir {
+            Some(dir) => Box::new(clipboard::Dir(dir.into())),
+            None => Box::new(HostTools(copy_cmd)),
+        },
         // As the session user: any user reaches the guest's loopback; the image may have no `agent`.
         relay: relay(smolvm, &sb.machine, sb.meta.rec.session_user(), linger),
     }
@@ -189,6 +193,27 @@ fn launch(program: &str, args: &[&str], grace: Duration) -> Result<()> {
     // Reaped when it exits, so it leaves no zombie.
     thread::spawn(move || child.wait());
     Ok(())
+}
+
+/// The user's clipboard through the host's own commands (or `SMOLBENTO_COPY_CMD`). Text can be
+/// written to it; reading it, and other types, aren't supported yet.
+struct HostTools(Option<String>);
+
+impl Store for HostTools {
+    fn types(&self) -> Result<Vec<&'static str>> {
+        Ok(Vec::new())
+    }
+
+    fn read(&self, _: &str) -> Result<Option<Vec<u8>>> {
+        Ok(None)
+    }
+
+    fn write(&self, ty: &str, data: &[u8]) -> Result<()> {
+        if ty != clipboard::TEXT {
+            bail!("only text can be copied to this host's clipboard");
+        }
+        copy_text(self.0.as_deref(), data)
+    }
 }
 
 /// `pbcopy` on macOS; on Linux the first of `wl-copy`, `xclip`, `xsel` that works.
@@ -342,7 +367,7 @@ mod tests {
     fn test_handlers(vars: &[(&str, &str)], browser: bool, dir: &Path) -> Handlers {
         let allowed = Allowed {
             browser,
-            copy: true,
+            clipboard: Grant::default(),
         };
         let smolvm = crate::smolvm::locate::SmolvmCmd {
             bin: "/nonexistent/smolvm".into(),
@@ -372,7 +397,7 @@ mod tests {
         (h.open)("https://example.com/?a=b c").unwrap();
         assert_eq!(read(dir.path(), "args"), "https://example.com/?a=b c\n");
         assert_eq!(read(dir.path(), "stdin"), "");
-        (h.copy)(b"two\nlines\n").unwrap();
+        h.clipboard.write(clipboard::TEXT, b"two\nlines\n").unwrap();
         assert_eq!(read(dir.path(), "args"), "\n");
         assert_eq!(read(dir.path(), "stdin"), "two\nlines\n");
     }
@@ -383,7 +408,7 @@ mod tests {
         let cmd = recorder(dir.path(), 3).display().to_string();
         let h = test_handlers(&[(OPEN_CMD, &cmd), (COPY_CMD, &cmd)], true, dir.path());
         assert!((h.open)("https://x").is_err());
-        assert!((h.copy)(b"x").is_err());
+        assert!(h.clipboard.write(clipboard::TEXT, b"x").is_err());
         let missing = dir.path().join("missing").display().to_string();
         let h = test_handlers(
             &[(OPEN_CMD, &missing), (COPY_CMD, &missing)],
@@ -392,7 +417,7 @@ mod tests {
         );
         let err = (h.open)("https://x").unwrap_err();
         assert!(format!("{err:#}").contains("running"), "{err:#}");
-        assert!((h.copy)(b"x").is_err());
+        assert!(h.clipboard.write(clipboard::TEXT, b"x").is_err());
     }
 
     #[test]

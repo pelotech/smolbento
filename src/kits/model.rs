@@ -305,6 +305,12 @@ pub enum CapBody {
     Gpu {
         devices: String,
     },
+    /// `clipboard@1`: the media types the sandbox may read from and write to the host clipboard,
+    /// `*/*` for a direction the kit doesn't filter and empty for one it turns off.
+    Clipboard {
+        read: Vec<String>,
+        write: Vec<String>,
+    },
     /// `dockerd@1`: an engine in the sandbox, as `privileged@1` plus a store at `/var/lib/docker`.
     Dockerd {
         auto_start: bool,

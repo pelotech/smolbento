@@ -11,12 +11,11 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use percent_encoding::percent_decode_str;
 
+use super::clipboard::{self, Store, admits, canonical};
 use super::listener::{DEADLINE, Deadline, POLL, Server, Stream, spawn};
 
 /// Opens a URL on the host.
 pub type Opener = Box<dyn Fn(&str) -> Result<()> + Send + Sync>;
-/// Sets the host clipboard to the given text.
-pub type Copier = Box<dyn Fn(&[u8]) -> Result<()> + Send + Sync>;
 /// Starts the login callback relay for a port (once per port; later calls do nothing).
 pub type Relay = Box<dyn Fn(u16) + Send + Sync>;
 
@@ -25,12 +24,12 @@ pub struct Handlers {
     /// What the settings and the sandbox's kit allow.
     pub allowed: super::Allowed,
     pub open: Opener,
-    pub copy: Copier,
+    pub clipboard: Box<dyn Store>,
     pub relay: Relay,
 }
 
-/// Request bodies above this are refused (`413`).
-const MAX_BODY: usize = 1 << 20;
+/// Request bodies above this are refused (`413`): the most a sandbox copies at once.
+const MAX_BODY: usize = clipboard::MAX;
 /// Longest request or header line.
 const MAX_LINE: u64 = 8 << 10;
 const MAX_HEADERS: usize = 100;
@@ -107,16 +106,23 @@ pub(super) struct Request {
 #[derive(Debug, PartialEq)]
 pub(super) struct Response {
     pub status: u16,
-    body: String,
+    body: Vec<u8>,
 }
 
 impl Response {
+    /// A status with a line of text, or no body.
     pub(super) fn new(status: u16, body: &str) -> Response {
         let body = if body.is_empty() {
-            String::new()
+            Vec::new()
         } else {
-            format!("{body}\n")
+            format!("{body}\n").into_bytes()
         };
+        Response { status, body }
+    }
+
+    /// `200` with `body` as it is, or `204` when there is none.
+    fn content(body: Vec<u8>) -> Response {
+        let status = if body.is_empty() { 204 } else { 200 };
         Response { status, body }
     }
 }
@@ -181,22 +187,63 @@ fn read_request(r: &mut impl BufRead) -> Result<Request, Response> {
 }
 
 fn route(h: &Handlers, req: &Request) -> Response {
-    if !matches!(req.path.as_str(), "/open" | "/copy") {
+    let (path, query) = req.path.split_once('?').unwrap_or((&req.path, ""));
+    if !matches!(path, "/open" | "/copy" | "/paste" | "/types") {
         return Response::new(404, "not found");
     }
     if req.method != "POST" {
         return Response::new(405, "use POST");
     }
-    if req.path == "/open" {
-        open(h, &req.body)
-    } else if !h.allowed.copy {
-        Response::new(
+    match path {
+        "/open" => open(h, &req.body),
+        "/copy" => copy(h, query, &req.body),
+        "/paste" => paste(h, &req.body),
+        _ => types(h),
+    }
+}
+
+/// `POST /copy[?type=NAME]`: replaces the host clipboard with the body, as text unless a type is
+/// named. Refused for a type the sandbox may not write (tck: clipboard@1/write-filtered,
+/// clipboard@1/write-refused), leaving the clipboard as it was.
+fn copy(h: &Handlers, query: &str, body: &[u8]) -> Response {
+    let ty = match query.strip_prefix("type=") {
+        Some(name) => canonical(&percent_decode_str(name).decode_utf8_lossy()),
+        None => clipboard::TEXT.into(),
+    };
+    if !admits(&h.allowed.clipboard.write, &ty) {
+        return Response::new(
             403,
-            "copying to the host clipboard is off; enable it with \
-             `bento settings set clipboard.textCopy true`",
-        )
-    } else {
-        done((h.copy)(&req.body))
+            "this sandbox may not write that to the host clipboard; create it with a kit that \
+             asks to (clipboard@1), or run `bento settings set clipboard.always true`",
+        );
+    }
+    done(h.clipboard.write(&ty, body))
+}
+
+/// `POST /paste`, the body a type's name: what the host clipboard holds as that type. Nothing
+/// when it holds none, or the sandbox may not read the type (tck: clipboard@1/read-filtered,
+/// clipboard@1/read-withheld), as if the clipboard didn't hold it.
+fn paste(h: &Handlers, name: &[u8]) -> Response {
+    let ty = canonical(&String::from_utf8_lossy(name));
+    if !admits(&h.allowed.clipboard.read, &ty) {
+        return Response::content(Vec::new());
+    }
+    match h.clipboard.read(&ty) {
+        Ok(data) => Response::content(data.unwrap_or_default()),
+        Err(e) => Response::new(502, &format!("{e:#}")),
+    }
+}
+
+/// `POST /types`: the types the host clipboard holds that the sandbox may read, a line each.
+fn types(h: &Handlers) -> Response {
+    match h.clipboard.types() {
+        Ok(types) => Response::content(
+            (types.iter())
+                .filter(|ty| admits(&h.allowed.clipboard.read, ty))
+                .flat_map(|ty| format!("{ty}\n").into_bytes())
+                .collect(),
+        ),
+        Err(e) => Response::new(502, &format!("{e:#}")),
     }
 }
 
@@ -278,6 +325,7 @@ fn done(result: Result<()>) -> Response {
 
 fn reason(status: u16) -> &'static str {
     match status {
+        200 => "OK",
         204 => "No Content",
         400 => "Bad Request",
         403 => "Forbidden",
@@ -293,14 +341,20 @@ pub(super) fn write_response(w: &mut impl Write, resp: &Response) -> std::io::Re
     let status = resp.status;
     let mut head = format!("HTTP/1.1 {status} {}\r\n", reason(status));
     if status != 204 {
+        // Clipboard content is bytes of the type that was asked for; the rest is a line of text.
+        let ty = if status == 200 {
+            "application/octet-stream"
+        } else {
+            "text/plain"
+        };
         head += &format!(
-            "Content-Type: text/plain\r\nContent-Length: {}\r\n",
+            "Content-Type: {ty}\r\nContent-Length: {}\r\n",
             resp.body.len()
         );
     }
     head += "Connection: close\r\n\r\n";
     w.write_all(head.as_bytes())?;
-    w.write_all(resp.body.as_bytes())?;
+    w.write_all(&resp.body)?;
     w.flush()
 }
 
