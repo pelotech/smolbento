@@ -158,6 +158,8 @@ pub struct Merged {
     pub ssh_agent: AgentGrant,
     /// The kit that first declared `dockerd@1`: it owns `ENGINE_STORE`.
     dockerd_kit: Option<String>,
+    /// `gpu@1`: the first kit that asks, and its `devices`.
+    pub gpu: Option<(String, String)>,
 }
 
 /// Docker's and containerd's data: on disks of the sandbox's own (`volume::plan_engine`), or on
@@ -232,6 +234,20 @@ impl Merged {
         } else {
             Engine::Manual
         });
+        Ok(())
+    }
+
+    /// One sandbox gets one driver and one count: a differing count is refused (gpu@1,
+    /// Composition).
+    fn add_gpu(&mut self, kit: &str, devices: &str) -> Result<()> {
+        match &self.gpu {
+            Some((other, d)) if d != devices => bail!(
+                "kits {other} and {kit} ask for different GPU counts (gpu@1 devices {d:?} and \
+                 {devices:?})"
+            ),
+            Some(_) => {}
+            None => self.gpu = Some((kit.into(), devices.into())),
+        }
         Ok(())
     }
 
@@ -421,6 +437,16 @@ pub fn without_dockerd(kit: &mut Kit) -> Result<Vec<Skipped>> {
         "Docker is disabled (docker.enabled=false); turn it on with `bento settings set \
          docker.enabled true`",
         "Docker is disabled: docker.enabled=false",
+    )
+}
+
+/// For a host that can't give a sandbox a GPU: `kit` without its `gpu@1` requests.
+pub fn without_gpu(kit: &mut Kit) -> Result<Vec<Skipped>> {
+    without(
+        kit,
+        "gpu@1",
+        "this host has no GPU for a sandbox (no /dev/dri render node)",
+        "this host has no GPU for a sandbox",
     )
 }
 
@@ -639,6 +665,7 @@ pub fn resolve_for(
                     }
                 }
                 CapBody::Dockerd { auto_start } => merged.add_dockerd(&k.name, *auto_start)?,
+                CapBody::Gpu { devices } => merged.add_gpu(&k.name, devices)?,
                 // Nothing to merge; `privileged@1` because a machine already runs its startup
                 // steps as root, `fuse@1` because it has `/dev/fuse` (`without_fuse` if not).
                 CapBody::Privileged

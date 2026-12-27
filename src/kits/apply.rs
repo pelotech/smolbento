@@ -234,6 +234,7 @@ pub fn apply(
     steps.install.splice(0..0, git_step);
     steps.kit_names = req.rec.kits.iter().map(|k| k.name.clone()).collect();
     req.rec.long_running = m.long_running;
+    req.gpu |= m.gpu.is_some();
     // `sbx.docker` records a `dockerd@1` grant; the engine start reads it on every boot. A
     // workload's `provides` lists its tools, not an engine.
     req.engine = m.dockerd;
@@ -1105,6 +1106,7 @@ pub fn needs_recreate(kit: &Kit, args: &BTreeMap<String, String>) -> Result<Vec<
             ("ssh-agent@1", _) => "SSH agent",
             ("resources@1", _) => "resources",
             ("long-running@1", _) => "long-running",
+            ("gpu@1", _) => "GPU",
             ("open-url@1", _) => "opening URLs",
             _ => continue,
         };

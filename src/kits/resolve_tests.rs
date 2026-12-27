@@ -1235,6 +1235,39 @@ fn fuse_is_granted_unless_the_sandbox_has_none() {
     );
 }
 
+/// tck: gpu@1/unsatisfiable-refused, and gpu@1's Composition rule
+#[test]
+fn a_gpu_is_granted_once_and_refused_where_the_host_has_none() {
+    let kit = |name: &str, tail: &str| {
+        let doc = format!(
+            "schemaVersion: \"3\"\nkind: mixin\ncapabilities:\n  - type: \
+             com.docker.sandbox/gpu@1\n{tail}    config:\n      driver: mesa3d.org/venus\n"
+        );
+        crate::kits::v3::parse(&doc, Source::Registry(name.into())).unwrap()
+    };
+    let p = run(workload("w"), vec![kit("a", ""), kit("b", "")]).unwrap();
+    assert_eq!(p.merged.gpu, Some(("a".into(), "all".into())));
+
+    let mut one = kit("b", "");
+    for c in &mut one.caps {
+        c.body = CapBody::Gpu {
+            devices: "1".into(),
+        };
+    }
+    let e = run(workload("w"), vec![kit("a", ""), one]).unwrap_err();
+    assert_eq!(
+        e.to_string(),
+        "kits a and b ask for different GPU counts (gpu@1 devices \"all\" and \"1\")"
+    );
+
+    let skipped = without_gpu(&mut kit("g", "    optional: true\n")).unwrap();
+    assert_eq!(skipped, ["g: com.docker.sandbox/gpu@1"]);
+    assert_eq!(
+        without_gpu(&mut kit("g", "")).unwrap_err().to_string(),
+        "kit g: gpu@1: this host has no GPU for a sandbox (no /dev/dri render node)"
+    );
+}
+
 /// A required group holding `dockerd@1` refuses like a required `dockerd@1`, naming the group.
 /// tck: SPEC-v3 §7.1.1/atomic-selection
 #[test]

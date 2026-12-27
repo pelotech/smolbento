@@ -532,11 +532,7 @@ pub(crate) fn body(ty: &str, config: Option<Value>) -> Result<CapBody> {
             check_clipboard(config)?;
             CapBody::Unsupported
         }
-        // Not provided either, and checked the same way.
-        "gpu@1" => {
-            check_gpu(decode(config)?)?;
-            CapBody::Unsupported
-        }
+        "gpu@1" => check_gpu(decode(config)?)?,
         // A sandbox has its own PID namespace (`guest-pid@1` asks for the VM's), and no display.
         "guest-pid@1" | "display@1" => {
             no_config(config)?;
@@ -1057,8 +1053,9 @@ struct GpuCfg {
 }
 
 /// gpu@1's config rules: `driver` is `<dns-domain>/<name>`; `devices` is `all`, a count with no
-/// leading zero, or empty (as if omitted).
-fn check_gpu(c: GpuCfg) -> Result<()> {
+/// leading zero, or empty (as if omitted). smolvm gives one GPU, Vulkan over virtio-gpu, so any
+/// other driver or a larger count is unsupported (tck: gpu@1/unsatisfiable-refused).
+fn check_gpu(c: GpuCfg) -> Result<CapBody> {
     static DRIVER: LazyLock<Regex> = LazyLock::new(|| {
         let label = "[a-z0-9]([a-z0-9-]*[a-z0-9])?";
         let name = "[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?";
@@ -1073,7 +1070,15 @@ fn check_gpu(c: GpuCfg) -> Result<()> {
     if devices != "all" && !count {
         bail!("gpu@1 devices {devices:?} must be \"all\" or a count of at least 1");
     }
-    Ok(())
+    let devices = if devices.is_empty() {
+        "all".into()
+    } else {
+        devices
+    };
+    Ok(match (c.driver.as_str(), devices.as_str()) {
+        ("mesa3d.org/venus", "all" | "1") => CapBody::Gpu { devices },
+        _ => CapBody::Unsupported,
+    })
 }
 
 #[derive(Deserialize)]

@@ -331,7 +331,8 @@ for an optional entry.
 | `kit-registry@1` | Approved builder kits only | No |
 | `agent-interactive-sessions@1`, `usb-device@1` | No | No |
 | `fuse@1` | Not measured | Yes: every sandbox already has `/dev/fuse` and full capabilities inside its VM, whether a kit asks or not. So there is no separate consent, removing the kit doesn't take FUSE away, and the spec's `fuse@1/no-elevation` isn't met. An environment file's `fuse: false` takes it away: a required `fuse@1` is then refused, an optional one skipped |
-| `gpu@1`, `guest-pid@1`, `display@1` | Not measured | No, but their configs are checked as the spec reads them. `create --gpu` gives a sandbox Vulkan over virtio-gpu |
+| `gpu@1` | Not measured | One GPU with `driver: mesa3d.org/venus` (smolvm's Vulkan over virtio-gpu, as `create --gpu`), for `devices` of `all` or `1`. Any other driver, `nvidia.com/gpu` included, or a larger count is unsupported: refused when required, skipped when optional. So is any request on a Linux host with no `/dev/dri` render node. `kit add` refuses it, as the GPU is set at create |
+| `guest-pid@1`, `display@1` | Not measured | No, but their configs are checked as the spec reads them |
 | `open-url@1` | Not measured | Yes. Only a sandbox whose kit asks opens URLs, unless `browser.always` is `true`. `kit add` refuses it, as the grant is set at create. The image needs `curl` |
 | `kvm@1`, `auto-restart@1`, `docker-auth@1`, `host-port@1` | Not measured | No |
 | `clipboard@1` | Not measured | No, but its config is checked as the spec reads it. smolbento can't read the host clipboard or carry images, and its text copy stays behind `clipboard.textCopy` for every sandbox, as in sbx, where the spec ties both directions to the kit's grant ([Browser and clipboard](usage.md#browser-and-clipboard)) |
