@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.52.0](https://github.com/pelotech/smolbento/compare/v0.51.0...v0.52.0) (2026-12-27)
+
+
+### Features
+
+* **docker:** keep Docker's data across recreate (dockerd@1) ([#437](https://github.com/pelotech/smolbento/issues/437)) ([140942b](https://github.com/pelotech/smolbento/commit/140942bf9a458a5a31c553ea159052557ade992d))
+* **kits:** reject a kit capability at create (--reject-capability) ([#439](https://github.com/pelotech/smolbento/issues/439)) ([46baa2e](https://github.com/pelotech/smolbento/commit/46baa2ec6a44314df280f8e7c8fcf1804c418017))
+
+
+### Chores
+
+* **conformance:** pass kit arguments to recreate, and list volume@1 as claimed ([#435](https://github.com/pelotech/smolbento/issues/435)) ([7303bd8](https://github.com/pelotech/smolbento/commit/7303bd8626be491227ed7d0aa4e93c686ae4f559))
+* **deps:** update rust crate ssh-key to v0.7.1 ([#438](https://github.com/pelotech/smolbento/issues/438)) ([e080505](https://github.com/pelotech/smolbento/commit/e080505fa38a9166c731cf71721073c6fb65f9f4))
+
 ## [0.51.0](https://github.com/pelotech/smolbento/compare/v0.50.0...v0.51.0) (2026-12-26)
 
 
