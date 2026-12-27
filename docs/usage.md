@@ -502,12 +502,15 @@ json|yaml`).
 bento recreate claude-myrepo
 # and add a kit
 bento recreate claude-myrepo --kit ./my-kit
+# and without a capability its kits ask for
+bento recreate claude-myrepo --reject-capability volume@1
 ```
 
 Use it to pick up a newer kit, or a setting that's fixed at create. It loads the kits first, then
 deletes the sandbox and runs the `create` or `run` that made it again, in the same folder.
 
-- **Kept:** your folders on this computer, [kit volumes](kits.md#kit-volumes), Docker's images, containers and build cache, the options, kits added with `kit add`, the sandbox's own
+- **Kept:** your folders on this computer, [kit volumes](kits.md#kit-volumes), Docker's images, containers and build cache, the options
+  (and the capabilities rejected with `--reject-capability`), kits added with `kit add`, the sandbox's own
   secrets and network rules, its ID, and the Git name and email its kits gave it.
 - **Lost:** everything else in the sandbox: installed packages, sign-ins, chat
   history. Ports and folders added after it was created aren't added again.

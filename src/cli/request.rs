@@ -104,6 +104,22 @@ fn base_request<R: Runner>(
     })
 }
 
+/// The full capability types `--reject-capability` names: a bare `volume@1` is Docker's.
+pub(crate) fn rejected_types(given: &[String]) -> Result<Vec<String>> {
+    (given.iter())
+        .map(|t| {
+            let full = match t.contains('/') {
+                true => t.clone(),
+                false => format!("{}{t}", crate::kits::CAP_NS),
+            };
+            if !crate::kits::v3::is_type(&full) {
+                bail!("--reject-capability {t:?} isn't a capability type, such as volume@1");
+            }
+            Ok(full)
+        })
+        .collect()
+}
+
 /// Kit args need a kit: a `--kit` or a workload kit as the target. Like sbx this fails on every
 /// command, including `run` of an existing sandbox.
 pub(crate) fn check_kit_args(targets: &[String], opts: &SandboxOpts) -> Result<()> {
@@ -396,7 +412,23 @@ pub(crate) fn kit_plan<R: Runner>(
     // The runtime-owned values last, so `${{ kit.env.* }}` sees the sandbox's (sbx@1).
     let mut create_env = req.env.clone();
     create_env.extend(crate::sandbox::env::runtime(req));
-    let mut plan = resolve_for(workload, mixins, &args, &req.workdir(), &create_env, hosted)?;
+    let reject = rejected_types(&opts.reject_capability)?;
+    let asked = |t: &String| {
+        (std::iter::once(&workload).chain(&mixins)).any(|k| k.caps.iter().any(|c| c.ty == *t))
+    };
+    for t in reject.iter().filter(|t| !asked(t)) {
+        crate::warning!("--reject-capability {t}: none of the kits asks for it");
+    }
+    let workdir = req.workdir();
+    let mut plan = resolve_for(
+        workload,
+        mixins,
+        &args,
+        &workdir,
+        &create_env,
+        hosted,
+        &reject,
+    )?;
     plan.skipped.extend(skipped);
     if let Some(t) = &req.rec.template {
         let layered = crate::kits::compose::layered_names(&plan)?;

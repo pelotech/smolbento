@@ -1694,7 +1694,7 @@ fn request_rule_plan() -> Plan {
         },
     )];
     let workdir = crate::kits::resolve::NO_SANDBOX_WORKDIR;
-    crate::kits::resolve::resolve_for(wl, vec![k], &ArgValues::default(), workdir, &[], true)
+    crate::kits::resolve::resolve_for(wl, vec![k], &ArgValues::default(), workdir, &[], true, &[])
         .unwrap()
 }
 

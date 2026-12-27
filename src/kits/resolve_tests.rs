@@ -1003,6 +1003,7 @@ fn v2_workspace_files_and_workdir_expand_to_the_workdir() {
         "/w/repo",
         &[],
         false,
+        &[],
     )
     .unwrap();
     assert_eq!(
@@ -1074,6 +1075,58 @@ fn feature_group(optional: bool, extra: &str) -> Kit {
 }
 
 const USB: &str = "        - type: com.docker.sandbox/usb-device@1\n";
+
+/// `--reject-capability`: a rejected type is selected as an unsupported one is. A skip records
+/// every member it was for, and a refusal names the entry.
+/// tck: SPEC-v3 §7.1.1/atomic-selection
+#[test]
+fn a_rejected_capability_skips_or_refuses_its_entry_or_group() {
+    let reject = |k: Kit, types: &[&str]| {
+        let types: Vec<String> = (types.iter())
+            .map(|t| format!("com.docker.sandbox/{t}"))
+            .collect();
+        let none = ArgValues::default();
+        resolve_for(workload("w"), vec![k], &none, "/w", &[], false, &types)
+    };
+    let p = reject(feature_group(true, ""), &["lifecycle@1", "volume@1"]).unwrap();
+    assert!(p.merged.volumes.is_empty() && p.merged.files.is_empty());
+    let s = &p.skipped[0];
+    let group = s.group.as_ref().unwrap();
+    assert_eq!(
+        (s.index, group.size, &group.rejected[..]),
+        (Some(0), 2, &[0, 1][..])
+    );
+    assert_eq!(s.reason, "was rejected with --reject-capability");
+    let err = reject(feature_group(false, ""), &["lifecycle@1"]).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "kit g: required group capabilities[0] (Feature): capabilities[0].group.capabilities[1] \
+         com.docker.sandbox/lifecycle@1 was rejected with --reject-capability"
+    );
+
+    let ordinary = |optional: bool| {
+        v3_mixin(&format!(
+            "  - type: com.docker.sandbox/volume@1
+    optional: {optional}
+    config: {{path: /data}}
+    source: {{kit: reg/base:1, path: \"capabilities[3]\"}}
+"
+        ))
+    };
+    let p = reject(ordinary(true), &["volume@1"]).unwrap();
+    assert!(p.merged.volumes.is_empty());
+    let s = &p.skipped[0];
+    assert!(s.index == Some(0) && s.group.is_none());
+    // tck: SPEC-v3 §7.1.1/provenance
+    assert_eq!(s.sources["capabilities[0]"].path, "capabilities[3]");
+    let err = reject(ordinary(false), &["volume@1"]).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "kit g: required capabilities[0] com.docker.sandbox/volume@1 was rejected with \
+         --reject-capability"
+    );
+    assert!(reject(ordinary(false), &["fuse@1"]).is_ok(), "another type");
+}
 
 /// tck: SPEC-v3 §7.1.1/atomic-selection
 #[test]
@@ -1542,6 +1595,7 @@ fn kit_env_reads_the_image_then_exports_then_the_create() {
             "/w",
             &create,
             false,
+            &[],
         )
         .unwrap();
         String::from_utf8(p.merged.files[0].content.clone()).unwrap()
@@ -1574,7 +1628,7 @@ fn kit_env_home_is_the_image_users() {
         )
         .unwrap();
         let create = vec![("HOME".to_string(), "/elsewhere".to_string())];
-        resolve_for(w, vec![k], &ArgValues::default(), "/w", &create, false)
+        resolve_for(w, vec![k], &ArgValues::default(), "/w", &create, false, &[])
             .map(|p| String::from_utf8(p.merged.files[0].content.clone()).unwrap())
     };
     assert_eq!(home(None, &[]).unwrap(), "/home/agent");
@@ -1602,7 +1656,15 @@ fn np2(install: Rules, runtime: Rules) -> CapBody {
 }
 
 fn hosted(w: Kit, m: Vec<Kit>) -> Result<Plan> {
-    resolve_for(w, m, &ArgValues::default(), NO_SANDBOX_WORKDIR, &[], true)
+    resolve_for(
+        w,
+        m,
+        &ArgValues::default(),
+        NO_SANDBOX_WORKDIR,
+        &[],
+        true,
+        &[],
+    )
 }
 
 #[test]

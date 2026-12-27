@@ -855,6 +855,25 @@ fn validate_reports_a_used_arg_with_no_value_like_sbx() {
     );
 }
 
+/// What the sandbox was created without (`--reject-capability`), `kit add` doesn't give it.
+#[test]
+fn adding_a_kit_keeps_to_what_the_sandbox_rejected() {
+    let mut t = kit_env();
+    let cwd = t.ctx.cwd.display().to_string();
+    let args = ["create", "shell", "--reject-capability", "network-policy@1"];
+    let created = serde_json::json!({"cwd": cwd, "args": args}).to_string();
+    let labels = [("sbx.agent", "shell"), ("sbx.create", &*created)];
+    dev_sandbox_labeled(&t, "running", &labels, &base());
+    v3_kit(&t, "net", NET_KIT, &[]);
+    let e = t.sbt(&["kit", "add", "dev", "./net", "--yes"]).unwrap_err();
+    assert_eq!(
+        format!("{e:#}"),
+        "kit net: required capabilities[0] com.docker.sandbox/network-policy@1 was rejected with \
+         --reject-capability"
+    );
+    assert!(kit_rules(&t).is_empty());
+}
+
 #[test]
 fn adding_a_layered_mixin_needs_a_recreate() {
     let mut t = kit_env();

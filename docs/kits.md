@@ -73,6 +73,14 @@ sandbox, in templates saved from it, and in `--output` archives. Put secrets in
 in `default:` and `enum:` are read as strings. A `pattern:` has to match the whole value, as if it
 were written `^(?:…)$`.
 
+`--reject-capability TYPE` (repeatable, on `create`, `run` and `recreate`) creates the sandbox
+without a capability its kits ask for, such as `volume@1`. An optional request for it is skipped,
+with the rest of its group if it's in one; a required one refuses the create and names the entry.
+The type is `name@version`, or `namespace/name@version` for one that isn't Docker's; anything else
+is refused, and a type no kit asks for gets a warning. `kit add` keeps to what the sandbox was
+created without. `recreate` repeats it, unless it's given `--reject-capability` itself, which
+replaces them (`--reject-capability none` for none).
+
 In a kit, `${{ kit.args.NAME }}` and `${{ kit.env.NAME }}` are replaced, in any field of a
 capability's config and in its map keys. Any other `${{ … }}`, such as a GitHub Actions expression
 in a file the kit writes, is left as it is. A value that is only one reference takes the type its

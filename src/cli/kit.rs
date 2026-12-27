@@ -417,7 +417,7 @@ fn check_kit<R: Runner>(
     load::check_launchable(ctx, &mut kit, None)?;
     // As a create would resolve it, so the two agree.
     let hosted = crate::provision::may_host(ctx, STAND_IN)?;
-    let resolve = |w, m| resolve_for(w, m, &values, NO_SANDBOX_WORKDIR, &[], hosted);
+    let resolve = |w, m| resolve_for(w, m, &values, NO_SANDBOX_WORKDIR, &[], hosted, &[]);
     let resolved = match kit.kind {
         Kind::Workload => resolve(kit, vec![]),
         Kind::Mixin => {
@@ -576,7 +576,21 @@ fn add_running<R: Runner>(
         .filter(|(_, v)| !v.is_empty())
         .collect();
     let hosted = sb.meta.egress.is_some();
-    let mut plan = resolve_for(workload, mixins, values, &sb.workdir(), &runtime, hosted)?;
+    // What the sandbox was created without, it stays without.
+    let created = sb.meta.rec.create.as_ref();
+    let opts = created.and_then(|c| super::recreate::parse(&c.args));
+    let reject = opts.map_or(Ok(vec![]), |(_, o, _)| {
+        super::request::rejected_types(&o.reject_capability)
+    })?;
+    let mut plan = resolve_for(
+        workload,
+        mixins,
+        values,
+        &sb.workdir(),
+        &runtime,
+        hosted,
+        &reject,
+    )?;
     plan.skipped.extend(skipped);
     plan.warn_skipped();
 

@@ -52,8 +52,7 @@ struct Descriptor {
     args: BTreeMap<String, Arg>,
 }
 
-/// An ordinary request, or a `group` of them (SPEC-v3 §7.1.1). Lenient like the top level: a
-/// published set's `source` attribution is accepted and ignored.
+/// An ordinary request, or a `group` of them (SPEC-v3 §7.1.1). Lenient like the top level.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CapabilityItem {
@@ -64,6 +63,8 @@ struct CapabilityItem {
     #[serde(default)]
     config: Option<Value>,
     group: Option<GroupItem>,
+    /// A published kit's attribution, kept for the selection records.
+    source: Option<Origin>,
     /// Only checked to be absent on group members; smolbento doesn't use the blocks.
     declaration_blocks: Option<Value>,
 }
@@ -261,11 +262,14 @@ fn caps(items: Vec<CapabilityItem>) -> Result<Vec<Cap>> {
         if g.capabilities.is_empty() {
             bail!("{path}: the group has no capabilities");
         }
+        let size = g.capabilities.len();
         for (j, m) in g.capabilities.into_iter().enumerate() {
             let group = Group {
                 index: i,
                 member: j,
                 name: g.name.clone(),
+                size,
+                source: item.source.clone(),
             };
             let at = group.member_path();
             if m.group.is_some() {
@@ -287,6 +291,16 @@ fn caps(items: Vec<CapabilityItem>) -> Result<Vec<Cap>> {
     Ok(caps)
 }
 
+/// Whether `ty` is `<namespace>/<name>@<version>`: the spec validator's pattern
+/// (spec/validate.go `needType`).
+pub(crate) fn is_type(ty: &str) -> bool {
+    static TYPE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^[a-z0-9]([a-z0-9.-]*[a-z0-9])?/[a-z0-9]([a-z0-9-]*[a-z0-9])?@[1-9][0-9]*$")
+            .unwrap()
+    });
+    TYPE.is_match(ty)
+}
+
 /// An ordinary request at `at`. A config with a reference is kept, and read again once `resolve`
 /// expands it (SPEC-v3 §6). Until then it's read as written, so `kit inspect` and `kit add` see
 /// it, or is `Pending` when it can't be (a reference where a number goes, say).
@@ -294,18 +308,16 @@ fn cap(item: CapabilityItem, at: &str) -> Result<Cap> {
     if item.ty.trim().is_empty() {
         bail!("{at} has no type");
     }
-    // The spec validator's pattern (spec/validate.go `needType`).
-    static TYPE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"^[a-z0-9]([a-z0-9.-]*[a-z0-9])?/[a-z0-9]([a-z0-9-]*[a-z0-9])?@[1-9][0-9]*$")
-            .unwrap()
-    });
-    if !TYPE.is_match(&item.ty) {
+    if !is_type(&item.ty) {
         bail!(
             "{at}: type {:?} is not <namespace>/<name>@<version>",
             item.ty
         );
     }
-    request(item.ty, item.optional.unwrap_or(false), item.config)
+    Ok(Cap {
+        source: item.source,
+        ..request(item.ty, item.optional.unwrap_or(false), item.config)?
+    })
 }
 
 /// A capability request from its type and config, as `cap` describes. A v2 kit's capabilities,

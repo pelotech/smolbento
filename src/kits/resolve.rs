@@ -7,6 +7,7 @@ use anyhow::{Context, Result, bail};
 use crate::kits::args::{ArgValues, expand, expand_value};
 use crate::kits::capability;
 use crate::kits::host_mount;
+use crate::kits::model::Origin;
 use crate::kits::model::{
     Acp, AgentContextReq, Cap, CapBody, CredReq, FileReq, Format, Group, Hook, ImageConfig, Kind,
     Kit, Lifecycle, NetRule, Rules, Source, SshPhase,
@@ -64,11 +65,17 @@ pub struct Skipped {
     pub what: String,
     /// Why, for the warning.
     pub reason: &'static str,
-    /// The skipped entry's `Cap::index`, when all of it is skipped.
+    /// The skipped entry's place in the kit's `capabilities`, when all of it is skipped.
     pub index: Option<usize>,
+    /// Set for a skipped group.
+    pub group: Option<crate::sandbox::labels::GroupRecord>,
+    /// The `source` a published kit gives the entry, its group and the group's members, by path.
+    pub sources: BTreeMap<String, Origin>,
 }
 
 const NOT_SUPPORTED: &str = "not supported";
+/// The reason a `--reject-capability` skip gives. The conformance adapter matches the refusal.
+const REJECTED: &str = "was rejected with --reject-capability";
 
 impl Skipped {
     fn new(kit: &str, what: impl Into<String>) -> Skipped {
@@ -77,6 +84,8 @@ impl Skipped {
             what: what.into(),
             reason: NOT_SUPPORTED,
             index: None,
+            group: None,
+            sources: BTreeMap::new(),
         }
     }
 }
@@ -440,6 +449,7 @@ fn without(kit: &mut Kit, name: &str, why: &str, reason: &'static str) -> Result
         skipped.push(Skipped {
             reason,
             index: c.index,
+            sources: origins([c]),
             ..Skipped::new(&kit.name, ty.clone())
         });
     }
@@ -452,7 +462,7 @@ fn without(kit: &mut Kit, name: &str, why: &str, reason: &'static str) -> Result
 /// `resolve_for` without a sandbox, for checking kits: `WORKSPACE` is `NO_SANDBOX_WORKDIR`, and
 /// egress is smolvm's.
 pub fn resolve(workload: Kit, mixins: Vec<Kit>, args: &ArgValues) -> Result<Plan> {
-    resolve_for(workload, mixins, args, NO_SANDBOX_WORKDIR, &[], false)
+    resolve_for(workload, mixins, args, NO_SANDBOX_WORKDIR, &[], false, &[])
 }
 
 /// The workload's `HOME` (sbx@1/honors-image-user): the image's `ENV HOME`, else its user's home,
@@ -479,7 +489,8 @@ fn image_home(config: Option<&ImageConfig>) -> Option<String> {
 /// `files/workspace` and `${WORKDIR}` expand to it as `${{ kit.env.WORKSPACE }}`. `create_env` is
 /// the create's own environment (`-e`), which `${{ kit.env.* }}` reads last. `hosted`: the sandbox
 /// may use hosted egress, which enforces `network-policy@2` request rules, unless the kits make it
-/// fall back to smolvm's (`falls_back`).
+/// fall back to smolvm's (`falls_back`). `reject`: capability types the user refuses
+/// (`--reject-capability`), which are selected as an unsupported type is.
 pub fn resolve_for(
     workload: Kit,
     mixins: Vec<Kit>,
@@ -487,6 +498,7 @@ pub fn resolve_for(
     workdir: &str,
     create_env: &[(String, String)],
     hosted: bool,
+    reject: &[String],
 ) -> Result<Plan> {
     if workload.kind != Kind::Workload {
         bail!(
@@ -529,6 +541,7 @@ pub fn resolve_for(
     for k in &mut all {
         check_unique_caps(k)?;
         skipped.extend(select_groups(k, hosted)?);
+        skipped.extend(reject_caps(k, reject)?);
     }
     check_sessions(&all)?;
     check_acp(&all)?;
@@ -550,6 +563,7 @@ pub fn resolve_for(
                     if cap.optional {
                         skipped.push(Skipped {
                             index: cap.index,
+                            sources: origins([cap]),
                             ..Skipped::new(&k.name, &cap.ty)
                         });
                         continue;
@@ -763,24 +777,56 @@ fn select_groups(k: &mut Kit, hosted: bool) -> Result<Vec<Skipped>> {
     drop_groups(k, |c| unsupported(c, hosted), NOT_SUPPORTED)
 }
 
+/// `--reject-capability`: `k` without its entries of a type in `reject`. An optional entry, or
+/// group with such a member, is skipped; a required one refuses the kit, naming its path
+/// (SPEC-v3 §7.1.1 `atomic-selection`).
+fn reject_caps(k: &mut Kit, reject: &[String]) -> Result<Vec<Skipped>> {
+    let mut skipped = drop_groups(k, |c| reject.contains(&c.ty).then_some(REJECTED), REJECTED)?;
+    for c in k.caps.iter().filter(|c| reject.contains(&c.ty)) {
+        if !c.optional {
+            let at = c.path().map_or(String::new(), |p| format!("{p} "));
+            // The shipped docker kit's: most likely a sandbox without Docker was meant.
+            let hint = match c.body {
+                CapBody::Dockerd { .. } => "\n  try: bento settings set docker.enabled false",
+                _ => "",
+            };
+            bail!("kit {}: required {at}{} {REJECTED}{hint}", k.name, c.ty);
+        }
+        skipped.push(Skipped {
+            reason: REJECTED,
+            index: c.index,
+            sources: origins([c]),
+            ..Skipped::new(&k.name, &c.ty)
+        });
+    }
+    k.caps.retain(|c| !reject.contains(&c.ty));
+    Ok(skipped)
+}
+
+/// The `source` of each of `caps` and of its group, by the entry's path.
+pub(super) fn origins<'a>(caps: impl IntoIterator<Item = &'a Cap>) -> BTreeMap<String, Origin> {
+    let mut out = BTreeMap::new();
+    for c in caps {
+        let group = c.group.as_ref();
+        out.extend(group.and_then(|g| Some((g.path(), g.source.clone()?))));
+        out.extend(c.path().zip(c.source.clone()));
+    }
+    out
+}
+
 /// Drops each group with a member `rejects` (which says why): an optional group is skipped with
-/// `reason`, a required one refuses the kit.
+/// `reason`, a required one refuses the kit. A skip records every such member.
 fn drop_groups(
     k: &mut Kit,
     rejects: impl Fn(&Cap) -> Option<&'static str>,
     reason: &'static str,
 ) -> Result<Vec<Skipped>> {
-    let mut rejected = Vec::new();
-    let mut skipped = Vec::new();
+    let mut skipped: Vec<Skipped> = Vec::new();
     for c in &k.caps {
         let Some(g) = &c.group else { continue };
-        if rejected.contains(&g.index) {
-            continue;
-        }
         let Some(why) = rejects(c) else {
             continue;
         };
-        rejected.push(g.index);
         if !c.optional {
             bail!(
                 "kit {}: required group {}: {} {} {why}",
@@ -790,13 +836,19 @@ fn drop_groups(
                 c.ty
             );
         }
-        skipped.push(group_skip(&k.name, g, &c.ty, reason));
+        match skipped.iter_mut().find(|s| s.index == Some(g.index)) {
+            Some(Skipped { group: Some(r), .. }) => r.rejected.push(g.member),
+            _ => skipped.push(group_skip(&k.name, g, &c.ty, reason)),
+        }
     }
-    k.caps.retain(|c| {
-        c.group
-            .as_ref()
-            .is_none_or(|g| !rejected.contains(&g.index))
-    });
+    let gone: Vec<usize> = skipped.iter().filter_map(|s| s.index).collect();
+    let at = |c: &Cap| c.scope().and_then(|g| gone.iter().position(|i| *i == g));
+    for c in &k.caps {
+        if let Some(i) = at(c) {
+            skipped[i].sources.extend(origins([c]));
+        }
+    }
+    k.caps.retain(|c| at(c).is_none());
     Ok(skipped)
 }
 
@@ -817,6 +869,11 @@ fn group_skip(kit: &str, g: &Group, ty: &str, reason: &'static str) -> Skipped {
     );
     Skipped {
         reason,
+        index: Some(g.index),
+        group: Some(crate::sandbox::labels::GroupRecord {
+            size: g.size,
+            rejected: vec![g.member],
+        }),
         ..Skipped::new(kit, what)
     }
 }

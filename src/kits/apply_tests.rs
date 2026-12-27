@@ -870,7 +870,12 @@ fn records_what_was_selected_of_each_kit() {
     let r = &req.rec.kits[1];
     assert_eq!(
         (&r.selected[..], &r.skipped[..]),
-        (&[5][..], &[0, 2, 3, 4][..])
+        (&[1, 5][..], &[0, 2, 3, 4][..])
+    );
+    assert_eq!(
+        (r.groups[&1].size, r.groups.len()),
+        (1, 1),
+        "a selected group"
     );
 
     p.mixins[0].caps.push(Cap::new(
@@ -885,7 +890,7 @@ fn records_what_was_selected_of_each_kit() {
     run(&p, &mut req, &mut Policy::default()).unwrap();
     assert_eq!(
         req.rec.kits[1].selected,
-        [4, 5],
+        [1, 4, 5],
         "a skills directory gives the skill a place"
     );
 }

@@ -416,16 +416,31 @@ fn record_kits(
     for k in kits {
         let mut r = kit_record(k)?;
         r.args = plan.args.get(&k.name).cloned().unwrap_or_default();
-        // An entry `without` took out is only in `plan.skipped`.
-        let out = plan.skipped.iter().filter(|s| s.kit == k.name);
-        r.skipped = out.filter_map(|s| s.index).collect();
+        // An entry `without` or the selection took out is only in `plan.skipped`.
+        for s in plan.skipped.iter().filter(|s| s.kit == k.name) {
+            r.skipped.extend(s.index);
+            r.groups.extend(s.index.zip(s.group.clone()));
+            r.sources.extend(s.sources.clone());
+        }
+        r.sources.extend(super::resolve::origins(&k.caps));
         for c in &k.caps {
-            match c.index {
-                Some(i) if got(c) => r.selected.push(i),
-                Some(i) if !r.skipped.contains(&i) => r.skipped.push(i),
+            match (c.index, &c.group) {
+                (Some(i), _) if got(c) => r.selected.push(i),
+                (Some(i), _) if !r.skipped.contains(&i) => r.skipped.push(i),
+                // A group that is still here was selected whole.
+                (None, Some(g)) if !r.groups.contains_key(&g.index) => {
+                    r.selected.push(g.index);
+                    let size = g.size;
+                    let group = crate::sandbox::labels::GroupRecord {
+                        size,
+                        rejected: vec![],
+                    };
+                    r.groups.insert(g.index, group);
+                }
                 _ => {}
             }
         }
+        r.selected.sort_unstable();
         req.rec.kits.push(r);
     }
     Ok(())
