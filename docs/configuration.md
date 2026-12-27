@@ -20,8 +20,9 @@ An environment variable beats the config file, which beats the default. Booleans
 | Setting | Env var | Default | Meaning |
 |---|---|---|---|
 | `sandbox.autoName` | `SMOLBENTO_SANDBOX_AUTO_NAME` | `false` | When a default name belongs to another directory's sandbox, take the suggested `<agent>-<parent>-<directory>` name instead of refusing. smolbento only. See [Run an agent](usage.md#run-an-agent). |
-| `sandbox.disk.dockerVolume` | `SMOLBENTO_SANDBOX_DISK_DOCKER_VOLUME` | (smolvm's default, 20 GiB) | Disk for Docker's data in new sandboxes, such as `30g`. smolvm keeps image layers on the same disk. An environment file's `dockerSize` wins. |
+| `sandbox.disk.dockerVolume` | `SMOLBENTO_SANDBOX_DISK_DOCKER_VOLUME` | (smolvm's default, 20 GiB) | Size of each of the two disks for Docker's data in new sandboxes (`/var/lib/docker` and `/var/lib/containerd`), such as `30g`. They take only the space in use. The same size goes to smolvm's own storage disk. An environment file's `dockerSize` wins. |
 | `docker.enabled` | `SMOLBENTO_DOCKER` | `true` | Docker-enabled agent images, and a private Docker engine in each sandbox. Applies to sandboxes created afterwards. |
+| `docker.keepOnRecreate` | `SMOLBENTO_DOCKER_KEEP_ON_RECREATE` | `true` | Docker's data is on disks of the sandbox's own, which `bento recreate` keeps. A sandbox with them can't be forked: set `false` before creating one you want to [fork](usage.md#fork). Applies to sandboxes created afterwards. |
 | `smolvm.path` | `SMOLBENTO_SMOLVM` | (empty) | A smolvm to run instead of the release smolbento downloads, such as one you built. smolbento is tested with the downloaded one (`bento diagnose` names it). |
 | `smolvm.home` | `SMOLBENTO_SMOLVM_HOME` | `~/.smolbento` | Where smolvm keeps smolbento's sandboxes, and where the downloaded smolvm goes. `-` uses your smolvm's own default location. On macOS keep it short: smolvm's sockets inside it must fit in 103 bytes. |
 | `smolvm.image-cache-size` | `SMOLBENTO_IMAGE_CACHE_SIZE` | `40g` | Disk for smolvm's cache of ready-to-boot images. See [Image cache](#image-cache). |
@@ -125,6 +126,7 @@ Sign a kit with `bento kit sign --help`.
 | `~/.local/share/smolbento/templates/` | Saved templates: `templates.json` and the `<id>.smolmachine` packs |
 | `~/.local/share/smolbento/egress/<sandbox>/` | A hosted-egress sandbox's CA (its private key included; it can sign for any host, and the egress process decrypts only secret hosts and hosts with request rules), its interceptor token and `egress.log` (denied connections, unresolved secrets by name), in a 0700 directory. Removed with the sandbox. |
 | `~/.local/share/smolbento/volumes/` | [Kit volumes](kits.md#kit-volumes): a disk file and a `.json` record each, kept after their sandboxes are removed. `bento reset` deletes them. |
+| `~/.local/share/smolbento/docker-stores/` | Each sandbox's Docker data: two disk files and their `.json` records, deleted with the sandbox (`docker.keepOnRecreate`). |
 | `~/.local/share/smolbento/kit-host-mounts/` | Kit [host mounts](kits.md#kit-host-mounts), kept after their sandboxes are removed |
 | `~/Library/Application Support/smolbento/launchd/dev.smolbento.<id>.<sandbox>.<agent\|bridge\|egress>.plist` (macOS), `~/.config/systemd/user/smolbento-<id>-<sandbox>-<agent\|bridge\|egress>.socket` and `…@.service` (`….service` for egress) (Linux) | [Host service](usage.md#host-services) units, one per socket of a sandbox; `<id>` is a short hash of the data dir. Removed with the sandbox. |
 | `~/Library/Application Support/smolbento/sock/` (macOS), `$XDG_RUNTIME_DIR/smolbento/` (Linux) | Their sockets, mode 0600 in a private (0700) directory. Without a service manager, sockets are `/tmp/sbt-<uid>/`, served while attached. |

@@ -47,6 +47,11 @@ pub fn test_env(extra_env: &[(&str, &str)]) -> TestEnv {
         "SMOLBENTO_SMOLVM".to_string(),
         "/nonexistent/smolvm".to_string(),
     );
+    // No disks for Docker's data, which need smolvm's blank disk; a test may ask for them.
+    env.insert(
+        "SMOLBENTO_DOCKER_KEEP_ON_RECREATE".to_string(),
+        "false".to_string(),
+    );
     // Built-in agents load these stand-ins, never Docker Hub.
     let agent_kits_dir = dir.path().join("agent-kits");
     crate::agents::write_stand_ins(&agent_kits_dir).unwrap();

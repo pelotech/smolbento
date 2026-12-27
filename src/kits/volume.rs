@@ -13,7 +13,7 @@ use crate::sandbox::labels::VolumeMount;
 /// The size of the blank filesystem in smolvm's template, and sbx's default volume size.
 pub const BLANK_SIZE: u64 = 512 << 20;
 /// `/dev/vdc` to `/dev/vdz`.
-const MAX_DISKS: usize = 24;
+pub const MAX_DISKS: usize = 24;
 
 /// A volume this create allocates. Its record is written once the sandbox is made, so a disk
 /// without one is a failed create's, and the next create starts it over.
@@ -90,6 +90,41 @@ pub fn plan(
     }
     mounts.sort_by(|a, b| a.path.cmp(&b.path));
     Ok((mounts, new))
+}
+
+/// The disks of `sandbox`'s Docker engine store (`dockerd@1`), `size` bytes each. They are the
+/// sandbox's own: `recreate` keeps them, with their size, and `remove_all` deletes them with it.
+/// tck: dockerd@1/storage-private-and-persistent
+pub fn plan_engine(
+    root: &Path,
+    sandbox: &str,
+    size: u64,
+) -> Result<(Vec<VolumeMount>, Vec<NewVolume>)> {
+    let volumes = (super::resolve::ENGINE_STORE.iter())
+        .map(|path| {
+            let disk = host_mount::managed_dir(root, &owner(sandbox), path);
+            // A record whose disk is gone has nothing to keep: the disk is made again.
+            let kept = host_mount::read_record(&disk)?.filter(|_| disk.is_file());
+            if kept.is_none() {
+                let _ = std::fs::remove_file(disk.with_extension("json"));
+            }
+            Ok(Volume {
+                kit: "docker".into(),
+                path: path.to_string(),
+                tmpfs: false,
+                size: kept.map_or(Some(size), |r| r.size),
+                mode: None,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    plan(root, sandbox, &volumes)
+}
+
+/// Deletes the disks kept for `sandbox` under `root`.
+pub fn remove_all(root: &Path, sandbox: &str) -> Result<()> {
+    kept(root, Some(sandbox))?
+        .iter()
+        .try_for_each(host_mount::remove)
 }
 
 /// tck: volume@1/recreate-config-compatible
@@ -200,6 +235,32 @@ mod tests {
         allocate(&template, &new).unwrap();
         settle(&new, true).unwrap();
         new
+    }
+
+    /// tck: dockerd@1/storage-private-and-persistent
+    #[test]
+    fn the_engine_store_keeps_its_size_and_goes_with_remove_all() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        std::fs::write(root.join("template"), "ext4").unwrap();
+        let (mounts, new) = plan_engine(root, "dev", 1 << 30).unwrap();
+        let paths: Vec<&str> = mounts.iter().map(|m| m.path.as_str()).collect();
+        assert_eq!(paths, ["/var/lib/containerd", "/var/lib/docker"]);
+        allocate(&root.join("template"), &new).unwrap();
+        settle(&new, true).unwrap();
+        // A recreate after the size setting changed.
+        let (again, new) = plan_engine(root, "dev", 2 << 30).unwrap();
+        assert!(new.is_empty());
+        assert_eq!(again, mounts);
+        assert_eq!(again[0].size, Some(1 << 30));
+        assert!(!plan_engine(root, "other", 1 << 30).unwrap().1.is_empty());
+
+        // A disk deleted by hand is made again, not refused.
+        std::fs::remove_file(again[0].disk.as_ref().unwrap()).unwrap();
+        assert_eq!(plan_engine(root, "dev", 1 << 30).unwrap().1.len(), 1);
+
+        remove_all(root, "dev").unwrap();
+        assert_eq!(plan_engine(root, "dev", 1 << 30).unwrap().1.len(), 2);
     }
 
     /// tck: volume@1/composition-independent

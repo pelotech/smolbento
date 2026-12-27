@@ -543,7 +543,7 @@ pub fn prepare_create<R: Runner>(
         .iter()
         .map(|d| (d.host.clone(), d.guest.clone()))
         .collect();
-    let (kit_volumes, new_volumes) = volume::plan(
+    let (mut kit_volumes, mut new_volumes) = volume::plan(
         &ctx.paths.volumes(),
         &req.name,
         kits.map_or(&[], |p| &p.merged.volumes),
@@ -554,6 +554,25 @@ pub fn prepare_create<R: Runner>(
             eprintln!(
                 "Reusing {}'s kept volume {}, with its data",
                 req.name, v.path
+            );
+        }
+    }
+    if kits.is_some_and(|p| p.merged.dockerd != sandbox::labels::Engine::Off)
+        && ctx.settings.bool("docker.keepOnRecreate")?
+        // `_builder`'s is a cache, made again with it.
+        && !name::is_internal(&req.name)
+    {
+        // smolvm's default storage disk is 20 GiB.
+        let size = u64::from(req.storage_gib.unwrap_or(20)) << 30;
+        let (mounts, new) = volume::plan_engine(&ctx.paths.docker_stores(), &req.name, size)?;
+        kit_volumes.extend(mounts);
+        new_volumes.extend(new);
+        // The order the disks are attached and mounted in.
+        kit_volumes.sort_by(|a, b| a.path.cmp(&b.path));
+        if kit_volumes.iter().filter(|v| v.disk.is_some()).count() > volume::MAX_DISKS {
+            bail!(
+                "a sandbox with Docker can have at most {} volumes",
+                volume::MAX_DISKS - 2
             );
         }
     }

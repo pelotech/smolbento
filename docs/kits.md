@@ -110,8 +110,9 @@ What a kit does, and when:
   else (the image must have Docker). A workload that asks for an engine
   (`com.docker.sandboxes.start-docker`, or a `-docker` image) gets the `docker` kit even when its own
   `provides` lists `docker`, as sbx's kits do.
-- `dockerd@1` makes the sandbox privileged and gives the engine its own volumes (`/var/lib/docker`,
-  `/var/lib/containerd`). On every start smolbento starts `dockerd` before any startup step and waits
+- `dockerd@1` makes the sandbox privileged and gives the engine its own disks (`/var/lib/docker`,
+  `/var/lib/containerd`), which `recreate` keeps and `rm` deletes
+  ([`docker.keepOnRecreate`](configuration.md)). On every start smolbento starts `dockerd` before any startup step and waits
   up to 60 s for it to answer; if it doesn't, the start fails (see `/var/log/dockerd.log`). The
   socket is handed to the image user's group. A kit that starts dockerd itself declares
   `dockerd@1` with `config: {autoStart: false}`; if another kit also asks for the engine, smolbento
@@ -306,7 +307,8 @@ bento volume rm NAME
   disk or running `bento reset` destroys it. If a volume's file is missing, `create` and `start`
   fail rather than starting empty.
 - A sandbox with volumes can't be forked, and `template save` leaves their data out.
-- Docker's own data (`dockerd@1`) isn't a volume: it goes with the sandbox.
+- Docker's own data (`dockerd@1`) isn't a volume: `recreate` keeps it, and `rm` deletes it with the
+  sandbox. `volume ls` doesn't list it.
 - A `tmpfs: true` volume is in memory and emptied on every stop.
 
 ### The builder sandbox
