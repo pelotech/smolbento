@@ -1,0 +1,38 @@
+# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+kind: mixin
+displayName: display
+version: "1.0.0"
+capabilities:
+  - type: com.docker.sandbox/display@1
+  # The compositor smolbento starts for the session, Xwayland for X11 applications, and a font.
+  - type: com.docker.sandbox/lifecycle@1
+    config:
+      install:
+        - command: |
+            set -e
+            if command -v apt-get >/dev/null 2>&1; then
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends labwc xwayland fonts-dejavu-core
+            elif command -v apk >/dev/null 2>&1; then
+              apk add -q --no-cache labwc xwayland font-dejavu
+            else
+              echo "the display kit installs labwc with apt-get or apk, and this image has neither" >&2
+              exit 1
+            fi
+          user: "0"
+          description: Install the compositor (labwc)
+  - type: com.docker.sandbox/network-policy@2
+    config:
+      install:
+        allow:
+          - archive.ubuntu.com
+          - archive.ubuntu.com:80
+          - security.ubuntu.com
+          - security.ubuntu.com:80
+          - ports.ubuntu.com
+          - ports.ubuntu.com:80
+          - deb.debian.org
+          - deb.debian.org:80
+          - dl-cdn.alpinelinux.org

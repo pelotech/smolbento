@@ -150,6 +150,7 @@ pub struct Merged {
     pub git_identity: bool,
     pub long_running: bool,
     pub open_url: bool,
+    pub display: bool,
     /// The kit that requires `open-url@1`, if one does.
     pub open_url_required: Option<String>,
     /// `dockerd@1`: `Off` unless a kit declares it; one `autoStart: true` makes it `Auto`.
@@ -674,6 +675,7 @@ pub fn resolve_for(
                 }),
                 CapBody::GitIdentity => merged.git_identity = true,
                 CapBody::LongRunning => merged.long_running = true,
+                CapBody::Display => merged.display = true,
                 CapBody::OpenUrl => {
                     merged.open_url = true;
                     if !cap.optional {

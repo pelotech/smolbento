@@ -1901,3 +1901,22 @@ fn an_asked_for_skills_mode_without_a_skills_directory_is_noted() {
     assert_eq!(skills_note(&req(true, Mode::Off), &[]), None);
     assert_eq!(skills_note(&req(false, Mode::Readonly), &[]), None);
 }
+
+/// A sandbox with a display grant is started with a screen, served on a free loopback port.
+#[test]
+fn start_plan_gives_a_display_sandbox_a_screen() {
+    let t = test_env(&[]);
+    let mut m = meta("s1", &[], &[]);
+    let plain = start_plan(&t.ctx, &m).unwrap();
+    assert_eq!(plain.display_port, None);
+    assert!(plain.env.iter().all(|(k, _)| !k.starts_with("SMOLVM_")));
+    m.rec.display = true;
+    let plan = start_plan(&t.ctx, &m).unwrap();
+    let port = plan.display_port.unwrap();
+    for var in [
+        ("SMOLVM_DISPLAY".to_string(), "1280x800".to_string()),
+        ("SMOLVM_VNC".to_string(), format!("127.0.0.1:{port}")),
+    ] {
+        assert!(plan.env.contains(&var), "{var:?}: {:?}", plan.env);
+    }
+}

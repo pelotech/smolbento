@@ -352,6 +352,31 @@ runs. Both use [host services](#host-services).
 Limits: the login relay takes at most 4 ports per session. A callback with a body
 (`response_mode=form_post`) loses it; query-string redirects work.
 
+## Display
+
+A sandbox created with the `display` kit has a graphical session, for applications that open
+windows (a headed browser, a GUI under test):
+
+```sh
+bento create claude . --kit display
+bento display claude-myrepo      # opens it in your browser, and prints its address
+```
+
+- The session starts with the sandbox, before its workload, at 1280x800. Applications find it
+  through `WAYLAND_DISPLAY`; X11 applications through `DISPLAY` (Xwayland). `XDG_SESSION_TYPE` is
+  `wayland`.
+- The kit installs the compositor (labwc), Xwayland and a font with `apt-get` or `apk` when the
+  sandbox is created. A kit of your own that asks for `display@1` needs `labwc` in its image (and
+  Xwayland, for X11 applications), or the `display` kit beside it.
+- smolvm serves the screen on a loopback port of your machine, a new one at each start, with
+  keyboard and pointer. `bento display NAME --no-open` only prints the address; a VNC client can
+  use the same port. Over SSH, forward the port.
+- The port has no password: any program on your machine that reaches it sees and controls the
+  session. Another sandbox can't, unless you gave it access to your machine's loopback.
+- A display alone shares no clipboard: add `--kit clipboard` for
+  [that](#browser-and-clipboard), which the sandbox's own commands use.
+- It is drawn in software and needs no GPU.
+
 ## SSH agent
 
 ```sh

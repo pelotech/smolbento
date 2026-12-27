@@ -651,3 +651,54 @@ fn a_failed_first_start_of_a_kit_sandbox_removes_it() {
     );
     assert!(!lines.iter().any(|l| l.contains("install-1")), "{lines:#?}");
 }
+
+/// A sandbox with a display grant: the start's port is recorded, and the session starts before
+/// the engine and the startup steps, so before the workload. An image with no compositor fails
+/// the start by the capability's name.
+/// tck: display@1/session-usable, display@1/required-unsatisfiable-refused
+#[test]
+fn a_display_grant_starts_its_session_on_every_start() {
+    let status = stopped().replace(
+        "\"sbx.docker\"",
+        "\"sbx.display\": \"true\", \"sbx.docker\"",
+    );
+    let shown = StartPlan {
+        display_port: Some(5901),
+        ..plan()
+    };
+    let vm = vm_with(&status);
+    let mut sb = get(&vm, "claude-myrepo").unwrap();
+    assert!(sb.meta.rec.display);
+    ensure_running(&vm, &mut sb, || Ok(shown.clone())).unwrap();
+    let lines = vm.runner().call_lines();
+    assert_eq!(
+        lines[3],
+        "machine update -n sbx-claude-myrepo --label sbx.display-port=5901"
+    );
+    let devices = lines.iter().position(|l| l.contains("mknod")).unwrap();
+    assert!(lines[devices].contains("-u root"), "{lines:#?}");
+    assert!(
+        lines[devices].ends_with(&format!("sh {}", sh_quote("agent"))),
+        "for the session user: {lines:#?}"
+    );
+    assert!(lines[devices + 1].contains("-u agent"), "{lines:#?}");
+    assert!(
+        lines[devices + 1].contains("LIBSEAT_BACKEND=noop"),
+        "{lines:#?}"
+    );
+    assert!(lines[devices + 2].contains("exec dockerd"), "{lines:#?}");
+
+    let fake = FakeRunner::new();
+    fake.ok(&["machine", "status"], &status);
+    fake.ok(
+        &root_sh("sbx-claude-myrepo", &display::devices_cmd("agent")),
+        "no-compositor\n",
+    );
+    let vm = Smolvm::new(fake);
+    let mut sb = get(&vm, "claude-myrepo").unwrap();
+    let e = ensure_running(&vm, &mut sb, || Ok(shown.clone())).unwrap_err();
+    assert!(
+        format!("{e:#}").contains("com.docker.sandbox/display@1: the image has no compositor"),
+        "{e:#}"
+    );
+}

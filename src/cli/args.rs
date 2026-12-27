@@ -84,6 +84,8 @@ pub enum Cmd {
     Prune(PruneArgs),
     /// Disk usage of templates, sandboxes and the kit cache
     Df(DfArgs),
+    /// Show a sandbox's display in your browser (a sandbox created with `--kit display`)
+    Display(DisplayArgs),
     /// Reset smolbento to a fresh install: removes every sandbox, settings, policy, templates,
     /// kits, skills and secrets
     Reset(ResetArgs),
@@ -248,6 +250,15 @@ pub enum PortCmd {
         #[command(flatten)]
         output: OutputArgs,
     },
+}
+
+#[derive(Debug, Args)]
+pub struct DisplayArgs {
+    /// Sandbox name
+    pub sandbox: String,
+    /// Print the address only
+    #[arg(long)]
+    pub no_open: bool,
 }
 
 #[derive(Debug, Args)]

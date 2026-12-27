@@ -131,6 +131,11 @@ not listed here.
 - **Published ports** listen on `127.0.0.1` and `[::1]`, up to 4096 per machine. Ports below 1024 work
   on macOS too. `-p ADDRESS:HOST:GUEST` publishes on another host address, but only at create or on a
   stopped machine: `machine update` refuses one on a running machine.
+- **Display:** `SMOLVM_DISPLAY=WxH` in `machine start`'s environment gives the machine a screen
+  (`/dev/dri/card0`) and input devices, and `SMOLVM_VNC=[host:]port` serves them on the host:
+  VNC, and a browser client at `/`. Neither is a flag or kept: every start passes them. The server
+  has no authentication and passes no clipboard. The guest gets no `/dev/input` nodes and no udev
+  entries for the devices; `src/sandbox/display.rs` writes both, then starts the compositor.
 - **Extra disks:** `--disk PATH` at create attaches a host file, which the guest sees as `/dev/vdc`,
   `/dev/vdd`… in the order given. smolvm never formats or mounts it. `machine stop` writes it out;
   `delete` doesn't promise to, so stop first. A machine with one can't be branched. Kit volumes are

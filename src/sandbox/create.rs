@@ -137,6 +137,7 @@ pub fn meta(req: &CreateRequest) -> Meta {
         setup: req.setup.clone(),
         // The builder has no setup of its own beyond what every start repeats.
         unfinished: !name::is_internal(&req.name),
+        display_port: None,
         // Internal sandboxes (`_builder`) never have a user attached.
         bridge: !req.no_bridge && !name::is_internal(&req.name),
         service: req.host_services.is_some() && !name::is_internal(&req.name),

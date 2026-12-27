@@ -359,6 +359,36 @@ mod tests {
         );
     }
 
+    /// A kit's display request is recorded on the sandbox, whose workload and commands are told
+    /// the session; without one a sandbox gets neither.
+    /// tck: display@1/session-type, display@1/no-grant, display@1/display-access
+    #[test]
+    fn a_kits_display_is_recorded_and_named_in_the_environment() {
+        let kit = r#"{"schemaVersion":"3","kind":"mixin","name":"shown","capabilities":[
+            {"type":"com.docker.sandbox/display@1"}]}"#;
+        let created = |kits: &[&str]| {
+            let mut t = kit_env();
+            v3_kit(&t, "shown", kit, &[]);
+            let args = ["create", "--name", "claude-proj", "claude", "."];
+            let label = created_label(&t, &[&args[..], kits].concat());
+            existing(&t, &[("sbx.create", &label)]);
+            t.sbt(&["recreate", "claude-proj", "-f"]).unwrap();
+            t.create_line()
+        };
+        let line = created(&["--kit", "./shown"]);
+        for part in [
+            "sbx.display=true",
+            "-e XDG_SESSION_TYPE=wayland",
+            "-e XDG_RUNTIME_DIR=/run/smolbento/display",
+            "-e WAYLAND_DISPLAY=wayland-0",
+        ] {
+            assert!(line.contains(part), "{part}: {line}");
+        }
+        let line = created(&[]);
+        assert!(!line.contains("sbx.display"), "{line}");
+        assert!(!line.contains("XDG_SESSION_TYPE"), "{line}");
+    }
+
     /// A tmpfs volume has no kept record, so its sandbox's own is compared.
     /// tck: volume@1/recreate-config-compatible
     #[test]

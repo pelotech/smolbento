@@ -1112,6 +1112,8 @@ pub fn needs_recreate(kit: &Kit, args: &BTreeMap<String, String>) -> Result<Vec<
             // Its grant is recorded at create.
             ("clipboard@1", _) => "clipboard",
             ("open-url@1", _) => "opening URLs",
+            // Its screen is added when the machine starts, and its variables are set at create.
+            ("display@1", _) => "display",
             _ => continue,
         };
         what.push(need);

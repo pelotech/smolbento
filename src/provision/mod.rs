@@ -98,7 +98,7 @@ fn plan_for<R: Runner>(ctx: &Ctx<R>, meta: &Meta, install: bool) -> Result<Start
     let policy = ensure_policy(ctx)?;
     let secrets = SecretsFile::load(&ctx.paths)?;
     let network = compile::network_of(&policy, meta);
-    let (env, remove, egress) = match &meta.egress {
+    let (mut env, remove, egress) = match &meta.egress {
         // Secret values stay with bento's interceptor; smolvm gets only its token.
         Some(label) => (
             vec![(
@@ -140,12 +140,23 @@ fn plan_for<R: Runner>(ctx: &Ctx<R>, meta: &Meta, install: bool) -> Result<Start
             }
         })
         .collect();
+    // shortcut: the port is free now and smolvm binds it later, so another program can take it
+    // in between; closing that needs smolvm to pick the port and report it.
+    let display_port = (meta.rec.display)
+        .then(crate::sandbox::options::free_port)
+        .transpose()?;
+    env.extend(
+        display_port
+            .into_iter()
+            .flat_map(crate::sandbox::display_env),
+    );
     Ok(StartPlan {
         network,
         env,
         remove,
         egress,
         clones,
+        display_port,
         branchable: meta.forkable() && ctx.settings.bool("fork.enabled")?,
         new_volumes: Vec::new(),
         guest_tools: engine_file(ctx, "agent-rootfs"),
@@ -584,6 +595,8 @@ pub fn prepare_create<R: Runner>(
         eprintln!("{note}");
     }
     settle_open_url(ctx, req, kits, bridge::ensure_private_dir)?;
+    // Before the sandbox's environment is built, which names the session.
+    req.rec.display = kits.is_some_and(|p| p.merged.display);
     let mut policy = ensure_policy(ctx)?;
     let secrets = SecretsFile::load(&ctx.paths)?;
     bind_user_secrets(req, &secrets)?;

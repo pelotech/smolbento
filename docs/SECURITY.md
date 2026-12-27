@@ -82,10 +82,16 @@ not logged. A sandbox's processes can see what you send through a forward, as wi
 
 - While the sandbox runs ([Browser and clipboard](usage.md#browser-and-clipboard)), it can open
   URLs in your browser when its kit asks to (`open-url@1`, as most built-in agents do) or
-  `browser.always` is on, and overwrite your clipboard once you allow it. It can't read the
-  clipboard. A malicious page opened this way runs in your real browser, with your logins, and a
+  `browser.always` is on. With a clipboard grant (the `clipboard` kit, or `clipboard.always`) it
+  reads whatever you last copied, passwords included, and replaces it; without one it does
+  neither. A malicious page opened this way runs in your real browser, with your logins, and a
   `localhost` URL reaches your host. `browser.enabled false` turns off URL opening. Clipboard text may be crafted to run commands when pasted, so check
   it first.
+- A sandbox with a [display](usage.md#display) (the `display` kit) shows windows you look at in
+  your browser, which could imitate a trusted page or prompt. smolvm serves its screen on a
+  loopback port with no password: any program on your machine that reaches the port sees and
+  controls the session, as does a sandbox you gave access to your machine's loopback. No
+  clipboard passes through it.
 - [Host service](usage.md#host-services) units: per sandbox with a bridge or a runtime SSH agent
   grant, smolbento writes a launchd user agent or `systemd --user` socket and service units. They
   run as you, never as root, listen on a `0600` socket and start `bento _serve KIND SANDBOX` for

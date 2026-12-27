@@ -4,6 +4,7 @@ mod args;
 mod bridge;
 mod df;
 mod diagnose;
+mod display;
 mod env;
 mod exec;
 mod fork;
@@ -196,6 +197,7 @@ fn dispatch_with<R: Runner>(
         Cmd::Recreate(a) => recreate::run(ctx, &a),
         Cmd::Prune(a) => lifecycle::prune(ctx, &a),
         Cmd::Df(a) => df::run(ctx, &a),
+        Cmd::Display(a) => display::run(ctx, &a),
         Cmd::Reset(a) => lifecycle::reset(ctx, &a),
         Cmd::Version(o) => version(ctx, &o),
         Cmd::Completion { shell } => {
