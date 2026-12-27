@@ -454,14 +454,15 @@ pub fn without_gpu(kit: &mut Kit) -> Result<Vec<Skipped>> {
     )
 }
 
-/// For a host whose clipboard a sandbox can't use in full: `kit` without its `clipboard@1`
-/// requests (tck: clipboard@1/required-unsatisfiable-refused).
+/// For a host with no clipboard a sandbox can use: `kit` without its `clipboard@1` requests
+/// (tck: clipboard@1/required-unsatisfiable-refused).
 pub fn without_clipboard(kit: &mut Kit) -> Result<Vec<Skipped>> {
     without(
         kit,
         "clipboard@1",
-        "smolbento can't read this host's clipboard or carry images yet",
-        "no host clipboard to read",
+        "this host has no clipboard for a sandbox (no display, or on Linux neither wl-clipboard \
+         nor xclip)",
+        "this host has no clipboard for a sandbox",
     )
 }
 

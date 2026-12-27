@@ -418,8 +418,8 @@ pub(crate) fn kit_plan<R: Runner>(
             skipped.extend(crate::kits::resolve::without_gpu(k)?);
         }
     }
-    // Only a clipboard directory is read and takes images, so far.
-    if req.rec.clipboard_dir.is_none() {
+    let linux = cfg!(target_os = "linux");
+    if req.rec.clipboard_dir.is_none() && !crate::bridge::clipboard_available(&ctx.env, linux) {
         for k in std::iter::once(&mut workload).chain(&mut mixins) {
             skipped.extend(crate::kits::resolve::without_clipboard(k)?);
         }

@@ -314,11 +314,11 @@ mod tests {
         );
     }
 
-    /// A kit's clipboard is granted to a sandbox whose clipboard is a directory, the only one
-    /// read so far; with the host's it is refused.
+    /// A kit's clipboard is granted where there is one to give: a clipboard directory, or a
+    /// host with a display. Over SSH there is neither, and a required request is refused.
     /// tck: clipboard@1/required-unsatisfiable-refused
     #[test]
-    fn a_kits_clipboard_is_granted_only_with_a_clipboard_directory() {
+    fn a_kits_clipboard_is_granted_only_where_there_is_one() {
         let kit = r#"{"schemaVersion":"3","kind":"mixin","name":"clip","capabilities":[
             {"type":"com.docker.sandbox/clipboard@1","config":{"read":["image/*"]}}]}"#;
         let recreate = |dir: Option<&str>| {
@@ -335,6 +335,9 @@ mod tests {
             ];
             let label = created_label(&t, &args);
             existing(&t, &[("sbx.create", &label)]);
+            (t.ctx.env).insert("SSH_CONNECTION".into(), "10.0.0.1 22 10.0.0.2 22".into());
+            (t.ctx.env).remove("DISPLAY");
+            (t.ctx.env).remove("WAYLAND_DISPLAY");
             if let Some(dir) = dir {
                 (t.ctx.env).insert("SMOLBENTO_CLIPBOARD_DIR".into(), dir.into());
             }
@@ -351,7 +354,7 @@ mod tests {
         }
         let e = recreate(None).unwrap_err();
         assert!(
-            format!("{e:#}").contains("clipboard@1: smolbento can't read"),
+            format!("{e:#}").contains("clipboard@1: this host has no clipboard"),
             "{e:#}"
         );
     }

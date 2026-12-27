@@ -34,7 +34,7 @@ copy() {{
   else
     post "copy${{ty:+?type=$ty}}"
   fi >/dev/null || {{
-    echo "$n: failed to write host clipboard (this sandbox may have no clipboard grant: on the host, bento settings set clipboard.always true)" >&2
+    echo "$n: failed to write host clipboard (this sandbox may have no clipboard grant: create it with --kit clipboard, or on the host, bento settings set clipboard.always true)" >&2
     exit 1
   }}
 }}
@@ -473,8 +473,8 @@ mod tests {
                         "".into(),
                         format!(
                             "{shim}: failed to write host clipboard (this sandbox may have no \
-                             clipboard grant: on the host, bento settings set clipboard.always \
-                             true)\n"
+                             clipboard grant: create it with --kit clipboard, or on the host, \
+                             bento settings set clipboard.always true)\n"
                         )
                     )
                 );

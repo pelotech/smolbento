@@ -7,6 +7,7 @@ mod http;
 pub(crate) mod listener;
 mod relay;
 mod shims;
+mod tools;
 
 use std::fs;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
@@ -19,6 +20,7 @@ pub use host::{Allowed, attach, handlers, has_display, opens_file};
 pub use http::{Handlers, serve, serve_connection};
 pub use listener::Server;
 pub use shims::{install_cmd, remove_cmd};
+pub use tools::available as clipboard_available;
 
 /// Where the host socket appears in the guest (`--mount-socket`).
 pub const GUEST_SOCKET: &str = "/run/smolbento/bridge.sock";
