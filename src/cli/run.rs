@@ -256,6 +256,7 @@ fn ignored_options_warning(a: &RunArgs, name: &str) -> Option<String> {
         skills,
         static_mcp,
         mount,
+        reject_capability,
         // Kits and --deny-network have their own warnings.
         kit: _,
         kit_args: _,
@@ -288,6 +289,7 @@ fn ignored_options_warning(a: &RunArgs, name: &str) -> Option<String> {
         (skills.is_some(), "--skills"),
         (static_mcp.is_some(), "--static-mcp"),
         (!mount.is_empty(), "--mount"),
+        (!reject_capability.is_empty(), "--reject-capability"),
     ]
     .into_iter()
     .filter_map(|(on, flag)| on.then_some(flag))

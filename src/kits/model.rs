@@ -194,6 +194,8 @@ pub struct Cap {
     pub index: Option<usize>,
     /// Set for a member of a capability group: its members are selected together.
     pub group: Option<Group>,
+    /// Where a published kit took the entry from (SPEC-v3 §7.1.1): only reported.
+    pub source: Option<Origin>,
     /// A v3 config holding a `${{ kit.args.* }}` or `${{ kit.env.* }}` reference, kept for
     /// `resolve` to expand and read strictly (SPEC-v3 §6).
     pub config: Option<serde_json::Value>,
@@ -208,7 +210,16 @@ impl Cap {
             body,
             index: None,
             group: None,
+            source: None,
             config: None,
+        }
+    }
+
+    /// The spec's path for the entry in its descriptor; none for a v2 kit's.
+    pub fn path(&self) -> Option<String> {
+        match &self.group {
+            Some(g) => Some(g.member_path()),
+            None => self.index.map(|i| format!("capabilities[{i}]")),
         }
     }
 
@@ -227,6 +238,17 @@ pub struct Group {
     /// The member's index in the group's `capabilities`.
     pub member: usize,
     pub name: Option<String>,
+    /// How many members the group has.
+    pub size: usize,
+    /// Where a published kit took the group from.
+    pub source: Option<Origin>,
+}
+
+/// The kit and path an entry of a published kit came from, as its `source` states.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Origin {
+    pub kit: String,
+    pub path: String,
 }
 
 impl Group {

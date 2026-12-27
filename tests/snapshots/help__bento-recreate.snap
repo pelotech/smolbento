@@ -26,6 +26,9 @@ Options:
       --no-input
           Never prompt; commands that need an answer fail with the command to run instead
 
+      --reject-capability <TYPE>
+          Kit capability to recreate it without, in place of the ones it was created without (repeatable; `none` for none)
+
   -f, --force
           Don't ask for confirmation
 

@@ -55,14 +55,30 @@ pub struct KitRecord {
     /// recreates the kit with these.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub args: BTreeMap<String, String>,
-    /// The entries of the kit's `capabilities` the sandbox got at create, by position. Groups
-    /// aren't listed.
+    /// The entries of the kit's `capabilities` the sandbox got at create, by position: requests
+    /// and groups.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub selected: Vec<usize>,
     /// The optional ones it was created without.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skipped: Vec<usize>,
+    /// Which of those entries are groups: each one's size, and the members a skipped one was
+    /// skipped for (SPEC-v3 §7.1.1).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub groups: BTreeMap<usize, GroupRecord>,
+    /// The `source` a published kit gives an entry or a group's member, by its path.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sources: BTreeMap<String, crate::kits::model::Origin>,
 }
+/// A capability group in a `KitRecord`: how many members it has, and the ones a skipped group
+/// was skipped for, by position.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct GroupRecord {
+    pub size: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rejected: Vec<usize>,
+}
+
 /// The command that created the sandbox, for `recreate`.
 pub const CREATE: &str = "sbx.create";
 /// The git identity (`git-identity@1`) the sandbox was given, as `[name, email]`.
@@ -101,6 +117,21 @@ impl Created {
     pub fn add_flags(&mut self, flags: impl IntoIterator<Item = String>) {
         let at = (self.args.iter().position(|a| a == "--")).unwrap_or(self.args.len());
         self.args.splice(at..at, flags);
+    }
+
+    /// Removes every `flag VALUE` and `flag=VALUE` before the `--`.
+    pub fn remove_flag(&mut self, flag: &str) {
+        let end = (self.args.iter().position(|a| a == "--")).unwrap_or(self.args.len());
+        let tail = self.args.split_off(end);
+        let mut words = std::mem::take(&mut self.args).into_iter();
+        while let Some(w) = words.next() {
+            if w == flag {
+                words.next();
+            } else if !w.starts_with(&format!("{flag}=")) {
+                self.args.push(w);
+            }
+        }
+        self.args.extend(tail);
     }
 }
 

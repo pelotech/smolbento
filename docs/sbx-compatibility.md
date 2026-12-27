@@ -290,10 +290,14 @@ Capability groups (spec §7.1.1) are applied whole or not at all. smolbento reje
 of its members is a capability marked "no" or "later", or, for a sandbox that won't be hosted, a
 `network-policy@2` entry with method or path rules. A rejected optional group is skipped, and its
 warning names the member. A rejected required group refuses the kit, naming the member the same way.
-That static list is smolbento's only selection answer. A member that is accepted but can't be
+`--reject-capability TYPE` on `create`, `run` and `recreate` (smolbento only; `volume@1` or the full
+`com.docker.sandbox/volume@1`) adds a type to that list for one sandbox: an optional request for it,
+or a group with one, is skipped, and a required one refuses the kit. A member that is accepted but can't be
 applied later is skipped on its own, not with its group: an optional credential with no secret set,
-an `agent-context` version the sandbox doesn't use, or a skill with no skills directory. smolbento
-doesn't keep selection records, so the spec's `selection` observation isn't available.
+an `agent-context` version the sandbox doesn't use, or a skill with no skills directory. The
+sandbox's `sbx.kits` label keeps what was selected and skipped of each kit, by position: entries and
+groups, the members a group was skipped for, and each `source` a published kit states. It is
+written at create and read back, never worked out again; `recreate` selects afresh.
 `declarationBlocks` are accepted and not used.
 
 Each declared capability version is its own request (spec §7.1.2). A kit declaring both

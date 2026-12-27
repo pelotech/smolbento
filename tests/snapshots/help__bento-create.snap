@@ -53,6 +53,9 @@ Options:
       --kit-args-file <FILE>
           Read kit arguments (NAME=VALUE lines) from a file (repeatable)
 
+      --reject-capability <TYPE>
+          Don't give the sandbox a kit capability, e.g. volume@1: an optional request for it is skipped, a required one refuses the kit (repeatable)
+
       --mount <HOST:SANDBOX_PATH>
           Bind a host directory to a kit host-mount@1 path (can be repeated): HOST:SANDBOX_PATH. Can only be used when creating a new sandbox
 

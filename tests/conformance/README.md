@@ -22,11 +22,10 @@ The failures left are:
 
 - `lifecycle@1/hook-env-restricted`: install steps keep the proxy and CA variables, a difference
   recorded in [sbx compatibility](../../docs/sbx-compatibility.md#kits).
-- `SPEC-v3 §7.1.1/validate-expanded-declarations`, `atomic-selection` and `§7.1.2/exact-version`:
-  they use the suite's selection controls (`--reject-capability`, records of groups) that smolbento
-  doesn't have. A record isn't only what was skipped: the adapter returns retained selected and
-  skipped records with each member's original kit and path, and the effective permission surface,
-  and `selection-policy` changes the next `recreate`.
+- `SPEC-v3 §7.1.2/exact-version`: it expects an `agent-context@2` body with no `delivery` inline in
+  the profile, where `agent-context@2/delivery` (which passes) says such a body is progressive. It
+  also wants a sandbox whose kits ask for both `agent-context@1` and `@2` refused; smolbento uses
+  one version and skips the optional requests for the other.
 - The `sbx@1` workspace and identity environment checks (`environment-provided`, `-process`,
   `-internal`, `-hooks`, `-hooks-internal`, `identity-stable`, `identity-new-after-deletion`).
   They read the environment the workload's agent was launched with by `create` and `start`. Like
@@ -36,6 +35,10 @@ The failures left are:
 `bento recreate` adds kits and never replaces them, so for the suite's `recreate` with other kits the
 adapter rewrites the command the sandbox records (its `sbx.create` label) and puts it back if the
 recreate is refused.
+
+The suite's `--reject-capability` is bento's own option. `selection-policy` rewrites the
+`--reject-capability` options in that recorded command, so the sandbox as it runs is untouched and
+the next `recreate` selects with the new answer. `selection` translates the `sbx.kits` label.
 
 The adapter maps `--workspace-mode internal` to a sandbox without a workspace mount (its workspace
 is the image's `WORKDIR`) and refuses `none`, `host` and `cloned`, so those scenario checks skip.

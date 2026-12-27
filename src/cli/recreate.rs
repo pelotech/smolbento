@@ -15,7 +15,7 @@ use crate::smolvm::Runner;
 use crate::util::shell_word;
 
 /// The targets and options of a `create` or `run` command line, and whether it's a `run`.
-fn parse(args: &[String]) -> Option<(Vec<String>, SandboxOpts, bool)> {
+pub(super) fn parse(args: &[String]) -> Option<(Vec<String>, SandboxOpts, bool)> {
     let argv = std::iter::once("bento").chain(args.iter().map(String::as_str));
     match Cli::try_parse_from(argv).ok()?.command? {
         Cmd::Create(a) => Some((a.targets, a.opts, false)),
@@ -72,6 +72,12 @@ pub fn run<R: Runner>(ctx: &mut Ctx<R>, a: &RecreateArgs) -> Result<i32> {
     }
     for v in &a.kit_args.kit_arg {
         flags.extend(["--kit-arg".into(), v.clone()]);
+    }
+    if !a.reject_capability.is_empty() {
+        created.remove_flag("--reject-capability");
+    }
+    for t in a.reject_capability.iter().filter(|t| *t != "none") {
+        flags.extend(["--reject-capability".into(), t.clone()]);
     }
     for f in &a.kit_args.kit_args_file {
         flags.extend(["--kit-args-file".into(), here(&f.display().to_string())]);
@@ -240,6 +246,71 @@ mod tests {
         assert!(
             create.contains(&format!("--label sbx.create={want}")),
             "{create}"
+        );
+    }
+
+    /// `--reject-capability` given to `recreate` replaces the recorded ones; without it they're
+    /// repeated (tck: SPEC-v3 §7.1.1/lifetime).
+    #[test]
+    fn rejected_capabilities_are_repeated_or_replaced() {
+        let head = ["create", "--name", "claude-proj", "claude", "."];
+        let recorded = [
+            "--reject-capability",
+            "volume@1",
+            "--reject-capability=kvm@1",
+        ];
+        for (given, want) in [
+            (&[][..], &recorded[..]),
+            (&["--reject-capability", "none"][..], &[][..]),
+            (
+                &["--reject-capability", "fuse@1"][..],
+                &["--reject-capability", "fuse@1"][..],
+            ),
+        ] {
+            let mut t = kit_env();
+            let label = created_label(&t, &[&head[..], &recorded[..]].concat());
+            existing(&t, &[("sbx.create", &label)]);
+            t.sbt(&[&["recreate", "claude-proj", "-f"][..], given].concat())
+                .unwrap();
+            let want = created_label(&t, &[&head[..], want].concat());
+            let create = t.create_line();
+            assert!(
+                create.contains(&format!("--label sbx.create={want}")),
+                "{create}"
+            );
+        }
+    }
+
+    /// A bare type is Docker's, and anything that isn't a type is refused: a typo must not leave
+    /// the capability on. The volume would need smolvm's blank disk, which this home lacks.
+    /// tck: SPEC-v3 §7.1.1/atomic-selection
+    #[test]
+    fn a_bare_type_is_dockers_and_what_is_not_a_type_is_refused() {
+        let kit = r#"{"schemaVersion":"3","kind":"mixin","name":"vol","capabilities":[
+            {"type":"com.docker.sandbox/volume@1","optional":true,"config":{"path":"/data"}}]}"#;
+        let create = |reject: &str| {
+            let mut t = kit_env();
+            v3_kit(&t, "vol", kit, &[]);
+            let dir = t.ctx.cwd.join("vol").canonicalize().unwrap();
+            let args = ["create", "--name", "claude-proj", "claude", ".", "--kit"];
+            let label = created_label(&t, &[&args[..], &[dir.to_str().unwrap()]].concat());
+            existing(&t, &[("sbx.create", &label)]);
+            t.sbt(&[
+                "recreate",
+                "claude-proj",
+                "-f",
+                "--reject-capability",
+                reject,
+            ])
+            .map(|_| t.create_line())
+        };
+        let line = create("volume@1").unwrap();
+        assert!(!line.contains("--disk"), "{line}");
+        assert!(line.contains(r#""skipped":[0]"#), "{line}");
+        let err = create("volume").unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "--reject-capability \"volume\" isn't a capability type, such as volume@1"
         );
     }
 

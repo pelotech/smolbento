@@ -127,7 +127,7 @@ check_claimed() {
 	done
 }
 
-refusals='is not supported by smolbento|owns Docker.s storage, but|needs an SSH agent, but|needs your git identity|and a sandbox uses one version|both declare | at capabilities\[|another skill already uses the name|needs a skills directory|conflicts with another kit|kept volume .* has |tmpfs volume .* has another |whole number of bytes'
+refusals='is not supported by smolbento|owns Docker.s storage, but|rejected with --reject-capability|needs an SSH agent, but|needs your git identity|and a sandbox uses one version|both declare | at capabilities\[|another skill already uses the name|needs a skills directory|conflicts with another kit|kept volume .* has |tmpfs volume .* has another |whole number of bytes'
 # Runs `sbt` with its output on stderr; 2 for a refusal. smolbento exits 1 for every error, and its
 # refusals are told apart by message, which is why this lives in the adapter.
 or_refused() {
@@ -191,6 +191,7 @@ create)
 			shift 2
 			;;
 		--arg) extra+=(--kit-arg "$2"); shift 2 ;;
+		--reject-capability) extra+=(--reject-capability "$2"); shift 2 ;;
 		--env) extra+=(--env "$2"); shift 2 ;;
 		# The host's half of skills access; the contract's default is the most permissive.
 		--skills-host-mode) skills=$2; shift 2 ;;
@@ -335,18 +336,47 @@ host-mount-rm)
 	;;
 
 selection)
-	# The `sbx.kits` label records what was selected of each kit (groups aren't recorded). A local
-	# kit's reference is its directory, which the suite names its fixture after. The surface is the
-	# sandbox's host mounts, from inspect.
-	kits=$(sbt "$1" smolvm machine status --name "sbx-$1" --json | jq -r '.labels["sbx.kits"] // "[]"')
+	# The `sbx.kits` label records what was selected of each kit at create: entries and groups by
+	# position, a group's size and rejecting members, and each `source` a published kit states. A
+	# local kit's reference is its directory, which the suite names its fixture after. The surface
+	# is the sandbox's volumes (`sbx.volumes`) and its host mounts, from inspect.
+	labels=$(sbt "$1" smolvm machine status --name "sbx-$1" --json | jq -c '.labels')
 	sbt "$1" inspect "$1" --json |
-		jq --argjson kits "$kits" '
-			def records($key): [$kits[] | (.ref | split("/") | last) as $kit | (.[$key] // [])[]
-				| "capabilities[\(.)]" as $path | {kit: $kit, path: $path} as $source
-				| {path: $path, source: $source, members: [$path], memberSources: [$source]}
-				+ if $key == "skipped" then {rejected: [$path]} else {} end];
+		jq --argjson labels "$labels" '
+			def records($key): [$labels["sbx.kits"] // "[]" | fromjson[]
+				| . as $k | (.ref | split("/") | last) as $kit | (.[$key] // [])[]
+				| "capabilities[\(.)]" as $path | ($k.groups // {})[tostring] as $group
+				| def member: "\($path).group.capabilities[\(.)]";
+				  def source: ($k.sources // {})[.] // {kit: $kit, path: .};
+				  (if $group then [range($group.size) | member] else [$path] end) as $members
+				| {path: $path, source: ($path | source), members: $members,
+				   memberSources: ($members | map(source))}
+				+ if $key == "skipped" then
+					{rejected: (if $group then ($group.rejected // []) | map(member) else [$path] end)}
+				  else {} end];
 			{selection: {capabilities: [], selected: records("selected"), skipped: records("skipped")},
-			 surface: {hostMountPaths: (.mounts // {} | keys)}}'
+			 surface: {storagePaths: [$labels["sbx.volumes"] // "[]" | fromjson[].path],
+			           hostMountPaths: (.mounts // {} | keys)}}'
+	;;
+
+selection-policy)
+	# What the next `recreate` rejects, in place of what the sandbox was created with: in the
+	# command it records. Nothing of the sandbox as it runs changes.
+	id=$1
+	shift
+	label=$(sbt "$id" smolvm machine status --name "sbx-$id" --json | jq -r '.labels["sbx.create"]')
+	reject=()
+	while [ $# -gt 0 ]; do
+		case "$1" in
+		--reject-capability) reject+=("$2"); shift 2 ;;
+		*) die "unknown selection-policy option: $1" ;;
+		esac
+	done
+	new=$(jq -c '.args |= (.[0:7] + (.[7:] as $rest | [range(0; $rest | length; 2) | $rest[.:. + 2]
+			| select(.[0] != "--reject-capability")] | add // [])
+		+ ($ARGS.positional | map(["--reject-capability", .]) | add // []))' \
+		--args ${reject[@]+"${reject[@]}"} <<<"$label")
+	sbt "$id" smolvm machine update --name "sbx-$id" --label "sbx.create=$new" >&2
 	;;
 
 recreate)

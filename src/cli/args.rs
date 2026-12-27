@@ -351,6 +351,9 @@ pub struct SandboxOpts {
     pub kit: Vec<String>,
     #[command(flatten)]
     pub kit_args: KitArgOpts,
+    /// Don't give the sandbox a kit capability, e.g. volume@1: an optional request for it is skipped, a required one refuses the kit (repeatable)
+    #[arg(long = "reject-capability", value_name = "TYPE")]
+    pub reject_capability: Vec<String>,
     /// Kit args an sbxenv.yaml pins: (kit source as given to `--kit`, `NAME=VALUE`s). Beneath
     /// `--kit-arg` and `--kit-args-file`.
     #[arg(skip)]
@@ -630,6 +633,9 @@ pub struct RecreateArgs {
     pub kit: Vec<String>,
     #[command(flatten)]
     pub kit_args: KitArgOpts,
+    /// Kit capability to recreate it without, in place of the ones it was created without (repeatable; `none` for none)
+    #[arg(long = "reject-capability", value_name = "TYPE")]
+    pub reject_capability: Vec<String>,
     /// Don't ask for confirmation
     #[arg(short = 'f', long)]
     pub force: bool,
