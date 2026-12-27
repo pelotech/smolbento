@@ -1637,13 +1637,22 @@ fn a_clipboard_config_is_checked_though_unsupported() {
     }
 }
 
-/// gpu@1's driver and devices grammar, checked though smolbento doesn't provide it.
+/// gpu@1's driver and devices grammar, and the one GPU smolvm gives: Venus, `all` or `1`.
+/// tck: gpu@1/unsatisfiable-refused
 #[test]
-fn a_gpu_config_is_checked_though_unsupported() {
+fn a_gpu_config_is_checked_and_only_one_venus_gpu_is_provided() {
+    let venus = |d: Option<&str>| {
+        let cfg = serde_json::json!({"driver": "mesa3d.org/venus", "devices": d});
+        body("com.docker.sandbox/gpu@1", Some(cfg)).unwrap()
+    };
+    for (given, devices) in [(None, "all"), (Some(""), "all"), (Some("1"), "1")] {
+        assert!(matches!(venus(given), CapBody::Gpu { devices: d } if d == devices));
+    }
+    assert!(matches!(venus(Some("2")), CapBody::Unsupported));
     let gpu = |v: serde_json::Value| body("com.docker.sandbox/gpu@1", Some(v));
     for ok in [
         serde_json::json!({"driver": "nvidia.com/gpu"}),
-        serde_json::json!({"driver": "mesa3d.org/venus", "devices": "all"}),
+        serde_json::json!({"driver": "example.com/no-such-gpu", "devices": "all"}),
         serde_json::json!({"driver": "nvidia.com/gpu", "devices": "12"}),
         serde_json::json!({"driver": "nvidia.com/gpu", "devices": ""}),
     ] {

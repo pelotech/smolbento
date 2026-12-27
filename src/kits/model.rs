@@ -301,6 +301,10 @@ pub enum CapBody {
     Privileged,
     /// `fuse@1`: what every sandbox has, unless its environment file sets `fuse: false`.
     Fuse,
+    /// gpu@1 for the one GPU smolvm gives (`mesa3d.org/venus`); `devices` is `all` or `1`.
+    Gpu {
+        devices: String,
+    },
     /// `dockerd@1`: an engine in the sandbox, as `privileged@1` plus a store at `/var/lib/docker`.
     Dockerd {
         auto_start: bool,

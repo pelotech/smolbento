@@ -8,7 +8,8 @@ conformance suite at `SPEC_COMMIT` (`src/kits/mod.rs`) against smolbento, throug
 
 The adapter claims `ssh-agent@1`, `volume@1`, `dockerd@1`, `host-mount@1`, `lifecycle@1`,
 `network-policy@1`/`@2`, `agent-context@1`/`@2`, `agent-skill@1`, `agent-skills@1`,
-`git-identity@1`, `long-running@1`, `open-url@1`, `privileged@1`, `resources@1` and `sbx@1`, under
+`git-identity@1`, `gpu@1`, `long-running@1`, `open-url@1`, `privileged@1`, `resources@1` and
+`sbx@1`, under
 the `balanced` mode (sbx's default: under `allow-all` a kit's bounded allow bounds nothing, as the
 mode already grants the host).
 

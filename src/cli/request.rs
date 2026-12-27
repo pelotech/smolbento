@@ -104,6 +104,16 @@ fn base_request<R: Runner>(
     })
 }
 
+/// Whether smolvm's `--gpu` works here: on Linux it needs a render node. Unit tests have one, so
+/// they read the same on every host.
+fn host_has_gpu() -> bool {
+    let render_node = |d: std::fs::ReadDir| {
+        (d.flatten()).any(|e| e.file_name().to_string_lossy().starts_with("renderD"))
+    };
+    cfg!(any(test, not(target_os = "linux")))
+        || std::fs::read_dir("/dev/dri").is_ok_and(render_node)
+}
+
 /// The full capability types `--reject-capability` names: a bare `volume@1` is Docker's.
 pub(crate) fn rejected_types(given: &[String]) -> Result<Vec<String>> {
     (given.iter())
@@ -399,6 +409,11 @@ pub(crate) fn kit_plan<R: Runner>(
     if req.rec.no_fuse {
         for k in std::iter::once(&mut workload).chain(&mut mixins) {
             skipped.extend(crate::kits::resolve::without_fuse(k)?);
+        }
+    }
+    if !host_has_gpu() {
+        for k in std::iter::once(&mut workload).chain(&mut mixins) {
+            skipped.extend(crate::kits::resolve::without_gpu(k)?);
         }
     }
     if !docker_enabled {

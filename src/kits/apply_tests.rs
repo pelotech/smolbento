@@ -663,6 +663,8 @@ fn image_command_kits_and_long_running() {
         CapBody::LongRunning,
     );
     m = with(m, "open-url@1", true, CapBody::OpenUrl);
+    let devices = "all".to_string();
+    m = with(m, "gpu@1", false, CapBody::Gpu { devices });
     m.provides = vec!["a".into(), "b".into()];
     let p = plan(vec![m]);
     let mut req = request();
@@ -685,6 +687,7 @@ fn image_command_kits_and_long_running() {
         ]
     );
     assert!(req.rec.long_running);
+    assert!(req.gpu, "gpu@1 is create's --gpu");
     // The fixture workload is a published kit that names an image: a v2 one.
     assert_eq!(steps.kit_names, ["wl", "m"]);
     let labels = create::spec(&req).labels;
