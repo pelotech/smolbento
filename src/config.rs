@@ -82,6 +82,12 @@ impl Paths {
         self.data.join("volumes")
     }
 
+    /// The disks of each sandbox's Docker engine store (`kits::volume::plan_engine`), deleted with
+    /// the sandbox.
+    pub fn docker_stores(&self) -> PathBuf {
+        self.data.join("docker-stores")
+    }
+
     /// What the user approved for each environment file (`env::approval`), one file per sandbox
     /// name.
     pub fn env_records(&self) -> PathBuf {
@@ -136,6 +142,12 @@ pub const SETTINGS: &[SettingDef] = &[
         env: "SMOLBENTO_DOCKER",
         default: "true",
         help: "Use Docker-enabled agent images and run a private dockerd in each sandbox",
+    },
+    SettingDef {
+        key: "docker.keepOnRecreate",
+        env: "SMOLBENTO_DOCKER_KEEP_ON_RECREATE",
+        default: "true",
+        help: "Keep Docker's data on disks of the sandbox's own, which `recreate` keeps. A sandbox with them can't be forked. Applies to sandboxes created afterwards",
     },
     SettingDef {
         key: "smolvm.path",

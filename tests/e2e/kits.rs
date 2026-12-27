@@ -47,6 +47,21 @@ pub(crate) fn real_shell_kit_runs_dockerd_across_restarts() {
     e.ok(&["start", &e.name]);
     assert!(wait(), "docker info after a restart");
     assert_one_dockerd(&e, "exactly one dockerd after a restart");
+
+    // Its store is on disks of its own, which `recreate` keeps and `rm` deletes.
+    // tck: dockerd@1/storage-private-and-persistent, dockerd@1/storage-removed-with-sandbox
+    let marks = "/var/lib/docker/mark /var/lib/containerd/mark";
+    guest_root(&e.name, &format!("touch {marks} /root/mark"));
+    e.ok(&["recreate", &e.name, "-f"]);
+    guest_root(&e.name, &format!("ls {marks} && ! ls /root/mark"));
+    assert!(wait(), "docker info after a recreate");
+    // The disks don't keep it from being saved as a template; their data stays out of it.
+    e.ok(&["stop", &e.name]);
+    e.ok(&["template", "save", &e.name, "e2e-dock:v1"]);
+    e.ok(&["template", "rm", "-f", "e2e-dock:v1"]);
+    e.ok(&["rm", "-f", &e.name]);
+    e.create_real_kit("shell");
+    guest_root(&e.name, &format!("! ls {marks}"));
 }
 
 /// A kit declaring `dockerd@1` finds the engine running when its startup hooks run: its blocking

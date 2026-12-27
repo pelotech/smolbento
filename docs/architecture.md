@@ -46,7 +46,7 @@ the host.
 **Start** runs `smolvm machine start`, then setup steps as root in the VM. Docker-enabled sandboxes get
 the shipped `docker` kit (`--kit docker` on any image), a single `dockerd@1`
 request. smolbento starts `dockerd` on every start, before the startup steps (`src/sandbox/engine.rs`).
-Its data lives in `/var/lib/docker` and `/var/lib/containerd`, on the VM's own disk, since Docker's storage can't sit on an overlay.
+Its data lives in `/var/lib/docker` and `/var/lib/containerd`, each on a disk file of the sandbox's own that `recreate` keeps (or, with `docker.keepOnRecreate` off, on the VM's storage disk), since Docker's storage can't sit on an overlay.
 
 **Run** creates and starts as needed, then execs the agent as `agent` in the workspace. A v3 workload
 kit's agent runs as its image user through `/bin/bash`. While attached, the session writes

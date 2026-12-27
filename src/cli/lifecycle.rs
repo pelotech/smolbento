@@ -48,6 +48,9 @@ pub(crate) fn create_reported<R: Runner>(
     resolve_clone(req, opts)?;
     if replacing.is_none() {
         provision::check_free(ctx, &req.name)?;
+        // One left by a sandbox that was deleted behind bento's back.
+        // tck: dockerd@1/removed-store-not-reused
+        crate::kits::volume::remove_all(&ctx.paths.docker_stores(), &req.name)?;
     }
     // A running sandbox holds its own ports.
     if !replacing.is_some_and(Sandbox::is_running) {
@@ -86,7 +89,7 @@ pub(crate) fn create_reported<R: Runner>(
                 );
             }
         }
-        delete_machine(ctx, sb)?;
+        delete_machine(ctx, sb, true)?;
     }
     let mut steps = CreateSteps::new(p);
     let created = provision::create_with(
@@ -340,15 +343,24 @@ pub(crate) fn delete_keeping_remote<R: Runner>(
     sb: &Sandbox,
     forget_secrets: bool,
 ) -> Result<()> {
-    delete_machine(ctx, sb)?;
+    delete_machine(ctx, sb, false)?;
+    // tck: dockerd@1/storage-removed-with-sandbox
+    if let Err(e) = crate::kits::volume::remove_all(&ctx.paths.docker_stores(), sb.name()) {
+        // The next sandbox of this name deletes them.
+        crate::warning!("deleting the Docker data of {}: {e:#}", sb.name());
+    }
     super::secret::forget_sandbox(ctx, sb.name(), forget_secrets)
 }
 
 /// Deletes the machine and what serves it; the sandbox's policy rules and secrets stay.
-fn delete_machine<R: Runner>(ctx: &Ctx<R>, sb: &Sandbox) -> Result<()> {
+/// `keeps_docker`: its Docker store is kept too (`recreate`).
+fn delete_machine<R: Runner>(ctx: &Ctx<R>, sb: &Sandbox, keeps_docker: bool) -> Result<()> {
     // Its volumes outlive it, and only a stop promises to write them out.
+    let outlive = |v: &sandbox::labels::VolumeMount| {
+        v.disk.is_some() && (keeps_docker || !v.is_engine_store())
+    };
     if sb.is_running()
-        && sb.meta.volume_disks().next().is_some()
+        && sb.meta.volumes.iter().any(outlive)
         && let Err(e) = ctx.vm.stop(&sb.machine)
     {
         crate::warning!(

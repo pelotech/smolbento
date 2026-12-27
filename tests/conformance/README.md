@@ -6,7 +6,7 @@ conformance suite at `SPEC_COMMIT` (`src/kits/mod.rs`) against smolbento, throug
 
 ## What is claimed
 
-The adapter claims `ssh-agent@1`, `volume@1`, `host-mount@1`, `lifecycle@1`,
+The adapter claims `ssh-agent@1`, `volume@1`, `dockerd@1`, `host-mount@1`, `lifecycle@1`,
 `network-policy@1`/`@2`, `agent-context@1`/`@2`, `agent-skill@1`, `agent-skills@1`,
 `git-identity@1`, `long-running@1`, `open-url@1`, `privileged@1`, `resources@1` and `sbx@1`, under
 the `balanced` mode (sbx's default: under `allow-all` a kit's bounded allow bounds nothing, as the
@@ -50,7 +50,6 @@ containers. No adapter verb is involved, so the adapter can't report it.
 
 Each of these has checks that fail:
 
-- `dockerd@1`: the spec's `recreate` keeps the engine store, and `bento recreate` doesn't.
 - `fuse@1`: a kit asking for it works, but every sandbox has `/dev/fuse` and full capabilities in its
   VM, asked for or not, so `no-elevation` fails, and so do the checks that take the grant away.
 - `credential@1`: `inject-only-no-env` finds the CA variables that install steps keep, the

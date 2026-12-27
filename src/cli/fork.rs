@@ -55,8 +55,16 @@ fn check_forkable(sb: &Sandbox) -> Result<()> {
     if sb.meta.writable_host_folder() {
         bail!("fork needs a sandbox with no writable host folder; create it with --clone");
     }
-    if sb.meta.volume_disks().next().is_some() {
+    let mut disks = sb.meta.volumes.iter().filter(|v| v.disk.is_some());
+    if disks.clone().any(|v| !v.is_engine_store()) {
         bail!("forking a sandbox with a kit's volumes isn't supported: they belong to its name");
+    }
+    if disks.next().is_some() {
+        bail!(
+            "{} keeps Docker's data on disks of its own, which can't be forked\n  try: bento \
+             settings set docker.keepOnRecreate false, then create the sandbox again",
+            sb.name()
+        );
     }
     Ok(())
 }
@@ -532,7 +540,15 @@ mod tests {
 
     #[test]
     fn refusals_make_no_branch() {
-        let cases: [Refusal; 5] = [
+        let cases: [Refusal; 6] = [
+            (
+                &[(
+                    "sbx.volumes",
+                    r#"[{"path":"/var/lib/docker","disk":"/d/v"}]"#,
+                )],
+                &["fork", "a"],
+                "settings set docker.keepOnRecreate false",
+            ),
             (
                 &[("sbx.workspaces", "[\"/w/p\"]")],
                 &["fork", "a"],

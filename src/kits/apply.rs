@@ -137,7 +137,9 @@ pub fn apply(
             req.ports.push(p);
         }
     }
-    if m.dockerd != crate::sandbox::labels::Engine::Off {
+    // Unless the store has disks of its own (`volume::plan_engine`).
+    let on_disks = req.kit_volumes.iter().any(|v| v.is_engine_store());
+    if m.dockerd != crate::sandbox::labels::Engine::Off && !on_disks {
         req.volumes
             .extend(super::resolve::ENGINE_STORE.map(String::from));
     }

@@ -81,6 +81,14 @@ pub struct VolumeMount {
     pub mode: Option<String>,
 }
 
+impl VolumeMount {
+    /// A disk of the Docker engine's store (`kits::volume::plan_engine`), not a kit's volume:
+    /// it's deleted with the sandbox.
+    pub fn is_engine_store(&self) -> bool {
+        crate::kits::resolve::ENGINE_STORE.contains(&self.path.as_str())
+    }
+}
+
 /// A `create` or `run` command line, after the program's name, and the folder it ran in.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Created {

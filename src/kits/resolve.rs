@@ -151,7 +151,8 @@ pub struct Merged {
     dockerd_kit: Option<String>,
 }
 
-/// Docker's and containerd's data, on the sandbox's own disk.
+/// Docker's and containerd's data: on disks of the sandbox's own (`volume::plan_engine`), or on
+/// the machine's storage disk.
 pub const ENGINE_STORE: [&str; 2] = ["/var/lib/docker", "/var/lib/containerd"];
 /// Paths reach here canonical: volume@1's cleaned at parse, host-mount@1's required canonical.
 fn in_engine_store(path: &str) -> bool {

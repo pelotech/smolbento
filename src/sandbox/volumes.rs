@@ -45,7 +45,11 @@ pub fn mount_script(volumes: &[VolumeMount], new: &[NewVolume]) -> String {
         ));
         if new.is_some() {
             // tck: volume@1/initially-empty, volume@1/agent-writable-root
-            s.push_str(&format!("rmdir {dir}/lost+found\nchown 1000:1000 {dir}\n"));
+            s.push_str(&format!("rmdir {dir}/lost+found\n"));
+            // The engine's store stays root's.
+            if !v.is_engine_store() {
+                s.push_str(&format!("chown 1000:1000 {dir}\n"));
+            }
             if let Some(m) = &v.mode {
                 s.push_str(&format!("chmod {m} {dir}\n"));
             }
@@ -91,6 +95,13 @@ mod tests {
              rmdir '/data/my cache'/lost+found\nchown 1000:1000 '/data/my cache'\n\
              chmod 0700 '/data/my cache'\n\
              mkdir -p '/data/tmp'\nmount -t tmpfs -o uid=1000,gid=1000,size=1024,mode=1777 tmpfs '/data/tmp'\n"
+        );
+        // The engine's store stays root's.
+        let (engine, new) = crate::kits::volume::plan_engine(root.path(), "dev", 1 << 30).unwrap();
+        let s = mount_script(&engine, &new);
+        assert!(
+            s.contains("/dev/vdd '/var/lib/docker'") && !s.contains("chown"),
+            "{s}"
         );
         // tck: volume@1/reattach-preserves-state
         let again = script(&[]);

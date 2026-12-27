@@ -1310,6 +1310,49 @@ fn rm_stops_a_running_sandbox_with_volumes_first() {
     }
 }
 
+/// Docker's data gets disks of the sandbox's own, which go with it.
+/// tck: dockerd@1/storage-removed-with-sandbox
+#[test]
+fn docker_data_is_on_disks_that_rm_deletes() {
+    let engine = tempfile::tempdir().unwrap();
+    std::fs::write(engine.path().join("storage-template.ext4"), "ext4").unwrap();
+    let smolvm = engine.path().join("smolvm").display().to_string();
+    let mut t = test_env(&[
+        ("SMOLBENTO_SMOLVM", &smolvm),
+        ("SMOLBENTO_DOCKER_KEEP_ON_RECREATE", "true"),
+        ("SMOLBENTO_SANDBOX_DISK_DOCKER_VOLUME", "30g"),
+    ]);
+    creatable_as(&t, "claude-proj");
+    t.sbt(&["create", "claude", "."]).unwrap();
+    let create = t.calls_of("machine create").remove(0);
+    // Disk paths are hashes: no spaces.
+    let words: Vec<&str> = create.split(' ').collect();
+    let disks: Vec<&str> = (words.windows(2))
+        .filter(|w| w[0] == "--disk")
+        .map(|w| w[1])
+        .collect();
+    assert_eq!(disks.len(), 2, "{create}");
+    assert!(!create.contains("-v /var/lib/"), "{create}");
+    for d in &disks {
+        assert_eq!(std::fs::metadata(d).unwrap().len(), 30 << 30, "sparse");
+    }
+    // A sandbox deleted behind bento's back: the next one of its name starts empty.
+    // tck: dockerd@1/removed-store-not-reused
+    std::fs::write(disks[0], "old images").unwrap();
+    t.sbt(&["create", "claude", "."]).unwrap();
+    assert_eq!(std::fs::metadata(disks[0]).unwrap().len(), 30 << 30);
+    let volumes = format!(
+        r#"[{{"path":"/var/lib/containerd","disk":"{}"}},{{"path":"/var/lib/docker","disk":"{}"}}]"#,
+        disks[0], disks[1]
+    );
+    // Nothing of it outlives the sandbox, so no stop to write it out.
+    t.sandboxes(&[("claude-proj", "running", &[("sbx.volumes", &volumes)])]);
+    t.sbt(&["rm", "-f", "claude-proj"]).unwrap();
+    assert!(!t.made("machine stop"));
+    assert!(disks.iter().all(|d| !std::path::Path::new(d).exists()));
+    assert_eq!(t.ctx.paths.docker_stores().read_dir().unwrap().count(), 0);
+}
+
 #[test]
 fn rm_asks_on_a_terminal_and_removes_only_on_yes() {
     let mut t = test_env(&[]);
