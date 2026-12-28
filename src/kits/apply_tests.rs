@@ -856,6 +856,34 @@ fn hooks_and_files_become_steps() {
     );
 }
 
+/// An optional credential with no secret isn't bound, so its record says skipped (SPEC-v3 §7.1.1).
+#[test]
+fn an_optional_credential_without_a_secret_is_recorded_as_skipped() {
+    let doc = serde_json::json!({
+        "schemaVersion": "3", "kind": "mixin", "displayName": "M", "version": "1.0.0",
+        "capabilities": [{
+            "type": "com.docker.sandbox/credential@1", "optional": true,
+            "config": {"service": "github", "phase": "runtime",
+                "apiKey": {"name": "GH_TOKEN", "inject": [{"domain": "github.com"}]}},
+        }],
+    });
+    let record = |have: &[&str]| {
+        let m = crate::kits::v3::parse(&doc.to_string(), Source::Local("/k/m".into())).unwrap();
+        let mut req = request();
+        run_with(
+            &plan(vec![m]),
+            &mut req,
+            &mut Policy::default(),
+            &secrets(have),
+        )
+        .unwrap();
+        let r = req.rec.kits.pop().unwrap();
+        (r.selected, r.skipped)
+    };
+    assert_eq!(record(&[]), (vec![], vec![0]));
+    assert_eq!(record(&["github"]), (vec![0], vec![]));
+}
+
 /// Each kit's record says which of its entries the sandbox got (SPEC-v3 §7.1.1), by their place in
 /// the descriptor: a skipped one, or a group, doesn't shift the rest.
 #[test]
