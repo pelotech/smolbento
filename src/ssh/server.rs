@@ -53,13 +53,11 @@ where
     // A fresh key per connection: the transport is a pipe to our own child process, so there is
     // no host to impersonate and nothing to remember.
     let key = russh::keys::PrivateKey::random(&mut rand::rng(), russh::keys::Algorithm::Ed25519)?;
-    let config = Config {
-        methods: [MethodKind::None][..].into(),
-        keys: vec![key],
-        // A tunnel can sit idle; the connection ends when `ssh` closes the pipe.
-        inactivity_timeout: None,
-        ..Config::default()
-    };
+    let mut config = Config::default();
+    config.methods = [MethodKind::None][..].into();
+    config.keys = vec![key];
+    // A tunnel can sit idle; the connection ends when `ssh` closes the pipe.
+    config.inactivity_timeout = None;
     let conn = Conn {
         target: Arc::new(target),
         chans: HashMap::new(),
