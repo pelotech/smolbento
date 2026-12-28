@@ -147,6 +147,8 @@ pub fn apply(
     // The user's own secrets' credentials, already in `req`: kit bindings merge with them.
     let user_creds = user_credentials(req, secrets);
     let mut notes = Vec::new();
+    // Optional ones skipped below: recorded as skipped, not selected.
+    let mut unbound = Vec::new();
     for kc in &m.credentials {
         // `resolve` added its hosts to the kit's network rules.
         if let Some(note) = oauth_note(kc, &req.rec.secrets)
@@ -154,8 +156,10 @@ pub fn apply(
         {
             notes.push(note);
         }
-        if kc.req.env.is_some() || !kc.req.inject.is_empty() {
-            bind_credential(kc, req, secrets, &user_creds, &mut notes)?;
+        if (kc.req.env.is_some() || !kc.req.inject.is_empty())
+            && !bind_credential(kc, req, secrets, &user_creds, &mut notes)?
+        {
+            unbound.push(&kc.req);
         }
     }
     drop_service_variables(req, &m.credentials);
@@ -219,10 +223,10 @@ pub fn apply(
     };
     let skills_dir =
         (kits.iter().flat_map(|k| &k.caps)).any(|c| matches!(c.body, CapBody::AgentSkills { .. }));
-    // shortcut: an optional credential skipped for having no value still counts as selected; record
-    // it once something reads that.
     let got = |c: &Cap| match &c.body {
         CapBody::Unsupported => false,
+        // By value: a required one like it would have failed above.
+        CapBody::Credential(c) => !unbound.contains(&c),
         CapBody::GitIdentity => git_step.is_some(),
         CapBody::AgentSkill { .. } => skills_dir,
         CapBody::AgentContext(_) => {
@@ -610,12 +614,12 @@ fn host_within(host: &str, hosts: &[String]) -> bool {
     })
 }
 
-/// Skips an optional credential with a warning saying `why`; a required one fails with `why` and
-/// `refusing`.
-fn optional_or_bail(kc: &KitCred, why: String, refusing: &str) -> Result<()> {
+/// Skips an optional credential with a warning saying `why` (`false`: not bound); a required one
+/// fails with `why` and `refusing`.
+fn optional_or_bail(kc: &KitCred, why: String, refusing: &str) -> Result<bool> {
     if kc.optional {
         crate::kit_warning!("{why}; skipping its optional credential");
-        return Ok(());
+        return Ok(false);
     }
     bail!("{why}{refusing}");
 }
@@ -624,13 +628,14 @@ fn optional_or_bail(kc: &KitCred, why: String, refusing: &str) -> Result<()> {
 /// `start` resolves from the service's secret. `user_creds`: (env var, service) of the
 /// credentials `req` already had from the user's secrets. A built-in service's secret only goes
 /// to that service's own hosts (R24); a custom service's goes where the kit says, with a note.
+/// `false`: an optional one was skipped.
 fn bind_credential(
     kc: &KitCred,
     req: &mut CreateRequest,
     secrets: &SecretsFile,
     user_creds: &[(String, String)],
     notes: &mut Vec<String>,
-) -> Result<()> {
+) -> Result<bool> {
     let c: &CredReq = &kc.req;
     // An MCP server's secret goes to that server's host only (`--static-mcp`), never to a host a
     // kit names.
@@ -779,7 +784,7 @@ fn bind_credential(
     sorted_push(&mut req.rec.secrets, std::slice::from_ref(&c.service));
     sorted_push(&mut req.rec.credential_env, std::slice::from_ref(&env));
     sorted_push(&mut req.rec.credential_hosts, &hosts);
-    Ok(())
+    Ok(true)
 }
 
 /// What a kit credential whose secret isn't set needs, with the command that sets it. A custom
