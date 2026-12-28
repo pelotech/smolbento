@@ -26,7 +26,7 @@ pub(crate) fn starts_with_syntax(bytes: &[u8]) -> bool {
 }
 
 /// Kits shipped inside smolbento, by the bare name that loads them.
-const BUILTINS: [(&str, &str); 5] = [
+const BUILTINS: [(&str, &str); 6] = [
     (
         "antigravity-login",
         include_str!("../../kits/antigravity-login/antigravity-login.yaml"),
@@ -39,6 +39,7 @@ const BUILTINS: [(&str, &str); 5] = [
         "clipboard",
         include_str!("../../kits/clipboard/clipboard.yaml"),
     ),
+    ("display", include_str!("../../kits/display/display.yaml")),
     ("docker", include_str!("../../kits/docker/docker.yaml")),
     (
         "git-signing",

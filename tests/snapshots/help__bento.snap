@@ -18,6 +18,7 @@ Commands:
   recreate    Delete a sandbox and create it again the way it was created
   prune       Remove stopped sandboxes
   df          Disk usage of templates, sandboxes and the kit cache
+  display     Show a sandbox's display in your browser (a sandbox created with `--kit display`)
   reset       Reset smolbento to a fresh install: removes every sandbox, settings, policy, templates, kits, skills and secrets
   cp          Copy files between the host and a sandbox
   fork        Copy a running sandbox (memory, processes, disk) for parallel attempts

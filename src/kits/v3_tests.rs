@@ -1682,6 +1682,7 @@ fn a_gpu_config_is_checked_and_only_one_venus_gpu_is_provided() {
 }
 
 /// SPEC-v3 §11: these take no config.
+/// tck: display@1/no-config
 #[test]
 fn fuse_guest_pid_and_display_take_no_config() {
     for ty in ["fuse@1", "guest-pid@1", "display@1"] {

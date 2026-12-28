@@ -137,6 +137,11 @@ fn open_url(cmd: Option<&str>, url: &str) -> Result<()> {
     launch(program, &[url], OPEN_GRACE)
 }
 
+/// Opens `url` in the user's browser, for a command they ran themselves.
+pub fn open(env: &BTreeMap<String, String>, url: &str) -> Result<()> {
+    open_url(env.get(OPEN_CMD).map(String::as_str), url)
+}
+
 /// The most URLs a sandbox opens in a minute.
 const MAX_OPENS: usize = 10;
 

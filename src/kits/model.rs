@@ -298,6 +298,8 @@ pub enum CapBody {
     GitIdentity,
     LongRunning,
     OpenUrl,
+    /// `display@1`: a graphical session in the sandbox, shown on the host.
+    Display,
     Privileged,
     /// `fuse@1`: what every sandbox has, unless its environment file sets `fuse: false`.
     Fuse,

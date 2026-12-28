@@ -1381,3 +1381,47 @@ pub(crate) fn a_gitlab_registry_pull_gets_a_token() {
     let err = err_text(&e.sbt(&["kit", "pull", image]));
     assert!(err.contains("is not a v2 kit artifact"), "{err}");
 }
+
+/// The shipped `display` kit gives a sandbox a graphical session (`display@1`): its install step
+/// brings the compositor, every start runs it on the screen smolvm adds, applications find it
+/// through the environment, and the host serves the screen for `bento display`.
+#[test]
+#[ignore = "boots real VMs and needs the Alpine package mirror; run with `just e2e`"]
+pub(crate) fn the_display_kit_gives_a_sandbox_a_session_the_host_serves() {
+    let e = E2e::new("disp");
+    let archive = Image::alpine_agent_archive();
+    e.create(
+        &e.name,
+        &["-t", archive.to_str().unwrap(), "--kit", "display", "shell"],
+    );
+    guest_root(&e.name, "apk add -q foot");
+    let shown = || {
+        // As the session user, with only what every command gets: a client connects and runs.
+        let ran = e.sh_ok(
+            &e.name,
+            "echo $XDG_SESSION_TYPE; rm -f /tmp/ran; foot sh -c 'echo ok > /tmp/ran'; cat /tmp/ran",
+        );
+        assert_eq!(
+            ran,
+            "wayland\nok\n",
+            "{}",
+            root_out(&e.name, "cat /tmp/labwc.log")
+        );
+        let url = e.ok(&["display", &e.name, "--no-open"]);
+        let port: u16 = url
+            .trim()
+            .trim_start_matches("http://127.0.0.1:")
+            .trim_end_matches('/')
+            .parse()
+            .unwrap_or_else(|_| panic!("{url}"));
+        let page = host_get(port, "/").unwrap_or_default();
+        assert!(page.starts_with("HTTP/1.1 200"), "{url}: {page:.200}");
+    };
+    shown();
+    // Again after a restart: `/run` and the device nodes are gone, and the port may be another.
+    e.ok(&["stop", &e.name]);
+    let e2 = e.sbt(&["display", &e.name, "--no-open"]);
+    assert!(!e2.status.success(), "a stopped sandbox serves no display");
+    e.ok(&["start", &e.name]);
+    shown();
+}

@@ -150,6 +150,10 @@ fn add_remote_and_branch<R: Runner>(
     if !parent.meta.rec.auto_ports.is_empty() {
         labels.push((labels::AUTO_PORTS.to_string(), String::new()));
     }
+    // Nor the parent's display: its own screen is served on its own port.
+    if let Some(port) = start.display_port {
+        labels.push((labels::DISPLAY_PORT.to_string(), port.to_string()));
+    }
     // Nor an SSH agent: an empty label reads as none (smolvm can't remove an inherited one).
     // Like the bridge, the copy's mount still points at the parent's socket.
     if parent.meta.ssh_agent.is_some() {
@@ -444,6 +448,29 @@ mod tests {
                  --label sbx.fork-of=a --label sbx.created=1000000 --label sbx.bridge=false --label sbx.service=false \
                  --label sbx.id=ID -e SANDBOX_NAME=try.2 -e SANDBOX_VM_ID=try.2 -e SANDBOX_ID=ID"
             ]
+        );
+    }
+
+    /// The copy inherits the parent's labels, its display port among them: it gets its own,
+    /// the one its screen is served on.
+    #[test]
+    fn a_fork_of_a_sandbox_with_a_display_gets_its_own_port() {
+        let mut t = test_env(&[]);
+        parent(
+            &t,
+            "running",
+            &[("sbx.display", "true"), ("sbx.display-port", "5901")],
+        );
+        t.sbt(&["fork", "a"]).unwrap();
+        let fake = t.runner();
+        let env = fake.envs().last().unwrap().clone();
+        let vnc = env.iter().find(|(k, _)| k == "SMOLVM_VNC").unwrap();
+        let port = vnc.1.trim_start_matches("127.0.0.1:");
+        assert_ne!(port, "5901");
+        let line = &t.calls_of("machine branch")[0];
+        assert!(
+            line.contains(&format!("--label sbx.display-port={port} ")),
+            "{line}"
         );
     }
 

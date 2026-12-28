@@ -70,6 +70,9 @@ pub fn defaults(
     if req.rec.open_url {
         env.push(("BROWSER".into(), crate::bridge::GUEST_OPENER.into()));
     }
+    if req.rec.display {
+        env.extend(super::display::ENV.map(|(k, v)| (k.into(), v.into())));
+    }
     for svc in services {
         let mode = if logins.contains(svc) {
             "oauth"

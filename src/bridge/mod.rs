@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 
 pub use clipboard::Grant;
-pub use host::{Allowed, attach, handlers, has_display, opens_file};
+pub use host::{Allowed, attach, handlers, has_display, open, opens_file};
 pub use http::{Handlers, serve, serve_connection};
 pub use listener::Server;
 pub use shims::{install_cmd, remove_cmd};

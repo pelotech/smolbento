@@ -40,6 +40,7 @@ smolbento-only:
 - `fork`. sbx has none; its `template save` saves only the disk.
 - `recreate`. sbx has none: its docs say to `rm` the sandbox and run it again.
 - `daemon`. Accepted and does nothing.
+- `display NAME`. Opens the display of a sandbox created with `--kit display` in your browser.
 - `kit mounts ls|rm`. Lists and removes the directories kept for kits' host mounts. sbx keeps
   them too, with no command to see or remove them.
 - `smolvm ARGS…`. Runs the smolvm smolbento uses (the pinned release it downloads) on its own
@@ -332,7 +333,8 @@ for an optional entry.
 | `agent-interactive-sessions@1`, `usb-device@1` | No | No |
 | `fuse@1` | Not measured | Yes: every sandbox already has `/dev/fuse` and full capabilities inside its VM, whether a kit asks or not. So there is no separate consent, removing the kit doesn't take FUSE away, and the spec's `fuse@1/no-elevation` isn't met. An environment file's `fuse: false` takes it away: a required `fuse@1` is then refused, an optional one skipped |
 | `gpu@1` | Not measured | One GPU with `driver: mesa3d.org/venus` (smolvm's Vulkan over virtio-gpu, as `create --gpu`), for `devices` of `all` or `1`. Any other driver, `nvidia.com/gpu` included, or a larger count is unsupported: refused when required, skipped when optional. So is any request on a Linux host with no `/dev/dri` render node. `kit add` refuses it, as the GPU is set at create |
-| `guest-pid@1`, `display@1` | Not measured | No, but their configs are checked as the spec reads them |
+| `guest-pid@1` | Not measured | No, but its config is checked as the spec reads it |
+| `display@1` | Not measured | Yes: a Wayland session (labwc, with Xwayland where the image has it) on a screen smolvm serves to your browser ([Display](usage.md#display)). smolbento starts the compositor but doesn't bring it: the image must have `labwc`, which the shipped `display` kit installs, or the create is refused by the capability's name. Selecting the kit is the authorization. A grant can't be added to an existing sandbox (`kit add` asks for a recreate) |
 | `open-url@1` | Not measured | Yes. Only a sandbox whose kit asks opens URLs, unless `browser.always` is `true`. `kit add` refuses it, as the grant is set at create. The image needs `curl` |
 | `kvm@1`, `auto-restart@1`, `docker-auth@1`, `host-port@1` | Not measured | No |
 | `clipboard@1` | Not measured | Yes: text and PNG images, each way, through helpers that need `curl` in the image. Not there during a kit's install steps, which run in the builder; no native (Wayland socket) clients; no other types. `clipboard.always` gives the clipboard to a sandbox with no entry, which the spec forbids, and is off by default ([Browser and clipboard](usage.md#browser-and-clipboard)) |

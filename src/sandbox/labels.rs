@@ -149,6 +149,9 @@ pub const AGENT_CONTEXT: &str = "sbx.agent-context";
 pub const CREDENTIAL_INSTALL: &str = "sbx.credential-install";
 pub const LONG_RUNNING: &str = "sbx.long-running";
 pub const OPEN_URL: &str = "sbx.open-url";
+pub const DISPLAY: &str = "sbx.display";
+/// The host port the display of the machine's last start is served on.
+pub const DISPLAY_PORT: &str = "sbx.display-port";
 /// The media types the kits' `clipboard@1` admits in each direction, comma-separated.
 pub const CLIPBOARD_READ: &str = "sbx.clipboard-read";
 pub const CLIPBOARD_WRITE: &str = "sbx.clipboard-write";
@@ -282,6 +285,8 @@ pub struct Recorded {
     pub long_running: bool,
     /// A kit asked to open URLs in the host browser (`open-url@1`, `sbx.open-url`).
     pub open_url: bool,
+    /// A kit asked for a graphical session (`display@1`, `sbx.display`).
+    pub display: bool,
     /// The media types the sandbox may read from and write to the host clipboard (`clipboard@1`,
     /// `sbx.clipboard-read` and `-write`); empty for none.
     pub clipboard_read: Vec<String>,
@@ -406,6 +411,8 @@ pub struct Meta {
     pub setup: Option<String>,
     /// Its create hasn't finished (`sbx.unfinished`).
     pub unfinished: bool,
+    /// Where its display is served on the host, since its last start (`sbx.display-port`).
+    pub display_port: Option<u16>,
     /// Created with the bridge socket mounted: starts install the guest shims (`sbx.bridge`).
     pub bridge: bool,
     /// Its host sockets are served by units, not by an attached session (`sbx.service`).
@@ -471,6 +478,8 @@ impl Meta {
             (CREDENTIAL_INSTALL, list(&self.rec.credential_install)),
             (LONG_RUNNING, flag(self.rec.long_running)),
             (OPEN_URL, flag(self.rec.open_url)),
+            (DISPLAY, flag(self.rec.display)),
+            (DISPLAY_PORT, self.display_port.map(|p| p.to_string())),
             (CLIPBOARD_READ, list(&self.rec.clipboard_read)),
             (CLIPBOARD_WRITE, list(&self.rec.clipboard_write)),
             (CLIPBOARD_DIR, self.rec.clipboard_dir.clone()),
@@ -549,6 +558,7 @@ impl Meta {
             fork_of: text(FORK_OF),
             setup: text(SETUP),
             unfinished: flag(UNFINISHED),
+            display_port: text(DISPLAY_PORT).and_then(|p| p.parse().ok()),
             bridge: flag(BRIDGE),
             service: flag(SERVICE),
             host_mounts: json(labels, HOST_MOUNTS).unwrap_or_default(),
@@ -579,6 +589,7 @@ impl Meta {
                 credential_install: list(labels.get(CREDENTIAL_INSTALL)),
                 long_running: flag(LONG_RUNNING),
                 open_url: flag(OPEN_URL),
+                display: flag(DISPLAY),
                 clipboard_read: list(labels.get(CLIPBOARD_READ)),
                 clipboard_write: list(labels.get(CLIPBOARD_WRITE)),
                 clipboard_dir: text(CLIPBOARD_DIR),

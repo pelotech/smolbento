@@ -529,10 +529,14 @@ pub(crate) fn body(ty: &str, config: Option<Value>) -> Result<CapBody> {
         "lifecycle@1" => CapBody::Lifecycle(lifecycle(decode(config)?)?),
         "clipboard@1" => clipboard(config)?,
         "gpu@1" => check_gpu(decode(config)?)?,
-        // A sandbox has its own PID namespace (`guest-pid@1` asks for the VM's), and no display.
-        "guest-pid@1" | "display@1" => {
+        // A sandbox has its own PID namespace (`guest-pid@1` asks for the VM's).
+        "guest-pid@1" => {
             no_config(config)?;
             CapBody::Unsupported
+        }
+        "display@1" => {
+            no_config(config)?;
+            CapBody::Display
         }
         "fuse@1" => {
             no_config(config)?;

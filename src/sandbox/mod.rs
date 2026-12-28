@@ -2,6 +2,7 @@
 
 mod clone_step;
 pub mod create;
+mod display;
 mod engine;
 pub mod env;
 mod guest_cmd;
@@ -26,6 +27,7 @@ use crate::workspace::{MOUNTLESS_WORKDIR, Workspace};
 
 pub use clone_step::*;
 pub use create::CreateRequest;
+pub use display::start_env as display_env;
 pub use engine::start_engine;
 pub use guest_cmd::*;
 pub use kit_steps::*;
@@ -63,6 +65,8 @@ pub struct StartPlan {
     /// One per cloned repo, the primary first; each clone is skipped once it exists, its remote
     /// copy is not.
     pub clones: Vec<CloneStep>,
+    /// The host port this start serves the sandbox's display on (`display@1`); `env` has it too.
+    pub display_port: Option<u16>,
     /// Start with `--branchable` so `bento fork` can copy it; only for forkable sandboxes.
     pub branchable: bool,
     /// Volumes this start mounts for the first time; only `create` has any.
@@ -290,6 +294,10 @@ fn setup<R: Runner>(
     plan: &StartPlan,
     private: &dyn Fn(&Path) -> bool,
 ) -> Result<()> {
+    // Where `bento display` finds this start's screen.
+    if let Some(port) = plan.display_port {
+        vm.set_label(&sb.machine, labels::DISPLAY_PORT, &port.to_string())?;
+    }
     // First, so nothing in the sandbox runs without them. Fatal, as in sbx.
     mount_volumes(vm, sb, plan)?;
     for m in &sb.meta.added_mounts {
@@ -363,6 +371,7 @@ fn setup<R: Runner>(
     // first (`dockerd@1`), and unlike a hook it fails the start.
     if plan.kit.is_none() {
         close_install_agent_socket(vm, sb);
+        display::start_granted(vm, sb)?;
         engine::start_granted(vm, sb)?;
         if let Err(e) = run_startup(vm, sb, None) {
             eprintln!("{}", startup_failure_warning(vm, sb, &e));
@@ -493,6 +502,7 @@ pub fn create<R: Runner>(
     };
     start(vm, &sb, plan, on)
         .and_then(|()| first_start(vm, &sb, plan, kit, drop_install_rules, on))
+        .and_then(|()| display::start_granted(vm, &sb))
         .and_then(|()| engine::start_granted(vm, &sb))
         .map_err(removed)?;
     on(Event::Booted);

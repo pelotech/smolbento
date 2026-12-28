@@ -175,6 +175,12 @@ impl ProcessRunner {
         remove: &[String],
     ) -> Result<Command> {
         let mut cmd = self.base()?;
+        // smolvm gives a machine a screen when these are in its environment, which is ours:
+        // only a call that sets them does (a `display@1` grant), never the user's own shell
+        // (tck: display@1/display-access).
+        for name in ["SMOLVM_DISPLAY", "SMOLVM_VNC"] {
+            cmd.env_remove(name);
+        }
         for name in remove {
             cmd.env_remove(name);
         }
@@ -683,6 +689,26 @@ mod tests {
         assert!(runner.run(&[]).unwrap().stdout.ends_with("|all"));
         let out = runner.run_with_env(&[], &[pair("PROBE", "mine")], &[]);
         assert!(out.unwrap().stdout.ends_with("|mine"));
+    }
+
+    /// tck: display@1/display-access
+    #[test]
+    fn only_a_call_that_asks_gives_smolvm_a_display() {
+        let dir = tempfile::tempdir().unwrap();
+        // As inherited from the user's shell.
+        let runner = script(
+            dir.path(),
+            "printf %s \"${SMOLVM_DISPLAY-unset}|${SMOLVM_VNC-unset}\"",
+        )
+        .env("SMOLVM_DISPLAY", "800x600")
+        .env("SMOLVM_VNC", "5900");
+        assert_eq!(runner.run(&[]).unwrap().stdout, "unset|unset");
+        let asked = [
+            pair("SMOLVM_DISPLAY", "1280x800"),
+            pair("SMOLVM_VNC", "127.0.0.1:1"),
+        ];
+        let out = runner.run_with_env(&[], &asked, &[]).unwrap();
+        assert_eq!(out.stdout, "1280x800|127.0.0.1:1");
     }
 
     /// Hands out `chunks` one read at a time, logging each read next to the lines it produced.
