@@ -9,16 +9,12 @@ use std::net::IpAddr;
 use std::sync::Arc;
 
 use russh::server::{Auth, Config, Handle, Handler, Msg, Session};
-use russh::{Channel, ChannelId, MethodKind};
+use russh::{Channel, ChannelId, ChannelMsg, MethodKind};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
 
 use crate::sandbox::env::session_env;
 use crate::smolvm::{ExecSpec, Proc, ProcCtl, ProcessSpawner, Pty};
-
-/// Concurrent channels (sessions and forwards) per connection. The client is the local user, but
-/// each channel is a process.
-const MAX_CHANNELS: usize = 64;
 
 /// What the server connects clients to.
 pub struct Target {
@@ -58,6 +54,8 @@ where
     config.keys = vec![key];
     // A tunnel can sit idle; the connection ends when `ssh` closes the pipe.
     config.inactivity_timeout = None;
+    // Sessions and forwards: the client is the local user, but each channel is a process.
+    config.max_channels = 64;
     let conn = Conn {
         target: Arc::new(target),
         chans: HashMap::new(),
@@ -121,33 +119,35 @@ struct PtyReq {
 struct Chan {
     pty: Option<PtyReq>,
     run: Option<Running>,
+    /// The client's side of the channel, until a process reads it (`stdin_relay`). While it is
+    /// held and unread, russh gives the client no more window.
+    input: Option<Channel<Msg>>,
 }
 
 struct Running {
-    /// Bytes for the process's stdin; dropped on the client's EOF.
-    stdin: Option<mpsc::Sender<Vec<u8>>>,
     ctl: Arc<ProcCtl>,
 }
 
-/// How many chunks of a channel's input may wait for its process to read them (SSH packets are
-/// at most 32 KiB, so up to 1 GiB). Past it the process is ended: waiting for it would hold every
-/// channel of the connection.
-/// shortcut: an upload over 1 GiB ahead of its reader is cut off, until russh lets a server hold
-/// back a channel's window (it refills it before `data` is called).
-const STDIN_BACKLOG: usize = 32 * 1024;
-
-/// A writer thread feeding `w` from the returned channel, which holds up to `STDIN_BACKLOG`
-/// chunks.
-fn stdin_writer(mut w: Box<dyn Write + Send>) -> mpsc::Sender<Vec<u8>> {
-    let (tx, mut rx) = mpsc::channel::<Vec<u8>>(STDIN_BACKLOG);
+/// Feeds `w` (a process's stdin, a blocking pipe) what the client sends on `input`, and closes it
+/// at the client's EOF unless `tty` (on a terminal, Ctrl-D is data; there is no end of input to
+/// deliver). russh returns the client's window as `input` is read, and this reads only as fast as
+/// the process does: a slow one slows the upload, and holds no other channel up.
+fn stdin_relay(mut input: Channel<Msg>, mut w: Box<dyn Write + Send>, tty: bool) {
+    let rt = tokio::runtime::Handle::current();
     std::thread::spawn(move || {
-        while let Some(bytes) = rx.blocking_recv() {
-            if w.write_all(&bytes).and_then(|()| w.flush()).is_err() {
-                break;
+        while let Some(msg) = rt.block_on(input.wait()) {
+            match msg {
+                // Fails once the process is gone: `input` is dropped, and russh drains it.
+                ChannelMsg::Data { data }
+                    if w.write_all(&data).and_then(|()| w.flush()).is_err() =>
+                {
+                    break;
+                }
+                ChannelMsg::Eof if !tty => break,
+                _ => {}
             }
         }
     });
-    tx
 }
 
 struct Conn {
@@ -200,7 +200,9 @@ impl Conn {
             .spawner
             .spawn(&spec.to_args(), chan.pty.as_ref().map(|p| p.size))
             .map_err(|e| format!("{e:#}"))?;
-        chan.run = Some(relay(proc, handle, ch, Kind::Session));
+        // Taken only now: a failed start leaves the channel as it was.
+        let input = chan.input.take().ok_or("no such channel")?;
+        chan.run = Some(relay(proc, handle, input, tty, Kind::Session));
         Ok(())
     }
 }
@@ -222,7 +224,8 @@ enum Ev {
 
 /// Relays between `proc` and channel `ch`: threads read its output (blocking pipes) into one
 /// ordered queue that a task writes to the channel, followed by the exit status, EOF and close.
-fn relay(proc: Proc, handle: Handle, ch: ChannelId, kind: Kind) -> Running {
+fn relay(proc: Proc, handle: Handle, input: Channel<Msg>, tty: bool, kind: Kind) -> Running {
+    let ch = input.id();
     let Proc {
         stdin,
         stdout,
@@ -230,7 +233,7 @@ fn relay(proc: Proc, handle: Handle, ch: ChannelId, kind: Kind) -> Running {
         ctl,
         wait,
     } = proc;
-    let stdin = stdin_writer(stdin);
+    stdin_relay(input, stdin, tty);
     let (tx, mut rx) = mpsc::channel::<Ev>(32);
     let pump = |mut r: Box<dyn Read + Send>, tx: mpsc::Sender<Ev>, wrap: fn(Vec<u8>) -> Ev| {
         std::thread::spawn(move || {
@@ -297,10 +300,7 @@ fn relay(proc: Proc, handle: Handle, ch: ChannelId, kind: Kind) -> Running {
             }
         }
     });
-    Running {
-        stdin: Some(stdin),
-        ctl,
-    }
+    Running { ctl }
 }
 
 impl Handler for Conn {
@@ -316,13 +316,13 @@ impl Handler for Conn {
         reply: russh::server::ChannelOpenHandle,
         _session: &mut Session,
     ) -> Result<(), Self::Error> {
-        if self.chans.len() >= MAX_CHANNELS {
-            reply
-                .reject(russh::ChannelOpenFailure::ResourceShortage)
-                .await;
-            return Ok(());
-        }
-        self.chans.insert(channel.id(), Chan::default());
+        self.chans.insert(
+            channel.id(),
+            Chan {
+                input: Some(channel),
+                ..Chan::default()
+            },
+        );
         reply.accept().await;
         Ok(())
     }
@@ -338,32 +338,23 @@ impl Handler for Conn {
         reply: russh::server::ChannelOpenHandle,
         session: &mut Session,
     ) -> Result<(), Self::Error> {
-        use russh::ChannelOpenFailure::{
-            AdministrativelyProhibited, ConnectFailed, ResourceShortage,
-        };
+        use russh::ChannelOpenFailure::{AdministrativelyProhibited, ConnectFailed};
         let Some(to) = forward_address(host_to_connect, port_to_connect) else {
             reply.reject(AdministrativelyProhibited).await;
             return Ok(());
         };
-        if self.chans.len() >= MAX_CHANNELS {
-            reply.reject(ResourceShortage).await;
-            return Ok(());
-        }
         let t = &self.target;
         let spec = t.exec(forward_command(to));
         match t.spawner.spawn(&spec.to_args(), None) {
             Ok(proc) => {
-                let run = relay(
-                    proc,
-                    session.handle(),
-                    channel.id(),
-                    Kind::Forward(to.0, to.1),
-                );
+                let id = channel.id();
+                let kind = Kind::Forward(to.0, to.1);
+                let run = relay(proc, session.handle(), channel, false, kind);
                 self.chans.insert(
-                    channel.id(),
+                    id,
                     Chan {
-                        pty: None,
                         run: Some(run),
+                        ..Chan::default()
                     },
                 );
                 reply.accept().await;
@@ -481,40 +472,6 @@ impl Handler for Conn {
         Ok(())
     }
 
-    async fn data(
-        &mut self,
-        channel: ChannelId,
-        data: &[u8],
-        _session: &mut Session,
-    ) -> Result<(), Self::Error> {
-        // Never waits: this runs in the connection's one event loop, so a wait here would stall
-        // every channel. A process that stops reading its input is ended instead.
-        if let Some(r) = self.chans.get_mut(&channel).and_then(|c| c.run.as_mut())
-            && let Some(stdin) = &r.stdin
-            && stdin.try_send(data.to_vec()).is_err()
-        {
-            eprintln!("bento: ended the command in the sandbox: it isn't reading its input");
-            r.stdin = None;
-            r.ctl.kill();
-        }
-        Ok(())
-    }
-
-    async fn channel_eof(
-        &mut self,
-        channel: ChannelId,
-        _session: &mut Session,
-    ) -> Result<(), Self::Error> {
-        // On a terminal, Ctrl-D is data; there is no end of input to deliver.
-        if let Some(c) = self.chans.get_mut(&channel)
-            && c.pty.is_none()
-            && let Some(r) = c.run.as_mut()
-        {
-            r.stdin = None;
-        }
-        Ok(())
-    }
-
     async fn channel_close(
         &mut self,
         channel: ChannelId,
@@ -548,23 +505,7 @@ impl Conn {
 
 #[cfg(test)]
 mod tests {
-    use super::{STDIN_BACKLOG, forward_address, shell_command, stdin_writer};
-
-    /// A process that stops reading its stdin can't stall the connection: once the backlog is
-    /// full, delivery is refused at once instead of waiting.
-    #[test]
-    fn stdin_refuses_instead_of_waiting_once_its_backlog_is_full() {
-        let (reader, writer) = std::io::pipe().unwrap();
-        let tx = stdin_writer(Box::new(writer));
-        let chunk = vec![b'x'; 64];
-        let mut accepted = 0;
-        while tx.try_send(chunk.clone()).is_ok() {
-            accepted += 1;
-            assert!(accepted < 10 * STDIN_BACKLOG, "never refused");
-        }
-        assert!(accepted >= STDIN_BACKLOG, "{accepted}");
-        drop(reader);
-    }
+    use super::{forward_address, shell_command};
 
     #[test]
     fn forwards_go_to_guest_loopback_only() {

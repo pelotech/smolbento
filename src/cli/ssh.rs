@@ -300,6 +300,65 @@ while [ \"$1\" != \"--\" ]; do shift; done\nshift\nexec \"$@\"\n",
         assert_eq!(got, (b"piped in".to_vec(), Vec::new(), Some(0)));
     }
 
+    /// A command that's slow to read its input slows the upload instead of having it pile up
+    /// here, and still gets all of it.
+    #[test]
+    fn a_slow_reader_holds_an_upload_back_and_gets_all_of_it() {
+        use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+        const TOTAL: usize = 24 << 20;
+        let mut t = test_env(&[]);
+        t.running_proj();
+        let _fake = FakeSmolvm::install(&t, None);
+        let dir = tempfile::tempdir().unwrap();
+        let go = dir.path().join("go");
+        let (held, got) = drive(&mut t, "claude-proj.sbx", |h| async move {
+            let mut ch = h.channel_open_session().await.unwrap();
+            // Reads nothing until the file is there.
+            let cmd = format!(
+                "until [ -e '{}' ]; do sleep 0.05; done; wc -c",
+                go.display()
+            );
+            ch.exec(true, cmd).await.unwrap();
+            assert!(matches!(reply(&mut ch).await, ChannelMsg::Success));
+            let sent = Arc::new(AtomicUsize::new(0));
+            let (mut rd, wr) = ch.split();
+            let count = sent.clone();
+            let upload = tokio::spawn(async move {
+                const CHUNK: &[u8] = &[b'x'; 32 << 10];
+                for _ in 0..TOTAL / CHUNK.len() {
+                    wr.data_bytes(CHUNK).await.unwrap();
+                    count.fetch_add(CHUNK.len(), Relaxed);
+                }
+                wr.eof().await.unwrap();
+            });
+            // Until the upload stands still: it was held back, or it is all sent.
+            let mut held = 0;
+            loop {
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                let now = sent.load(Relaxed);
+                if now == held && now > 0 {
+                    break;
+                }
+                held = now;
+            }
+            std::fs::write(&go, "").unwrap();
+            let mut out = Vec::new();
+            while let Some(m) = rd.wait().await {
+                if let ChannelMsg::Data { data } = m {
+                    out.extend_from_slice(&data);
+                }
+            }
+            upload.await.unwrap();
+            (held, String::from_utf8(out).unwrap())
+        });
+        // The windows of both ends and the pipe, not the whole upload.
+        assert!(
+            held < 8 << 20,
+            "{held} bytes were taken while nothing read them"
+        );
+        assert_eq!(got.trim(), TOTAL.to_string());
+    }
+
     #[test]
     fn a_shell_on_a_pty_follows_window_changes_and_returns_its_exit_status() {
         let mut t = test_env(&[("TZ", "Asia/Kolkata")]);
