@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.54.0](https://github.com/pelotech/smolbento/compare/v0.53.0...v0.54.0) (2026-12-29)
+
+
+### Features
+
+* **display:** give a sandbox a display when a kit asks (display@1) ([#444](https://github.com/pelotech/smolbento/issues/444)) ([bdaec88](https://github.com/pelotech/smolbento/commit/bdaec889f40f511e34a508df5dac8c2a3c976d47))
+
+
+### Bug Fixes
+
+* **deps:** update russh to 0.67.1 ([#448](https://github.com/pelotech/smolbento/issues/448)) ([137bcda](https://github.com/pelotech/smolbento/commit/137bcdaa60908a3e7462bd762123119df4182bac))
+* **kits:** record an optional credential that was skipped as skipped ([#447](https://github.com/pelotech/smolbento/issues/447)) ([beb26dc](https://github.com/pelotech/smolbento/commit/beb26dc69957259e33c1ff4a0c1b9a2204067eb3))
+* **ssh:** slow an upload to its reader's pace instead of cutting it off ([#449](https://github.com/pelotech/smolbento/issues/449)) ([4724d78](https://github.com/pelotech/smolbento/commit/4724d788fb0e156f53e084602fc6a0f463e4477d))
+
+
+### Chores
+
+* **deps:** lock file maintenance ([#446](https://github.com/pelotech/smolbento/issues/446)) ([e46e6ec](https://github.com/pelotech/smolbento/commit/e46e6ecd6c6e27aa1f5f40aba934bbb96aa7f36d))
+
 ## [0.53.0](https://github.com/pelotech/smolbento/compare/v0.52.0...v0.53.0) (2026-12-27)
 
 
