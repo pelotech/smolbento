@@ -280,6 +280,9 @@ Limits:
   effect](#secrets)). Each change restarts the egress process, so open connections drop. A new
   service's placeholder variable reaches only commands started afterwards. A stopped sandbox's
   process is restarted before the machine starts, so boot-time connections use the new value.
+- **A secret's host can't be reached under another name.** TLS to one of its addresses needs a server
+  name that the server there has a valid certificate for, as other sites on the same CDN do.
+  Otherwise it's closed, as the server could show the secret unmasked. SSH and plain HTTP pass.
 - **At most 256 connections at once** per sandbox, of any kind. Connections beyond that are
   refused.
 - **Uploads to a secret's host are capped at 8 MiB:** a larger request body gets `413`, even one

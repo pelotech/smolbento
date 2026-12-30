@@ -542,6 +542,35 @@ pub(crate) fn egress_log(e: &E2e, sb: &str) -> String {
     std::fs::read_to_string(log).unwrap()
 }
 
+/// TLS to a secret's host must name it, but SSH names nothing and still gets there.
+#[test]
+#[ignore = "boots real VMs and reaches github.com; run with `just e2e`"]
+pub(crate) fn hosted_ssh_reaches_a_secrets_host() {
+    let mut e = E2e::new("hssh");
+    e.vars.push(("SMOLBENTO_NETWORK_EGRESS", "hosted".into()));
+    e.ok(&[
+        "secret",
+        "set-custom",
+        "--host",
+        "github.com",
+        "--env",
+        "TOK",
+        "--command",
+        "printf unused",
+        "--sandbox",
+        &e.name,
+    ]);
+    e.create_alpine_offline();
+    // The egress process now knows the address as the secret's host's.
+    assert!(http_answers(&e, "https://github.com"));
+    // The client speaks first: the egress process waits for the guest's first bytes.
+    let banner = e.sh(
+        &e.name,
+        "(printf 'SSH-2.0-test\\r\\n'; sleep 3) | nc -w 15 github.com 22 | head -c 8",
+    );
+    assert_eq!(String::from_utf8_lossy(&banner.stdout), "SSH-2.0-");
+}
+
 /// A hosted sandbox's egress process enforces a rule's port, which smolvm can't.
 #[test]
 #[ignore = "boots real VMs and reaches github.com; run with `just e2e`"]

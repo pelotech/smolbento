@@ -3009,8 +3009,8 @@ dependencies = [
 
 [[package]]
 name = "smolvm-credentials"
-version = "1.45.5"
-source = "git+https://github.com/josmo/smolvm?tag=bento-v1.45.5-hook4f3ab0ff#0a25feb73221230b301e81b56d0754315ded0ac6"
+version = "1.46.5"
+source = "git+https://github.com/josmo/smolvm?tag=bento-v1.46.5-hook72be6a4f#9cf2a9107d830d2cb64cafdbb5808947128bdec9"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -3025,6 +3025,7 @@ dependencies = [
  "rcgen 0.13.2",
  "reqwest 0.12.28",
  "rustls",
+ "rustls-native-certs",
  "rustls-pemfile",
  "rustls-pki-types",
  "serde_json",
@@ -3032,13 +3033,14 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tracing",
+ "webpki-roots",
  "zeroize",
 ]
 
 [[package]]
 name = "smolvm-protocol"
-version = "1.45.5"
-source = "git+https://github.com/josmo/smolvm?tag=bento-v1.45.5-hook4f3ab0ff#0a25feb73221230b301e81b56d0754315ded0ac6"
+version = "1.46.5"
+source = "git+https://github.com/josmo/smolvm?tag=bento-v1.46.5-hook72be6a4f#9cf2a9107d830d2cb64cafdbb5808947128bdec9"
 dependencies = [
  "base64 0.22.1",
  "serde",
