@@ -116,6 +116,22 @@ mod tests {
         );
     }
 
+    /// A server may take either name, so rules must judge neither.
+    #[test]
+    fn a_hello_with_two_names_is_nameless_tls() {
+        let mut hello = client_hello(Some("allowed.test"));
+        // The SNI extension again, in place of the unrelated one at the end: record, handshake and
+        // extensions lengths grow to match.
+        hello.truncate(hello.len() - 4);
+        let sni = hello[52..].to_vec();
+        hello.extend_from_slice(&sni);
+        let len = hello.len();
+        hello[3..5].copy_from_slice(&u16::try_from(len - 5).unwrap().to_be_bytes());
+        hello[7..9].copy_from_slice(&u16::try_from(len - 9).unwrap().to_be_bytes());
+        hello[50..52].copy_from_slice(&u16::try_from(len - 52).unwrap().to_be_bytes());
+        assert_eq!(flow_id(&hello), (None, FlowKind::Tls));
+    }
+
     #[test]
     fn flow_name_reads_the_host_header() {
         assert_eq!(

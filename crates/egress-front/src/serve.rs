@@ -266,5 +266,14 @@ mod tests {
         let passed = request(&front, dest, &ca_pem, "GET /x HTTP/1.1");
         assert!(passed.starts_with("HTTP/1.1 200"), "{passed}");
         assert!(passed.contains("upstream ok"), "{passed}");
+
+        // A name the server there has no certificate for is no way past the interceptor.
+        let mut tcp = TcpStream::connect(front.addr).unwrap();
+        tcp.write_all(&front.preamble(dest)).unwrap();
+        tcp.write_all(&crate::name::client_hello(Some("other.test")))
+            .unwrap();
+        let mut answer = Vec::new();
+        let _ = tcp.read_to_end(&mut answer);
+        assert_eq!(answer, [VERDICT_CONNECTED], "the server answered");
     }
 }
