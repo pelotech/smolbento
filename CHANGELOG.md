@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.54.1](https://github.com/pelotech/smolbento/compare/v0.54.0...v0.54.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **deps:** pin smolvm 1.46.1 ([#450](https://github.com/pelotech/smolbento/issues/450)) ([2184c90](https://github.com/pelotech/smolbento/commit/2184c90a7357f598d0daf4abcf0538fd31ba2f95))
+* **deps:** pin smolvm 1.46.5 ([#452](https://github.com/pelotech/smolbento/issues/452)) ([4de0101](https://github.com/pelotech/smolbento/commit/4de010110d7825437255a7eaf3d416e71bea1e78))
+* **egress:** refuse TLS to a secret's host under another name ([#453](https://github.com/pelotech/smolbento/issues/453)) ([db90127](https://github.com/pelotech/smolbento/commit/db90127291376997e2d46e0303c8fc1513344de0))
+
 ## [0.54.0](https://github.com/pelotech/smolbento/compare/v0.53.0...v0.54.0) (2026-12-29)
 
 
